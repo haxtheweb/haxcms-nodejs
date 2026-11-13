@@ -52,7 +52,9 @@ async function loginRoute(req, res) {
     // same shape refresh and connection-test return.
     let sessionTokens = {};
     try {
-      sessionTokens = await HAXCMS.getSessionRequestTokens(req);
+      // The password-verified identity is authoritative on login; a login
+      // request need not carry a Bearer token and may carry an older cookie.
+      sessionTokens = await HAXCMS.getSessionRequestTokens(req, u);
     } catch {
       sessionTokens = {};
     }

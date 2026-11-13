@@ -1,4 +1,5 @@
 const sessionRoutes = require("../systemRoutes/v1/session.js");
+const { customCode } = require("../systemRoutes/v1/routes/customCode.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
 const discoveryApiRoute = require("../systemRoutes/discovery/api.js");
 const discoveryOpenapiRoute = require("../systemRoutes/discovery/openapi.js");
@@ -52,6 +53,26 @@ const SystemRoutesMap = {
   put: {},
   delete: {},
 };
+
+addRouteHandler(SystemRoutesMap, "post", "session/reauthenticate", customCode);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "configuration/custom-code",
+  customCode,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "patch",
+  "configuration/custom-code",
+  customCode,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "configuration/custom-code/history",
+  customCode,
+);
 
 addRouteHandler(SystemRoutesMap, "get", "sites", lifecycleRoutes.listSites);
 addRouteHandler(SystemRoutesMap, "post", "sites", lifecycleRoutes.createSite);
@@ -544,6 +565,9 @@ const SystemV1OpenRoutes = [
 ];
 
 const SystemV1AdminRoutes = [
+  "session/reauthenticate",
+  "configuration/custom-code",
+  "configuration/custom-code/history",
   "sites",
   "sites/:siteName",
   "sites/:siteName/clone",

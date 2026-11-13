@@ -1,0 +1,94 @@
+{
+  "$comment": "Custom-code contract extension to the shared API message catalog. Mirror these definitions into PHP and the frontend catalog when coordinating the feature release.",
+  "codes": [
+    {
+      "code": "SESSION_INVALID",
+      "en": "The HAX session is invalid or expired.",
+      "match": ["SESSION_INVALID"]
+    },
+    {
+      "code": "USER_TOKEN_INVALID",
+      "en": "The user token does not match the authenticated account.",
+      "match": ["USER_TOKEN_INVALID"]
+    },
+    {
+      "code": "PERMISSION_DENIED",
+      "en": "Installation administrator permission is required.",
+      "match": ["PERMISSION_DENIED"]
+    },
+    {
+      "code": "AUTH_INPUT_INVALID",
+      "en": "Invalid password request.",
+      "match": ["AUTH_INPUT_INVALID"]
+    },
+    {
+      "code": "PASSWORD_INVALID",
+      "en": "Incorrect password. Your draft is preserved.",
+      "match": ["PASSWORD_INVALID"]
+    },
+    {
+      "code": "AUTH_RATE_LIMITED",
+      "en": "Too many incorrect passwords. Your draft is preserved.",
+      "match": ["AUTH_RATE_LIMITED"]
+    },
+    {
+      "code": "REAUTH_REQUIRED",
+      "en": "Confirm your password again. Your draft is preserved.",
+      "match": ["REAUTH_REQUIRED"]
+    },
+    {
+      "code": "CODE_INPUT_INVALID",
+      "en": "Invalid custom-code request.",
+      "match": ["CODE_INPUT_INVALID"]
+    },
+    {
+      "code": "CODE_TOO_LARGE",
+      "en": "Custom code exceeds 256 KiB.",
+      "match": ["CODE_TOO_LARGE"]
+    },
+    {
+      "code": "CODE_INVALID",
+      "en": "Custom code contains a syntax error.",
+      "match": [
+        "CODE_INVALID",
+        "JavaScript syntax error at line (?<line>\\d+), column (?<column>\\d+): (?<detail>.*)",
+        "CSS syntax error at line (?<line>\\d+), column (?<column>\\d+): (?<detail>.*)",
+        "Unclosed block or function\\."
+      ]
+    },
+    {
+      "code": "REVISION_NOT_FOUND",
+      "en": "Revision not found.",
+      "match": ["REVISION_NOT_FOUND"]
+    },
+    {
+      "code": "CUSTOM_CODE_UNAVAILABLE",
+      "en": "Custom code is unavailable.",
+      "match": ["CUSTOM_CODE_UNAVAILABLE"]
+    },
+    {
+      "code": "CUSTOM_CODE_STORAGE_INVALID",
+      "en": "Custom-code storage is unreadable; nothing was overwritten.",
+      "match": ["CUSTOM_CODE_STORAGE_INVALID"]
+    },
+    {
+      "code": "CUSTOM_CODE_STORAGE_FULL",
+      "en": "Custom-code history has reached its storage limit.",
+      "match": ["CUSTOM_CODE_STORAGE_FULL"]
+    },
+    {
+      "code": "CUSTOM_CODE_BUSY",
+      "en": "Custom-code storage is busy.",
+      "match": ["CUSTOM_CODE_BUSY"]
+    },
+    {
+      "code": "CUSTOM_CODE_VALID",
+      "en": "No CSS syntax errors found. Property values, browser support, and safety are not checked.",
+      "match": [
+        "CUSTOM_CODE_VALID",
+        "No CSS syntax errors found\\. Property values, browser support, and safety are not checked\\."
+      ],
+      "kind": "info"
+    }
+  ]
+}

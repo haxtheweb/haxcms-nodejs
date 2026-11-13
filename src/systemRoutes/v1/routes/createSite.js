@@ -765,6 +765,15 @@ async function createSite(req, res) {
         data: { message: "Unable to create site" },
       });
     }
+    if (
+      await require("../../../lib/customCodeOwnership.js").recordCreatedSite(
+        HAXCMS,
+        site,
+        req,
+      )
+    ) {
+      await site.rebuildManagedFiles();
+    }
     const supportedSiteLicenses = getSupportedSiteLicenseCodes();
     const requestedLicense =
       req.body &&

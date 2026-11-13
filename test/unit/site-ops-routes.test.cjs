@@ -92,6 +92,7 @@ describe("downloadSite route", () => {
     );
     t.mock.method(HAXCMS, "loadSite", async () => ({
       name: "demosite",
+      rebuildManagedFiles: async () => {},
       manifest: { metadata: { site: { name: "demosite" } } },
     }));
     const res = stubRes();
@@ -178,6 +179,7 @@ describe("downloadSite route", () => {
     );
     t.mock.method(HAXCMS, "loadSite", async () => ({
       name: "demosite",
+      rebuildManagedFiles: async () => {},
       manifest: { metadata: { site: { name: "demosite" } } },
     }));
     const res = stubRes();
