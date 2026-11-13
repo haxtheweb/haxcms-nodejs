@@ -1211,6 +1211,7 @@ if (process.env.NODE_ENV === "development" && server) {
   const execFile = util.promisify(child_process.execFile);
   const ws = require("ws");
   const chokidar = require("chokidar");
+  const { getDevWatchOptions } = require("./lib/devWatchOptions.js");
   const customSrcPath = path.join(process.cwd(), "custom/src");
   const linkedElementsPath = linkedWebcomponentsRoot
     ? path.join(linkedWebcomponentsRoot, "elements")
@@ -1256,7 +1257,17 @@ if (process.env.NODE_ENV === "development" && server) {
   if (linkedElementsPath && fs.existsSync(linkedElementsPath)) {
     watchTargets.push(linkedElementsPath);
   }
-  const watcher = chokidar.watch(watchTargets, { ignoreInitial: true });
+  const watcher = chokidar.watch(
+    watchTargets,
+    getDevWatchOptions({ linkedAssets: !!linkedElementsPath }),
+  );
+  watcher.on("error", (error) => {
+    console.warn(
+      `[HAXcms] Live reload watcher failed: ${error.message}. ` +
+        "If the file-watch limit was reached, restart with CHOKIDAR_USEPOLLING=1. " +
+        "The server remains available; refresh the browser manually until live reload is restored.",
+    );
+  });
   watcher.on("change", handleWatchedFileChange);
   watcher.on("add", handleWatchedFileChange);
   watcher.on("unlink", handleWatchedFileChange);
