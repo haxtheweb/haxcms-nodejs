@@ -455,6 +455,8 @@ function parseConversionActionBody(req, res, next) {
   return formBodyParser(req, res, next);
 }
 function getSiteApiRouteParser(method = "get", route = "") {
+  if (route === "v1/configuration/custom-code")
+    return getSystemV1RouteParser(method, "configuration/custom-code");
   const normalizedMethod = String(method || "get").toLowerCase();
   const normalizedRoute = String(route || "");
   if (
@@ -1510,6 +1512,10 @@ app.options("*", function (req, res, _next) {
   setApiCorsHeaders(req, res);
   res.sendStatus(200);
 });
+app.get(
+  `${HAXCMS.basePath}system/custom-code/sites/:siteName([a-zA-Z0-9_-]+)/:siteId/current.:extension(js|css)`,
+  (req, res) => customCodeDelivery.siteAsset(HAXCMS, req, res),
+);
 // Public delivery exposes only the current sources, never private history,
 // password-attempt state or the reauthentication key.
 app.get(
@@ -2353,7 +2359,10 @@ const appReady = systemStructureContext().then((site) => {
             }
             return res.status(access.status).json({
               status: access.status,
-              data: { message: access.message },
+              data: {
+                message: access.message,
+                ...(access.code ? { code: access.code } : {}),
+              },
             });
           }
           // haxtheweb/issues#3191: commits made by this request carry its
@@ -2965,7 +2974,10 @@ function createSiteApiUploadPreAuthMiddleware(route = "", method = "post") {
     }
     res.status(access.status).json({
       status: access.status,
-      data: { message: access.message },
+      data: {
+        message: access.message,
+        ...(access.code ? { code: access.code } : {}),
+      },
     });
   };
 }
@@ -3643,6 +3655,26 @@ function validateHaxiamManagedUserIdentityForRequest(req = null) {
   }
 }
 async function validateSiteApiRouteAccess(req, route = "", method = "get") {
+  if (
+    [
+      "v1/configuration/custom-code",
+      "v1/configuration/custom-code/history",
+    ].includes(route)
+  ) {
+    try {
+      customCodeAuthorization.identity(HAXCMS, req);
+      return { allowed: true, status: 200, message: "" };
+    } catch (error) {
+      // The handler owns the custom-code error envelope and never accepts
+      // Basic auth, CLI mode or development JWT bypasses.
+      return {
+        allowed: false,
+        status: error.status || 500,
+        message: error.message,
+        code: error.code,
+      };
+    }
+  }
   const policy = getSiteApiRouteAuthPolicy(route, method);
   const authContext = {
     policy,

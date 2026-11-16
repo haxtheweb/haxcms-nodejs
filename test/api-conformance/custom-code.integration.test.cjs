@@ -838,6 +838,332 @@ test(
       },
     );
     await t.test(
+      "site replacements: real auth, separate histories, empty saves, restore, delivery and restart",
+      async () => {
+        const listing = await request(codePath + "/sites", { headers: owner });
+        assert.equal(listing.status, 200, JSON.stringify(listing.data));
+        const sites = listing.data.data.sites;
+        const selected = sites.find(
+          (site) => site.name === "existing-global-site",
+        );
+        assert.ok(selected, JSON.stringify(sites));
+        assert.equal(
+          sites.some((site) => site.name === "second-owned-site"),
+          false,
+        );
+        const accountBefore = await fs.readFile(
+          path.join(storage, "code.json"),
+          "utf8",
+        );
+        const query = new URLSearchParams({
+          scope: "site",
+          siteName: selected.name,
+          siteId: selected.id,
+        });
+        const target = "/x/api/v1/configuration/custom-code";
+        const source = () => request(target + "?" + query, { headers: owner });
+        const history = (id = "") =>
+          request(
+            target +
+              "/history?" +
+              query +
+              "&language=css" +
+              (id ? "&id=" + id : ""),
+            { headers: owner },
+          );
+        const siteAuth = await request(reauthPath + "?" + query, {
+          method: "POST",
+          headers: owner,
+          body: { password },
+        });
+        assert.equal(siteAuth.status, 200, JSON.stringify(siteAuth.data));
+        const proof = {
+          ...owner,
+          "X-HAXCMS-Reauthentication": siteAuth.data.data.nonce,
+        };
+        const patch = (body, headers = proof) =>
+          request(target + "?" + query, { method: "PATCH", headers, body });
+        let state = await source();
+        assert.equal(state.status, 200, JSON.stringify(state.data));
+        assert.deepEqual(state.data.data.overrides, {
+          javascript: false,
+          css: false,
+        });
+        assert.equal(
+          state.data.data.account.css,
+          JSON.parse(accountBefore).languages.css.code,
+        );
+        const first = await patch({
+          language: "css",
+          code: "body { --one-site: 47; }",
+        });
+        assert.equal(first.status, 200, JSON.stringify(first.data));
+        assert.equal((await source()).data.data.overrides.css, true);
+        const asset = `/system/custom-code/sites/${selected.name}/${selected.id}/current.css`;
+        assert.equal((await request(asset)).data, "body { --one-site: 47; }");
+        const page = await request("/_sites/" + selected.name + "/");
+        assert.equal(page.data.includes(asset), true);
+        assert.equal(page.data.includes(ownerAsset + ".css"), false);
+        const otherPage = await request("/_sites/unassigned-site/");
+        assert.equal(otherPage.data.includes(asset), false);
+        const revision = first.data.data.revision.id;
+        const filename = path.join(storage, "sites", selected.key, "code.json");
+        const original = await fs.readFile(filename, "utf8");
+        for (const body of [
+          { language: "css", code: "body {" },
+          { language: "javascript", code: "const = ;" },
+          { language: "css", code: "body {}", override: false },
+          { language: "css", code: "", scope: "user" },
+        ]) {
+          assert.ok([400, 422].includes((await patch(body)).status));
+          assert.equal(await fs.readFile(filename, "utf8"), original);
+        }
+        for (const denied of [second, {}]) {
+          for (const suffix of ["", "/history"]) {
+            const result = await request(
+              target + suffix + "?" + query + (suffix ? "&language=css" : ""),
+              { headers: denied },
+            );
+            assert.ok(
+              [401, 403].includes(result.status),
+              JSON.stringify(result),
+            );
+          }
+          assert.ok(
+            [401, 403].includes(
+              (await patch({ language: "css", code: "" }, denied)).status,
+            ),
+          );
+          assert.ok(
+            [401, 403].includes(
+              (
+                await request(reauthPath + "?" + query, {
+                  method: "POST",
+                  headers: denied,
+                  body: { password },
+                })
+              ).status,
+            ),
+          );
+        }
+        for (const invalid of [
+          "scope=installation",
+          "scope=site",
+          `scope=site&siteName=${selected.name}&siteId=wrong`,
+          `scope=user&siteId=${selected.id}`,
+        ])
+          assert.ok(
+            [400, 403].includes(
+              (await request(target + "?" + invalid, { headers: owner }))
+                .status,
+            ),
+          );
+        assert.equal(await fs.readFile(filename, "utf8"), original);
+        assert.equal((await patch({ language: "css", code: "" })).status, 200);
+        assert.equal((await request(asset)).data, "");
+        assert.equal((await source()).data.data.overrides.css, true);
+        const old = (await history(revision)).data.data.revision;
+        assert.equal(old.code, "body { --one-site: 47; }");
+        assert.equal(
+          (await patch({ language: "css", code: old.code })).status,
+          200,
+        );
+        assert.equal((await history()).data.data.revisions.length, 4);
+        assert.equal(
+          (await patch({ language: "css", code: "", override: false })).status,
+          200,
+        );
+        assert.equal((await source()).data.data.overrides.css, false);
+        assert.equal(
+          (await request(asset)).data,
+          JSON.parse(accountBefore).languages.css.code,
+        );
+        assert.equal((await history()).data.data.revisions[0].kind, "inherit");
+        assert.equal(
+          (
+            await patch({
+              language: "javascript",
+              code: "globalThis.oneSite = true;",
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await source()).data.data.overrides.javascript, true);
+        // Both languages are independent; account source/history remains byte-for-byte intact.
+        assert.equal(
+          await fs.readFile(path.join(storage, "code.json"), "utf8"),
+          accountBefore,
+        );
+        const beforeRestart = (await source()).data.data;
+        await stop();
+        await start();
+        const afterRestart = (await source()).data.data;
+        assert.equal(afterRestart.javascript, beforeRestart.javascript);
+        assert.deepEqual(afterRestart.overrides, beforeRestart.overrides);
+        // Same password proof authorizes another scope without renewing expiry.
+        assert.equal(
+          (await save(proof, "css", beforeRestart.account.css)).status,
+          200,
+        );
+        // Clone has a new manifest identity, no private overrides/history.
+        const clone = await request(
+          "/system/api/v1/sites/" + selected.name + "/clone",
+          {
+            method: "POST",
+            headers: owner,
+            body: { site: { name: selected.name } },
+          },
+        );
+        assert.equal(clone.status, 200, JSON.stringify(clone.data));
+        const cloneName = clone.data.data.name;
+        const cloneEntry = (
+          await request(codePath + "/sites", { headers: owner })
+        ).data.data.sites.find((site) => site.name === cloneName);
+        const cloned = await request(
+          target +
+            "?" +
+            new URLSearchParams({
+              scope: "site",
+              siteName: cloneEntry.name,
+              siteId: cloneEntry.id,
+            }),
+          { headers: owner },
+        );
+        assert.deepEqual(cloned.data.data.overrides, {
+          javascript: false,
+          css: false,
+        });
+        const cloneQuery = new URLSearchParams({
+          scope: "site",
+          siteName: cloneEntry.name,
+          siteId: cloneEntry.id,
+        });
+        assert.equal(
+          (
+            await request(target + "?" + cloneQuery, {
+              method: "PATCH",
+              headers: proof,
+              body: { language: "css", code: "body { --clone-only: 9; }" },
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await source()).data.data.overrides.css, false);
+        const countBeforeConcurrent = (
+          await request(target + "/history?" + query + "&language=javascript", {
+            headers: owner,
+          })
+        ).data.data.revisions.length;
+        const concurrent = await Promise.all(
+          Array.from({ length: 4 }, (_, index) =>
+            patch({
+              language: "javascript",
+              code: `globalThis.concurrentSiteSave = ${index};`,
+            }),
+          ),
+        );
+        assert.ok(concurrent.every((result) => result.status === 200));
+        assert.equal(
+          (
+            await request(
+              target + "/history?" + query + "&language=javascript",
+              { headers: owner },
+            )
+          ).data.data.revisions.length,
+          countBeforeConcurrent + 4,
+        );
+        const exported = await request(
+          "/system/api/v1/sites/" + selected.name + "/download",
+          {
+            method: "POST",
+            headers: owner,
+            body: { site: { name: selected.name } },
+          },
+        );
+        assert.equal(exported.status, 200);
+        const effective = (await source()).data.data;
+        for (const [extension, code] of [
+          ["js", effective.javascript],
+          ["css", effective.account.css],
+        ]) {
+          const digest = crypto.createHash("sha256").update(code).digest("hex");
+          const snapshot = path.join(
+            root,
+            "_sites",
+            selected.name,
+            "assets",
+            "haxcms-global-code",
+            digest + "." + extension,
+          );
+          assert.equal(await fs.readFile(snapshot, "utf8"), code);
+        }
+        const archived = await request(
+          "/system/api/v1/sites/" + cloneEntry.name + "/archive",
+          {
+            method: "POST",
+            headers: owner,
+            body: { site: { name: cloneEntry.name } },
+          },
+        );
+        assert.equal(archived.status, 200);
+        assert.equal(
+          (await request(target + "?" + cloneQuery, { headers: owner })).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(
+              `/system/custom-code/sites/${cloneEntry.name}/${cloneEntry.id}/current.css`,
+            )
+          ).status,
+          404,
+        );
+        assert.equal(
+          await fs.pathExists(
+            path.join(storage, "sites", cloneEntry.key, "code.json"),
+          ),
+          true,
+        );
+        // A queued save must reject ownership revoked while it waits.
+        const beforeQueue = await fs.readFile(filename, "utf8");
+        const ownersFile = path.join(baseStorage, "site-owners.json");
+        const ownersOriginal = await fs.readFile(ownersFile, "utf8");
+        const release = await lockfile.lock(storage);
+        const pending = patch({
+          language: "css",
+          code: "body { --queued: 1; }",
+        });
+        try {
+          await pause(120);
+          const owners = JSON.parse(ownersOriginal);
+          const key = Object.keys(owners).find(
+            (key) => owners[key].id === selected.id,
+          );
+          owners[key].user = "second";
+          await fs.writeJson(ownersFile, owners, { mode: 0o600 });
+          await release();
+          assert.equal((await pending).status, 403);
+          assert.equal(await fs.readFile(filename, "utf8"), beforeQueue);
+        } finally {
+          await fs.writeFile(ownersFile, ownersOriginal);
+        }
+        // Real disk failure must retain the previous source and full history.
+        const stat = await fs.stat(path.dirname(filename));
+        try {
+          await fs.chmod(path.dirname(filename), 0o500);
+          assert.equal(
+            (await patch({ language: "css", code: "body { --failed: 1; }" }))
+              .status,
+            500,
+          );
+          assert.equal(await fs.readFile(filename, "utf8"), beforeQueue);
+        } finally {
+          await fs.chmod(path.dirname(filename), stat.mode & 0o777);
+        }
+      },
+    );
+
+    await t.test(
       "development bypass and site aliases cannot grant another account access",
       async () => {
         await stop();
@@ -882,6 +1208,37 @@ test(
           200,
         );
         assert.equal((await request(codePath, { headers: owner })).status, 403);
+        const crossQuery = new URLSearchParams({
+          scope: "site",
+          siteName: "existing-global-site",
+          siteId: "forged-id",
+        });
+        for (const suffix of ["", "/history"]) {
+          assert.equal(
+            (
+              await request(
+                "/x/api/v1/configuration/custom-code" +
+                  suffix +
+                  "?" +
+                  crossQuery +
+                  "&language=css",
+                { headers: owner },
+              )
+            ).status,
+            403,
+          );
+        }
+        assert.equal(
+          (
+            await request(reauthPath + "?" + crossQuery, {
+              method: "POST",
+              headers: owner,
+              body: { password },
+            })
+          ).status,
+          403,
+        );
+
         const created = await request("/system/api/v1/sites", {
           method: "POST",
           headers: second,
@@ -891,6 +1248,52 @@ test(
         const page = await request("/_sites/second-tenant-site/");
         assert.ok(page.data.includes(secondAsset + ".css"));
         assert.equal(page.data.includes(ownerAsset), false);
+        const tenantSites = await request(codePath + "/sites", {
+          headers: second,
+        });
+        assert.equal(tenantSites.status, 200);
+        const tenantSite = tenantSites.data.data.sites.find(
+          (entry) => entry.name === "second-tenant-site",
+        );
+        assert.ok(tenantSite);
+        const tenantQuery = new URLSearchParams({
+          scope: "site",
+          siteName: tenantSite.name,
+          siteId: tenantSite.id,
+        });
+        const tenantPath = "/x/api/v1/configuration/custom-code?" + tenantQuery;
+        const tenantRead = await request(tenantPath, { headers: second });
+        assert.equal(tenantRead.status, 200, JSON.stringify(tenantRead.data));
+        const tenantProof = await request(reauthPath + "?" + tenantQuery, {
+          method: "POST",
+          headers: second,
+          body: { password: secondaryPassword },
+        });
+        assert.equal(tenantProof.status, 200);
+        assert.equal(
+          (
+            await request(tenantPath, {
+              method: "PATCH",
+              headers: {
+                ...second,
+                "X-HAXCMS-Reauthentication": tenantProof.data.data.nonce,
+              },
+              body: {
+                language: "javascript",
+                code: "globalThis.tenantSite = 2;",
+              },
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await request(
+              `/system/custom-code/sites/${tenantSite.name}/${tenantSite.id}/current.js`,
+            )
+          ).data,
+          "globalThis.tenantSite = 2;",
+        );
         // Shared site symlink must use the source tenant's code, even for an
         // anonymous visitor on the second tenant's server.
         await fs.symlink(

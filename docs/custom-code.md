@@ -2,8 +2,8 @@
 
 System Settings → Advanced → JS/CSS saves one JavaScript source and one CSS source
 for the authenticated HAX account. All sites owned by that account use those sources.
-Other accounts' sites and histories stay separate. There is no installation-wide
-mode or scope toggle.
+Other accounts' sites and histories stay separate. The scope selector can instead
+manage one verified-owned site; neither scope is installation-wide.
 
 The operation IDs remain `reauthenticate`, `getCustomCode`, `saveCustomCode`, and
 `getCustomCodeHistory`; schemas are in `src/openapi/system-spec.yaml`. The frontend
@@ -183,3 +183,141 @@ with PHP's sync tooling when its routes exist; do not advertise unimplemented ro
 The shared feature message codes also need PHP/frontend catalog coordination. The
 login correction that returns the password-verified account's own request tokens must
 be mirrored in PHP too.
+
+## Scope selector and site replacements
+
+System Settings → Advanced → JS/CSS now offers **All my sites** (user-wide) and
+**One site** (site-wide). Neither means installation-wide. The selector lists only
+sites with verified ownership for the authenticated account. Ordinary HAX's general
+shared editing access, a public author field, a supplied ID, or a HAXiam shared alias
+alone never grants custom-code management. Delegated-manager grants are not introduced.
+Older unassigned sites still need the operator ownership assignment described above.
+
+Replacement is **per language**. A site with a CSS replacement loads its site CSS
+instead of account CSS; its JavaScript continues to inherit until it has a JavaScript
+replacement. An empty site save is an active replacement that intentionally loads no
+code for that language. API saves with `override: false` remove the replacement by
+appending an `inherit` revision. It retains all preceding history and does not change account code.
+Loading any historical revision remains inert; saving it appends a new revision,
+including its replacement/inheritance choice.
+
+Before creating a replacement, the popup identifies the site/language and explains
+that account-wide code, including future updates, stops applying to that language.
+**Copy account code and review** reads the saved account source into the site draft;
+it does not save or copy account history. Later account edits do not change this copy.
+Copying over an existing dirty draft asks for confirmation. **Start with an empty draft**
+explicitly clears only the selected language in the site editor; it does not save.
+Cancel preserves drafts.
+
+### API contract
+
+Existing account endpoints, operation IDs, source/history files and recovery keys are
+backward compatible. Account requests accept omitted scope or `scope=user`.
+
+- `GET /system/api/v1/configuration/custom-code/sites` (`@system/getCustomCodeSites`)
+  returns `{ status: 200, data: { sites: [{ id, name, title, key }], operations } }`.
+  `operations` contains the three site operation URLs derived from `site-spec.yaml`.
+- `GET /x/api/v1/configuration/custom-code` (`@site/getSiteCustomCode`) reads a target.
+  Query: `scope=site&siteName=NAME&siteId=ID`. Its data includes the site's own
+  `javascript`/`css`, `overrides: { javascript, css }`, saved account sources in
+  `account: { javascript, css }`, `scope`, `siteId`, and account cooldown status.
+- `PATCH` at the same URL (`@site/saveSiteCustomCode`) takes `{ language, code }`.
+  Optional `override: false` restores inheritance and requires `code: ""`.
+  Omitted/true enables replacement. Empty replacement code is valid.
+- `GET /x/api/v1/configuration/custom-code/history` (`@site/getSiteCustomCodeHistory`)
+  takes the same target query, `language`, and optional revision `id`. Site revisions
+  additionally expose `override`; kinds are `preserved`, `save`, or `inherit`.
+- Password confirmation remains `POST /system/api/v1/session/reauthenticate` with
+  the password-only JSON body. Site requests add the target query above; account
+  requests omit it or use `scope=user`. All deployment base paths are preserved.
+
+Every management request uses the existing Bearer JWT and
+`X-HAXCMS-User-Token`; writes additionally require `X-HAXCMS-Reauthentication`.
+No site token replaces the user token. The encrypted password-proof nonce is
+unchanged: random IV, dedicated server-only key, authenticated account/installation
+context, reusable for its original 60 seconds across authorized targets, never
+payload-bound and never renewed by a save or scope change. It proves recent password
+confirmation, not site permission. Scope, exact site identity, canonical ownership
+and tenant alignment are checked independently on reads/history/reauthentication,
+after waiting for the save lock, and immediately before commit. Password cooldown
+and password-check limits remain shared across scopes for the account.
+
+### Storage, delivery and lifecycle
+
+Site files live at
+`settings/custom-code/accounts/<account-hash>/sites/<site-key>/code.json`.
+The site key hashes the canonical site directory together with its manifest ID.
+Current sources, per-language replacement flags and append-only history commit
+atomically in one private document. The existing account lock serializes account and
+site writes across processes. Each document has the existing 64 MiB limit; failure
+rejects the save without pruning history. Unreadable state fails closed.
+
+Actual live pages use either the existing account asset URLs or, for replacements,
+`/system/custom-code/sites/<name>/<manifest-id>/current.js` and `.css`. Site assets
+resolve current canonical ownership, so the visitor's login never selects sources.
+Only public current code is delivered; no management history or credentials are public.
+Managed exports snapshot the effective per-language sources using content-addressed
+assets. Existing external/static deployments need republishing.
+
+- **Clone:** new manifest identity, creator ownership, no copied site replacement or
+  private history. It inherits its creator's account code until saved separately.
+- **Export/import:** exports include effective public source snapshots, never private
+  override history, cooldown files or keys. An imported site gets the normal new-site
+  identity/ownership and inherits its creator's account settings; importing does not
+  grant access to the source site's private state.
+- **Archive/delete:** an inactive/missing site is no longer selectable or managed;
+  its old live site asset URL stops resolving. Private history remains retained in
+  configuration for operator retention/backups; no automatic destructive cleanup runs.
+  Already-exported static files remain independent snapshots.
+- **Reassignment:** private records remain under the previous owner's account, are
+  inaccessible to the new owner and are not applied to that owner's site. A new
+  owner starts with their own account defaults. If an operator later restores the
+  same owner, canonical directory and manifest identity, retained overrides resume.
+
+Each visited scope keeps its mounted editor and drafts while switching. Browser
+recovery adds scope/canonical site identity to the existing account namespace, with
+separate JavaScript/CSS drafts and baselines. Pending empty replacements and restored
+inheritance choices also recover. No password, JWT, user token or nonce is stored.
+Authorization failures preserve local drafts; they never authorize a save. The
+sample preview uses inherited account code until that language has a replacement draft.
+
+### Manual testing with linked assets
+
+1. In `haxcms-nodejs`, run `npm run dev:linked-assets`; open its printed URL and sign
+   in with a real HAX account. Use the sibling webcomponents checkout with dependencies
+   installed. No root webcomponents build is needed.
+2. Open **System Settings → Advanced → JS/CSS → All my sites → CSS**. Save
+   `body { --scope-account: 1; }`, confirming your real account password. Inspect
+   existing owned sites and a newly created site: computed body styles should contain
+   `--scope-account: 1`. Unassigned older sites require the operator assignment command.
+3. Choose **One site**, select Site A, and choose **Create site replacement**.
+   Read the warning. Choose **Copy account code and review**: the source appears in
+   the editor without saving. Add `body { --scope-site: 2; }`, then Save and confirm
+   **Save site replacement**. Site A has both variables because you explicitly copied
+   the account rule. Site B continues to have only the account variable.
+4. Change account CSS to `body { --scope-account: 3; }`. Site B updates on reload;
+   Site A retains its copied value `1`, demonstrating replacement. Save an empty CSS
+   replacement for Site A: neither variable should apply there. JavaScript inheritance
+   remains independent. To verify historical inheritance restoration, load the original
+   history revision marked **Uses account code** and save it. Site A should show `3`.
+5. Repeat with JavaScript: account code `globalThis.scopeAccount = 1;` and a site
+   replacement `globalThis.scopeSite = 2;`. Reload Site A: only `scopeSite` is defined;
+   another owned site still defines `scopeAccount`. The settings dashboard runs neither.
+6. Leave distinct unsaved text in both languages for the account and two sites.
+   Switch between them, cancel password/replacement dialogs, then refresh and revisit
+   each target. Check recovery without mixing text. History inspection must leave
+   drafts unchanged; load a revision and save to create a new revision.
+7. Sign in as another account in a separate browser profile. Its selector must exclude
+   your sites, and direct requests using your site's name/ID must fail. In HAXiam,
+   repeat with another tenant and a shared alias. A fresh nonce must not bypass this.
+8. Confirm the reusable nonce expires at its original deadline; three wrong passwords
+   still cause a server cooldown that survives refresh/restart. Restart Node and check
+   both scopes and history. Clone Site A and confirm its new site inherits account code.
+   Export Site A and inspect the exported page's effective sources. Restore your test
+   sources afterward; exported copies require republishing to update.
+
+PHP parity remains a separate coordinated task: mirror both OpenAPI contracts only
+when equivalent PHP routes exist; implement verified-owner site discovery, exact
+scope/tenant checks at every authorization checkpoint, separate atomic override/history
+storage, reusable account password proofs, lifecycle rules, effective delivery/exports,
+and the same HTTP/browser coverage. No PHP implementation is included here.

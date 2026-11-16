@@ -1,6 +1,7 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const authorization = require("../../../lib/customCodeAuthorization.js");
 const store = require("../../../lib/customCodeStore.js");
+const scopes = require("../../../lib/customCodeScope.js");
 const {
   validateJavaScriptSyntax,
   validateCSS,
@@ -31,8 +32,50 @@ async function customCode(req, res) {
     const account = authorization.identity(HAXCMS, req);
     const method = String(req.method).toUpperCase();
     const route = String(req.route.path);
+    const target = await scopes.resolve(HAXCMS, req, account);
+    const authorize = async () => {
+      const current = await scopes.resolve(
+        HAXCMS,
+        req,
+        authorization.identity(HAXCMS, req),
+      );
+      if (current.user !== target.user || current.key !== target.key)
+        throw store.failure(
+          "PERMISSION_DENIED",
+          "The selected site changed. Your draft is preserved.",
+          403,
+        );
+      await authorization.verify(HAXCMS, req);
+    };
+    const readState = () =>
+      target.key
+        ? store.readSiteState(HAXCMS, account.user, target.key)
+        : store.readState(HAXCMS, account.user);
     let data;
-    if (route.endsWith("session/reauthenticate")) {
+    if (route.endsWith("custom-code/sites")) {
+      const spec = require("js-yaml").load(
+        await require("node:fs/promises").readFile(
+          require("node:path").join(
+            __dirname,
+            "../../../openapi/site-spec.yaml",
+          ),
+          "utf8",
+        ),
+      );
+      const operations = {};
+      for (const [url, methods] of Object.entries(spec.paths))
+        for (const operation of Object.values(methods))
+          if (
+            operation &&
+            [
+              "getSiteCustomCode",
+              "saveSiteCustomCode",
+              "getSiteCustomCodeHistory",
+            ].includes(operation.operationId)
+          )
+            operations[operation.operationId] = HAXCMS.basePath + url.slice(1);
+      data = { sites: await scopes.listSites(HAXCMS, account), operations };
+    } else if (route.endsWith("session/reauthenticate")) {
       if (!req.is("application/json"))
         throw store.failure(
           "AUTH_INPUT_INVALID",
@@ -41,7 +84,7 @@ async function customCode(req, res) {
         );
       data = await authorization.reauthenticate(HAXCMS, req);
     } else if (method === "PATCH") {
-      await authorization.verify(HAXCMS, req);
+      await authorize();
       if (!req.is("application/json"))
         throw store.failure(
           "CODE_INPUT_INVALID",
@@ -52,7 +95,14 @@ async function customCode(req, res) {
       if (
         !body ||
         Array.isArray(body) ||
-        Object.keys(body).length !== 2 ||
+        Object.keys(body).some(
+          (key) =>
+            !["language", "code", ...(target.key ? ["override"] : [])].includes(
+              key,
+            ),
+        ) ||
+        (body.override !== undefined && typeof body.override !== "boolean") ||
+        (body.override === false && body.code !== "") ||
         !store.LANGUAGES.includes(body.language) ||
         typeof body.code !== "string"
       ) {
@@ -83,7 +133,9 @@ async function customCode(req, res) {
           account.user,
           body.language,
           body.code,
-          () => authorization.verify(HAXCMS, req),
+          authorize,
+          target.key,
+          body.override !== false,
         ),
       };
     } else if (route.endsWith("custom-code/history")) {
@@ -98,7 +150,7 @@ async function customCode(req, res) {
           "Choose a valid language and revision ID.",
           400,
         );
-      const state = await store.readState(HAXCMS, account.user);
+      const state = await readState();
       const revisions = state.languages[language].revisions;
       const currentId = revisions.length
         ? revisions[revisions.length - 1].id
@@ -121,13 +173,46 @@ async function customCode(req, res) {
             .map((item) => store.metadata(item, currentId)),
         };
     } else {
-      const state = await store.readState(HAXCMS, account.user);
+      const state = await readState();
       data = {
         javascript: state.languages.javascript.code,
         css: state.languages.css.code,
         reauthentication: await authorization.cooldownStatus(HAXCMS, req),
+        ...(target.key
+          ? {
+              scope: "site",
+              siteId: target.siteId,
+              overrides: Object.fromEntries(
+                store.LANGUAGES.map((language) => [
+                  language,
+                  state.languages[language].override === true,
+                ]),
+              ),
+              account: await store
+                .readState(HAXCMS, account.user)
+                .then((saved) =>
+                  Object.fromEntries(
+                    store.LANGUAGES.map((language) => [
+                      language,
+                      saved.languages[language].code,
+                    ]),
+                  ),
+                ),
+            }
+          : {}),
       };
     }
+    const current = await scopes.resolve(
+      HAXCMS,
+      req,
+      authorization.identity(HAXCMS, req),
+    );
+    if (current.user !== target.user || current.key !== target.key)
+      throw store.failure(
+        "PERMISSION_DENIED",
+        "The selected site changed.",
+        403,
+      );
     return res.json({ status: 200, data });
   } catch (error) {
     return respondError(res, error);

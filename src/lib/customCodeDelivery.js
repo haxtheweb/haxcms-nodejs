@@ -2,22 +2,42 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const store = require("./customCodeStore.js");
-const { siteOwner } = require("./customCodeOwnership.js");
+const { siteOwner, customCodeSiteKey } = require("./customCodeOwnership.js");
 const { pathWithinBase } = require("./pathConfinement.js");
 
 const START = "<!-- haxcms:global-code:start -->";
 const END = "<!-- haxcms:global-code:end -->";
 
+async function effectiveState(haxcms, site) {
+  const user = await siteOwner(haxcms, site);
+  if (!user) return null;
+  const account = await store.readState(haxcms, user);
+  const key = await customCodeSiteKey(haxcms, site);
+  const specific = await store.readSiteState(haxcms, user, key);
+  for (const language of store.LANGUAGES)
+    if (specific.languages[language].override === true)
+      account.languages[language] = specific.languages[language];
+  return account;
+}
+
 async function markup(haxcms, site, snapshotDirectory = null) {
   const user = await siteOwner(haxcms, site);
   if (!user) return "";
-  const state = await store.readState(haxcms, user);
+  const state = await effectiveState(haxcms, site);
+  const siteState = await store.readSiteState(
+    haxcms,
+    user,
+    await customCodeSiteKey(haxcms, site),
+  );
   const tags = [];
   for (const language of store.LANGUAGES) {
     const code = state.languages[language].code;
     if (!code) continue;
     const extension = language === "javascript" ? "js" : "css";
-    let url = `${haxcms.basePath}system/custom-code/accounts/${store.accountId(user)}/global.${extension}`;
+    let url =
+      siteState.languages[language].override === true
+        ? `${haxcms.basePath}system/custom-code/sites/${encodeURIComponent(site.manifest.metadata.site.name)}/${encodeURIComponent(site.manifest.id)}/current.${extension}`
+        : `${haxcms.basePath}system/custom-code/accounts/${store.accountId(user)}/global.${extension}`;
     if (snapshotDirectory) {
       const root = await fs.realpath(snapshotDirectory);
       const assetRoot = path.join(root, "assets", "haxcms-global-code");
@@ -91,4 +111,20 @@ async function asset(haxcms, req, res) {
   }
 }
 
-module.exports = { markup, strip, inject, asset };
+async function siteAsset(haxcms, req, res) {
+  res.set("Cache-Control", "no-cache");
+  res.set("X-Content-Type-Options", "nosniff");
+  try {
+    const site = await haxcms.loadSite(req.params.siteName);
+    if (!site || site.manifest.id !== req.params.siteId)
+      return res.sendStatus(404);
+    const state = await effectiveState(haxcms, site);
+    if (!state) return res.sendStatus(404);
+    const language = req.params.extension === "js" ? "javascript" : "css";
+    res.type(language === "javascript" ? "application/javascript" : "text/css");
+    return res.send(state.languages[language].code);
+  } catch {
+    return res.status(503).type("text/plain").send("Custom code unavailable.");
+  }
+}
+module.exports = { markup, strip, inject, asset, siteAsset };

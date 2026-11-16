@@ -3360,7 +3360,10 @@ paths:
         represents recent password reauthentication, is reusable for exactly 60 seconds, is not
         payload-bound, and never extends on use. Three incorrect passwords within 15 minutes cause a
         persistent account-wide 60-second cooldown; successful verification resets failures.
-        Cancellation has no save side effect. Maximum 20 password checks per minute.
+        Cancellation has no save side effect. Maximum 20 password checks per minute. The optional
+        scope/site query selects the authorization target; ownership and tenant checks run before and
+        after waiting for the account lock. The existing account-bound nonce remains reusable across
+        authorized scopes without extending expiry. Password failure counters remain account-wide.
       security:
         - bearerAuth: []
           userTokenHeader: []
@@ -3467,6 +3470,94 @@ paths:
                   minLength: 1
                   maxLength: 1024
                   format: password
+      parameters:
+        - name: scope
+          in: query
+          description: user for all owned sites; site requires siteName and siteId. Never installation-wide.
+          schema:
+            type: string
+            enum:
+              - user
+              - site
+            default: user
+        - name: siteName
+          in: query
+          description: Exact server-listed site machine name; required for site scope.
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]+$
+        - name: siteId
+          in: query
+          description: >-
+            Exact server-listed manifest ID; required for site scope. Authorization is independently
+            verified.
+          schema:
+            type: string
+            maxLength: 256
+
+  /system/api/v1/configuration/custom-code/sites:
+    get:
+      tags:
+        - settings
+      operationId: getCustomCodeSites
+      summary: List verified-owned sites eligible for custom-code replacements
+      description: >-
+        Requires a real HAX JWT and matching user token. Filters actual site data through private
+        ownership and canonical HAXiam tenant boundaries. Shared aliases and public author metadata
+        never grant access.
+      security:
+        - bearerAuth: []
+          userTokenHeader: []
+      responses:
+        "200":
+          description: Authorized sites and site operations discovered from site-spec.yaml
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: integer
+                    enum:
+                      - 200
+                  data:
+                    type: object
+                    required:
+                      - sites
+                      - operations
+                    properties:
+                      sites:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - id
+                            - name
+                            - title
+                            - key
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            title:
+                              type: string
+                            key:
+                              type: string
+                              pattern: ^[a-f0-9]{64}$
+                      operations:
+                        type: object
+                        additionalProperties:
+                          type: string
+        "401":
+          description: Invalid session
+        "403":
+          description: Invalid user token or tenant boundary
+        "500":
+          description: Storage unreadable
   /system/api/v1/configuration/custom-code:
     get:
       tags:
@@ -3476,8 +3567,8 @@ paths:
       description: >-
         Requires a real HAX Bearer JWT and its matching user-token header, including in development.
         Reads only the authenticated account's code or history. No request field can select another
-        account. HAXiam requires exact authenticated user and tenant/path alignment. Responses are
-        not cached.
+        account. HAXiam requires exact authenticated user and tenant/path alignment. Responses are not
+        cached.
       security:
         - bearerAuth: []
           userTokenHeader: []
@@ -3569,25 +3660,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CustomCodeError"
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+            default: user
     patch:
       tags:
         - settings
       operationId: saveCustomCode
       summary: Validate and save one account-wide language as a new revision
       description: >-
-        Revalidates JWT, user token, account/tenant scope and nonce after waiting for the
-        interprocess lock, before writing. Rejects malformed, tampered, future-dated, expired or
-        account-mismatched nonces. Parses source without executing it; JavaScript is an ES module with
-        imports and exports disallowed, CSS uses CSSTree. Maximum source size 256 KiB UTF-8. Empty
-        source clears the customization. Current code and history commit atomically. Loading an old
-        revision and saving its code adds a new revision without deleting later history. Live
-        existing/new sites owned by the account load public current assets at
+        Revalidates JWT, user token, account/tenant scope and nonce after waiting for the interprocess
+        lock, before writing. Rejects malformed, tampered, future-dated, expired or account-mismatched
+        nonces. Parses source without executing it; JavaScript is an ES module with imports and
+        exports disallowed, CSS uses CSSTree. Maximum source size 256 KiB UTF-8. Empty source clears
+        the customization. Current code and history commit atomically. Loading an old revision and
+        saving its code adds a new revision without deleting later history. Live existing/new sites
+        owned by the account load public current assets at
         /system/custom-code/accounts/{accountId}/global.js and .css (under the deployment base path).
         accountId is the SHA-256 of the verified account name. Site ownership comes from canonical
-        HAXiam tenant directories or private server-side ownership records, never the visiting user
-        or public author metadata. Unassigned sites receive no custom code. The former
-        installation-wide asset URL returns 410. Static managed rebuilds/downloads include owner
-        snapshots; external deployments must be republished.
+        HAXiam tenant directories or private server-side ownership records, never the visiting user or
+        public author metadata. Unassigned sites receive no custom code. The former installation-wide
+        asset URL returns 410. Static managed rebuilds/downloads include owner snapshots; external
+        deployments must be republished.
       security:
         - bearerAuth: []
           userTokenHeader: []
@@ -3704,6 +3803,15 @@ paths:
                 code:
                   type: string
                   description: Exact source text, including empty strings. Maximum 256 KiB UTF-8.
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+            default: user
+
   /system/api/v1/configuration/custom-code/history:
     get:
       tags:
@@ -3713,8 +3821,8 @@ paths:
       description: >-
         Requires a real HAX Bearer JWT and its matching user-token header, including in development.
         Reads only the authenticated account's code or history. No request field can select another
-        account. HAXiam requires exact authenticated user and tenant/path alignment. Responses are
-        not cached.
+        account. HAXiam requires exact authenticated user and tenant/path alignment. Responses are not
+        cached.
       security:
         - bearerAuth: []
           userTokenHeader: []
@@ -3835,6 +3943,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum:
+              - user
+            default: user
+
 components:
   parameters:
     SiteName:

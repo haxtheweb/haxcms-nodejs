@@ -54,6 +54,449 @@ tags:
     description: Third-party integration and provider broker endpoints.
 security: []
 paths:
+  /x/api/v1/configuration/custom-code:
+    get:
+      tags:
+        - settings
+      operationId: getSiteCustomCode
+      summary: Read one site’s replacement sources and inheritance status
+      description: >-
+        Requires a real HAX Bearer JWT and matching X-HAXCMS-User-Token. Only the verified site owner
+        may use this operation. Canonical tenant ownership is rechecked on reads, and after the save
+        queue and before atomic commit. A saved replacement suppresses account code for that language,
+        including when empty. override:false with code:"" restores account inheritance as a new
+        revision. History detail never executes source. No request can select a different account.
+      security:
+        - bearerAuth: []
+          userTokenHeader: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: integer
+                    enum:
+                      - 200
+                  data:
+                    $ref: "#/components/schemas/CustomCodeSiteSource"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "401":
+          description: SESSION_INVALID or PASSWORD_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "403":
+          description: USER_TOKEN_INVALID, PERMISSION_DENIED or REAUTH_REQUIRED (no code or history was written)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "404":
+          description: Revision not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "413":
+          description: Source or body too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "415":
+          description: JSON content type required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "422":
+          description: Invalid syntax or unsupported imports/exports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "429":
+          description: AUTH_RATE_LIMITED; three incorrect passwords cause a fixed 60-second cooldown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+          headers:
+            Retry-After:
+              description: Seconds until password checks may resume
+              schema:
+                type: integer
+        "500":
+          description: Storage or server failure; inspect saved state before retrying
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "503":
+          description: Configuration unavailable or storage busy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "507":
+          description: History storage limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+      parameters:
+        - name: scope
+          in: query
+          description: user for all owned sites; site requires siteName and siteId. Never installation-wide.
+          schema:
+            type: string
+            enum:
+              - site
+            default: site
+          required: false
+        - name: siteName
+          in: query
+          description: Exact server-listed site machine name; required for site scope.
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]+$
+          required: true
+        - name: siteId
+          in: query
+          description: >-
+            Exact server-listed manifest ID; required for site scope. Authorization is independently
+            verified.
+          schema:
+            type: string
+            maxLength: 256
+          required: true
+    patch:
+      tags:
+        - settings
+      operationId: saveSiteCustomCode
+      summary: Save one site’s replacement or restore account inheritance
+      description: >-
+        Requires a real HAX Bearer JWT and matching X-HAXCMS-User-Token. Only the verified site owner
+        may use this operation. Canonical tenant ownership is rechecked on reads, and after the save
+        queue and before atomic commit. A saved replacement suppresses account code for that language,
+        including when empty. override:false with code:"" restores account inheritance as a new
+        revision. History detail never executes source. No request can select a different account.
+      security:
+        - bearerAuth: []
+          userTokenHeader: []
+          reauthenticationNonce: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: integer
+                    enum:
+                      - 200
+                  data:
+                    type: object
+                    required:
+                      - revision
+                    properties:
+                      revision:
+                        $ref: "#/components/schemas/CustomCodeRevision"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "401":
+          description: SESSION_INVALID or PASSWORD_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "403":
+          description: USER_TOKEN_INVALID, PERMISSION_DENIED or REAUTH_REQUIRED (no code or history was written)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "404":
+          description: Revision not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "413":
+          description: Source or body too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "415":
+          description: JSON content type required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "422":
+          description: Invalid syntax or unsupported imports/exports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "429":
+          description: AUTH_RATE_LIMITED; three incorrect passwords cause a fixed 60-second cooldown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+          headers:
+            Retry-After:
+              description: Seconds until password checks may resume
+              schema:
+                type: integer
+        "500":
+          description: Storage or server failure; inspect saved state before retrying
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "503":
+          description: Configuration unavailable or storage busy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "507":
+          description: History storage limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - language
+                - code
+              properties:
+                language:
+                  type: string
+                  enum:
+                    - javascript
+                    - css
+                code:
+                  type: string
+                  description: Exact source text, including empty strings. Maximum 256 KiB UTF-8.
+                override:
+                  type: boolean
+                  default: true
+                  description: false restores account code; code must then be empty. Appends an inherit revision.
+      parameters:
+        - name: scope
+          in: query
+          description: user for all owned sites; site requires siteName and siteId. Never installation-wide.
+          schema:
+            type: string
+            enum:
+              - site
+            default: site
+          required: false
+        - name: siteName
+          in: query
+          description: Exact server-listed site machine name; required for site scope.
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]+$
+          required: true
+        - name: siteId
+          in: query
+          description: >-
+            Exact server-listed manifest ID; required for site scope. Authorization is independently
+            verified.
+          schema:
+            type: string
+            maxLength: 256
+          required: true
+  /x/api/v1/configuration/custom-code/history:
+    get:
+      tags:
+        - settings
+      operationId: getSiteCustomCodeHistory
+      summary: Inspect one site’s inert revision history
+      description: >-
+        Requires a real HAX Bearer JWT and matching X-HAXCMS-User-Token. Only the verified site owner
+        may use this operation. Canonical tenant ownership is rechecked on reads, and after the save
+        queue and before atomic commit. A saved replacement suppresses account code for that language,
+        including when empty. override:false with code:"" restores account inheritance as a new
+        revision. History detail never executes source. No request can select a different account.
+      security:
+        - bearerAuth: []
+          userTokenHeader: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - data
+                properties:
+                  status:
+                    type: integer
+                    enum:
+                      - 200
+                  data:
+                    oneOf:
+                      - type: object
+                        required:
+                          - revisions
+                        properties:
+                          revisions:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/CustomCodeRevision"
+                      - type: object
+                        required:
+                          - revision
+                        properties:
+                          revision:
+                            $ref: "#/components/schemas/CustomCodeRevisionDetail"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "401":
+          description: SESSION_INVALID or PASSWORD_INVALID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "403":
+          description: USER_TOKEN_INVALID, PERMISSION_DENIED or REAUTH_REQUIRED (no code or history was written)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "404":
+          description: Revision not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "413":
+          description: Source or body too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "415":
+          description: JSON content type required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "422":
+          description: Invalid syntax or unsupported imports/exports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "429":
+          description: AUTH_RATE_LIMITED; three incorrect passwords cause a fixed 60-second cooldown
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+          headers:
+            Retry-After:
+              description: Seconds until password checks may resume
+              schema:
+                type: integer
+        "500":
+          description: Storage or server failure; inspect saved state before retrying
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "503":
+          description: Configuration unavailable or storage busy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+        "507":
+          description: History storage limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomCodeError"
+      parameters:
+        - in: query
+          name: language
+          required: true
+          schema:
+            type: string
+            enum:
+              - javascript
+              - css
+        - in: query
+          name: id
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: scope
+          in: query
+          description: user for all owned sites; site requires siteName and siteId. Never installation-wide.
+          schema:
+            type: string
+            enum:
+              - site
+            default: site
+          required: false
+        - name: siteName
+          in: query
+          description: Exact server-listed site machine name; required for site scope.
+          schema:
+            type: string
+            pattern: ^[a-zA-Z0-9_-]+$
+          required: true
+        - name: siteId
+          in: query
+          description: >-
+            Exact server-listed manifest ID; required for site scope. Authorization is independently
+            verified.
+          schema:
+            type: string
+            maxLength: 256
+          required: true
   /x/api:
     get:
       tags:
@@ -2824,6 +3267,15 @@ paths:
           $ref: "#/components/responses/NotFound"
 components:
   securitySchemes:
+    userTokenHeader:
+      type: apiKey
+      in: header
+      name: X-HAXCMS-User-Token
+    reauthenticationNonce:
+      type: apiKey
+      in: header
+      name: X-HAXCMS-Reauthentication
+      description: Reusable encrypted proof of password reauthentication; fixed 60-second expiry.
     bearerAuth:
       type: http
       scheme: bearer
@@ -3155,6 +3607,193 @@ components:
           schema:
             $ref: "#/components/schemas/ApiError"
   schemas:
+    CustomCodeRevision:
+      type: object
+      required:
+        - id
+        - createdAt
+        - kind
+        - isCurrent
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        kind:
+          type: string
+          enum:
+            - preserved
+            - save
+            - inherit
+        isCurrent:
+          type: boolean
+        override:
+          type: boolean
+          description: Whether this revision enables the site replacement.
+    CustomCodeRevisionDetail:
+      allOf:
+        - $ref: "#/components/schemas/CustomCodeRevision"
+        - type: object
+          required:
+            - code
+          properties:
+            code:
+              type: string
+    CustomCodeSource:
+      type: object
+      required:
+        - javascript
+        - css
+      properties:
+        javascript:
+          type: string
+        css:
+          type: string
+        reauthentication:
+          type: object
+          description: >-
+            Optional read-only cooldown status for the authenticated account. Reading it never extends
+            the deadline or issues a nonce.
+          required:
+            - retryUntil
+            - serverTime
+          properties:
+            retryUntil:
+              type: integer
+              format: int64
+              minimum: 0
+              description: >-
+                Original server cooldown deadline in epoch milliseconds; zero when no cooldown is
+                active.
+            serverTime:
+              type: integer
+              format: int64
+              description: >-
+                Server time in epoch milliseconds, used to recover the remaining duration despite client
+                clock differences.
+    CustomCodeNonce:
+      type: object
+      required:
+        - nonce
+        - expiresAt
+        - expiresInSeconds
+      properties:
+        nonce:
+          type: string
+        expiresAt:
+          type: integer
+          format: int64
+          description: Absolute expiry in milliseconds since Unix epoch.
+        expiresInSeconds:
+          type: integer
+          enum:
+            - 60
+    CustomCodeError:
+      type: object
+      required:
+        - status
+        - data
+      properties:
+        status:
+          type: integer
+        data:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              enum:
+                - SESSION_INVALID
+                - USER_TOKEN_INVALID
+                - PERMISSION_DENIED
+                - AUTH_INPUT_INVALID
+                - PASSWORD_INVALID
+                - AUTH_RATE_LIMITED
+                - REAUTH_REQUIRED
+                - CODE_INPUT_INVALID
+                - CODE_TOO_LARGE
+                - CODE_INVALID
+                - REVISION_NOT_FOUND
+                - CUSTOM_CODE_UNAVAILABLE
+                - CUSTOM_CODE_STORAGE_INVALID
+                - CUSTOM_CODE_STORAGE_FULL
+                - CUSTOM_CODE_BUSY
+            message:
+              type: string
+            retryAfterSeconds:
+              type: integer
+              minimum: 1
+              maximum: 60
+            line:
+              type: integer
+            column:
+              type: integer
+    CustomCodeSiteSource:
+      type: object
+      required:
+        - javascript
+        - css
+        - scope
+        - siteId
+        - overrides
+        - account
+      properties:
+        javascript:
+          type: string
+        css:
+          type: string
+        reauthentication:
+          type: object
+          description: >-
+            Optional read-only cooldown status for the authenticated account. Reading it never extends
+            the deadline or issues a nonce.
+          required:
+            - retryUntil
+            - serverTime
+          properties:
+            retryUntil:
+              type: integer
+              format: int64
+              minimum: 0
+              description: >-
+                Original server cooldown deadline in epoch milliseconds; zero when no cooldown is
+                active.
+            serverTime:
+              type: integer
+              format: int64
+              description: >-
+                Server time in epoch milliseconds, used to recover the remaining duration despite client
+                clock differences.
+        scope:
+          type: string
+          enum:
+            - site
+        siteId:
+          type: string
+        overrides:
+          type: object
+          required:
+            - javascript
+            - css
+          properties:
+            javascript:
+              type: boolean
+            css:
+              type: boolean
+        account:
+          type: object
+          required:
+            - javascript
+            - css
+          properties:
+            javascript:
+              type: string
+            css:
+              type: string
     ApiEnvelope:
       type: object
       required:

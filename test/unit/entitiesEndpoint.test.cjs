@@ -393,8 +393,17 @@ describe("/x/api/v1/entities listing scope (#3220)", () => {
       spec.components.securitySchemes.siteTokenHeader.name,
       "X-HAXCMS-Site-Token",
     );
-    // the site spec uses the site token throughout; no user-token scheme
-    assert.equal(spec.components.securitySchemes.userTokenHeader, undefined);
+    // Content/entity access keeps its site-token policy. The custom-code
+    // management surface uses the real account user token plus verified
+    // ownership, so the spec now also declares that separate scheme.
+    assert.equal(
+      spec.components.securitySchemes.userTokenHeader.name,
+      "X-HAXCMS-User-Token",
+    );
+    assert.deepEqual(
+      spec.paths["/x/api/v1/configuration/custom-code"].get.security,
+      [{ bearerAuth: [], userTokenHeader: [] }],
+    );
     assert.ok(op.responses["403"]);
   });
 });

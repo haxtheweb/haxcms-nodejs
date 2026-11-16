@@ -58,6 +58,12 @@ addRouteHandler(SystemRoutesMap, "post", "session/reauthenticate", customCode);
 addRouteHandler(
   SystemRoutesMap,
   "get",
+  "configuration/custom-code/sites",
+  customCode,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
   "configuration/custom-code",
   customCode,
 );
@@ -568,6 +574,7 @@ const SystemV1AdminRoutes = [
   "session/reauthenticate",
   "configuration/custom-code",
   "configuration/custom-code/history",
+  "configuration/custom-code/sites",
   "sites",
   "sites/:siteName",
   "sites/:siteName/clone",

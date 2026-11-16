@@ -9,6 +9,7 @@ const ROUTES = [
   "session/reauthenticate",
   "configuration/custom-code",
   "configuration/custom-code/history",
+  "configuration/custom-code/sites",
 ];
 
 function identity(haxcms, req) {
@@ -52,7 +53,22 @@ function identity(haxcms, req) {
       403,
     );
   }
-  const iam = haxcms.validateIAMRouteAuthorization(true, req);
+  // Root site API requests have no tenant segment after the configured base.
+  // Validate the same deployment/tenant context as the account API, while
+  // retaining any explicit (including mismatched) path tenant prefix.
+  const isSite = require("./customCodeScope.js").isSiteRoute(req);
+  const identityRequest = isSite
+    ? {
+        ...req,
+        headers: req.headers,
+        cookies: req.cookies,
+        originalUrl: String(req.originalUrl || req.url).replace(
+          "/x/api/",
+          "/system/api/",
+        ),
+      }
+    : req;
+  const iam = haxcms.validateIAMRouteAuthorization(true, identityRequest);
   // Site aliases cannot select another account's settings. IAM still binds
   // the verified principal to the deployment's tenant/path identity.
   const requestPath = String(req.originalUrl || req.url || "").split("?")[0];
@@ -227,7 +243,9 @@ async function cooldownStatus(haxcms, req) {
 }
 
 async function reauthenticate(haxcms, req) {
-  identity(haxcms, req);
+  const authorize = async () =>
+    require("./customCodeScope.js").resolve(haxcms, req, identity(haxcms, req));
+  await authorize();
   const body = req.body;
   if (
     !body ||
@@ -248,6 +266,7 @@ async function reauthenticate(haxcms, req) {
     identity(haxcms, req).user,
     async (root, assertLock) => {
       const account = identity(haxcms, req);
+      await authorize();
       const filename = path.join(root, "attempts.json");
       const attempts = await readAttempts(root);
       const id = crypto.createHash("sha256").update(account.user).digest("hex");
@@ -299,6 +318,9 @@ async function reauthenticate(haxcms, req) {
         body.password,
         true,
       );
+      // A completed password check always counts for this account, even if
+      // the selected site is revoked during verification. Target changes
+      // must not provide a way to skip the persistent password cooldown.
       identity(haxcms, req);
       if (!accepted) {
         entry.failures++;
@@ -309,7 +331,11 @@ async function reauthenticate(haxcms, req) {
       }
       attempts[id] = entry;
       assertLock();
-      await store.atomicJson(filename, attempts);
+      await store.atomicJson(filename, attempts, async () => {
+        identity(haxcms, req);
+        assertLock();
+      });
+      await authorize();
       if (entry.blockedUntil)
         throw Object.assign(
           store.failure(
@@ -326,7 +352,7 @@ async function reauthenticate(haxcms, req) {
           401,
         );
       const key = await secret(root, true);
-      identity(haxcms, req);
+      await authorize();
       assertLock();
       const issuedAt = Date.now();
       return {

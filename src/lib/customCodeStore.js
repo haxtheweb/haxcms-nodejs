@@ -97,6 +97,24 @@ async function directory(haxcms, user, create = false) {
   return directoryById(haxcms, accountId(user), create);
 }
 
+async function siteDirectory(haxcms, user, key, create = false) {
+  if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
+    throw failure(
+      "CODE_INPUT_INVALID",
+      "Invalid custom-code site identifier.",
+      400,
+    );
+  return privateDirectory(
+    haxcms,
+    ["accounts", accountId(user), "sites", key],
+    create,
+  );
+}
+
+async function readSiteState(haxcms, user, key) {
+  return readStateAt(await siteDirectory(haxcms, user, key));
+}
+
 async function readJson(filename, fallback) {
   try {
     const handle = await fs.open(
@@ -213,6 +231,7 @@ async function readStateAt(root) {
       return (
         entry &&
         typeof entry.code === "string" &&
+        (entry.override === undefined || typeof entry.override === "boolean") &&
         Array.isArray(entry.revisions) &&
         entry.revisions.every(
           (revision) =>
@@ -221,7 +240,9 @@ async function readStateAt(root) {
             /^[a-f0-9-]{36}$/.test(revision.id) &&
             typeof revision.code === "string" &&
             Number.isFinite(Date.parse(revision.createdAt)) &&
-            (revision.kind === "save" || revision.kind === "preserved"),
+            ["save", "preserved", "inherit"].includes(revision.kind) &&
+            (revision.override === undefined ||
+              typeof revision.override === "boolean"),
         ) &&
         (!entry.revisions.length ||
           entry.revisions[entry.revisions.length - 1].code === entry.code)
@@ -241,12 +262,27 @@ function metadata(revision, currentId) {
     createdAt: revision.createdAt,
     kind: revision.kind,
     isCurrent: revision.id === currentId,
+    ...(revision.override === undefined ? {} : { override: revision.override }),
   };
 }
 
-async function save(haxcms, user, language, code, authorize) {
-  return withLock(haxcms, user, async (root, assertLock) => {
-    const state = await readState(haxcms, user, root);
+async function save(
+  haxcms,
+  user,
+  language,
+  code,
+  authorize,
+  target = null,
+  override = true,
+) {
+  // Keep the account lock as the common queue for source, site overrides and
+  // reauthentication. Site histories live in independent atomic documents.
+  return withLock(haxcms, user, async (accountRoot, assertLock) => {
+    await authorize();
+    const root = target
+      ? await siteDirectory(haxcms, user, target, true)
+      : accountRoot;
+    const state = await readStateAt(root);
     const previous = state.languages[language];
     if (!previous.revisions.length) {
       previous.revisions.push({
@@ -254,15 +290,18 @@ async function save(haxcms, user, language, code, authorize) {
         createdAt: new Date().toISOString(),
         kind: "preserved",
         code: previous.code,
+        ...(target ? { override: previous.override === true } : {}),
       });
     }
     const revision = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      kind: "save",
+      kind: target && !override ? "inherit" : "save",
       code,
+      ...(target ? { override } : {}),
     };
     state.languages[language].code = code;
+    if (target) state.languages[language].override = override;
     state.languages[language].revisions.push(revision);
     // The callback revalidates identity, permission and the nonce AFTER queueing
     // and reads. No history/code mutation happens before this check.
@@ -276,6 +315,8 @@ async function save(haxcms, user, language, code, authorize) {
 
 module.exports = {
   LANGUAGES,
+  siteDirectory,
+  readSiteState,
   MAX_CODE_BYTES,
   failure,
   configuration,

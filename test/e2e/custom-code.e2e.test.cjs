@@ -15,7 +15,7 @@ const { loginViaUIStepwise } = require("./helpers/flows.cjs");
 
 test(
   "linked custom-code UI confirms the real HAX password and persists an account-wide save",
-  { timeout: 90000 },
+  { timeout: 120000 },
   async (t) => {
     const previous = {
       NODE_ENV: process.env.NODE_ENV,
@@ -53,6 +53,9 @@ test(
     runtime = await setupE2ERuntime();
     browser = await launchBrowser();
     const page = await browser.newPage();
+    // Linked module/editor startup competes with the full suite's browsers.
+    // Keep bounded condition waits, allowing cold starts under that load.
+    page.setDefaultTimeout(60000);
     const browserErrors = [];
     page.on("pageerror", (error) => browserErrors.push(error.stack));
 
@@ -178,6 +181,222 @@ test(
         "/global.css",
     );
     assert.equal(await asset.text(), source);
+    // Exercise the actual scope selector, replacement warning and copy option
+    // with real HAX sites, credentials, source/history endpoints and page delivery.
+    const headers = {
+      Authorization: `Bearer ${runtime.jwt}`,
+      "X-HAXCMS-User-Token": runtime.userToken,
+      "Content-Type": "application/json",
+    };
+    for (const name of ["scope-one", "scope-two"]) {
+      const response = await fetch(runtime.baseUrl + "/system/api/v1/sites", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ site: { name }, theme: "clean-one" }),
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
+    await page.evaluate(async () => {
+      const el = document.querySelector("#real-custom-code-test");
+      await el._loadSites();
+      const selector = el.shadowRoot.querySelector(".scope-picker");
+      selector._select({ value: "site", label: "One site" });
+    });
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#real-custom-code-test");
+      return el._target !== "user" && el.workspace._sourceLoaded;
+    });
+    await page.evaluate(async () => {
+      const el = document.querySelector("#real-custom-code-test");
+      el.workspace._setLanguage("css");
+      el._replacementPrompt("css");
+    });
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#real-custom-code-test")
+          .shadowRoot.querySelector(".override-dialog").open,
+    );
+    await page.evaluate(() =>
+      document
+        .querySelector("#real-custom-code-test")
+        ._finishReplacement("copy"),
+    );
+    await page.waitForFunction(
+      (expected) =>
+        document.querySelector("#real-custom-code-test").workspace._readDrafts()
+          .css === expected,
+      {},
+      source,
+    );
+    await page.evaluate(() => {
+      document
+        .querySelector("#real-custom-code-test")
+        ._replacementPrompt("css");
+    });
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#real-custom-code-test")
+          .shadowRoot.querySelector(".override-dialog").open,
+    );
+    await page.evaluate(() =>
+      document
+        .querySelector("#real-custom-code-test")
+        ._finishReplacement("empty"),
+    );
+    await page.waitForFunction(() => {
+      const editor = document
+        .querySelector("#real-custom-code-test")
+        .workspace.querySelector('code-editor[language="css"]');
+      const frame = editor.shadowRoot
+        .querySelector("#codeeditor")
+        .shadowRoot.querySelector("iframe");
+      const monaco = frame.contentWindow.monaco;
+      return (
+        editor.value === "" &&
+        monaco &&
+        monaco.editor.getEditors()[0] &&
+        monaco.editor.getEditors()[0].getValue() === ""
+      );
+    });
+    const replacement = "body { --site-replacement: 987; }";
+    await page.evaluate(async (code) => {
+      const el = document.querySelector("#real-custom-code-test");
+      await el.workspace._replaceDraft("css", code);
+      el.save("css");
+    }, replacement);
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#real-custom-code-test")
+          .shadowRoot.querySelector(".override-dialog").open,
+    );
+    await page.evaluate(() =>
+      document
+        .querySelector("#real-custom-code-test")
+        ._finishReplacement("save"),
+    );
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#real-custom-code-test");
+      return !el.saving && el.workspace.sourceData.overrides.css;
+    });
+    const siteInfo = await page.evaluate(async () => {
+      const el = document.querySelector("#real-custom-code-test");
+      const first = el.activeAPI.site;
+      await el.workspace._replaceDraft(
+        "javascript",
+        "globalThis.unsavedSiteDraft = 1;",
+      );
+      const second = el._sites.find((entry) => entry.key !== first.key);
+      await el._selectTarget(second.key);
+      return { first, second };
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#real-custom-code-test").workspace
+          ._sourceLoaded,
+    );
+    assert.deepEqual(
+      await page.evaluate(() =>
+        document
+          .querySelector("#real-custom-code-test")
+          .workspace._readDrafts(),
+      ),
+      { javascript: "", css: "" },
+    );
+    await page.evaluate(
+      async (key) =>
+        document.querySelector("#real-custom-code-test")._selectTarget(key),
+      siteInfo.first.key,
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document
+            .querySelector("#real-custom-code-test")
+            .workspace._readDrafts().javascript,
+      ),
+      "globalThis.unsavedSiteDraft = 1;",
+    );
+    await page.evaluate(() =>
+      document.querySelector("#real-custom-code-test").activeAPI.save({
+        language: "javascript",
+        code: "globalThis.__haxSiteReplacement = 987;",
+      }),
+    );
+    const liveSite = await browser.newPage();
+    await liveSite.goto(
+      runtime.baseUrl + "/_sites/" + siteInfo.first.name + "/",
+      { waitUntil: "domcontentloaded" },
+    );
+    await liveSite.waitForFunction(
+      () => globalThis.__haxSiteReplacement === 987,
+    );
+    assert.equal(
+      await liveSite.evaluate(() =>
+        getComputedStyle(document.body)
+          .getPropertyValue("--site-replacement")
+          .trim(),
+      ),
+      "987",
+    );
+    assert.equal(
+      await liveSite.evaluate(() =>
+        getComputedStyle(document.body)
+          .getPropertyValue("--hax-account-test")
+          .trim(),
+      ),
+      "",
+    );
+    await liveSite.close();
+    const siteAsset = `/system/custom-code/sites/${siteInfo.first.name}/${siteInfo.first.id}/current.css`;
+    const sitePage = await fetch(
+      runtime.baseUrl + "/_sites/" + siteInfo.first.name + "/",
+    );
+    assert.ok((await sitePage.text()).includes(siteAsset));
+    assert.equal(
+      await (await fetch(runtime.baseUrl + siteAsset)).text(),
+      replacement,
+    );
+    assert.equal(
+      await (
+        await fetch(
+          runtime.baseUrl +
+            `/system/custom-code/accounts/${crypto.createHash("sha256").update(E2E_USER_NAME).digest("hex")}/global.css`,
+        )
+      ).text(),
+      source,
+    );
+    // Recreate the element in the same tab: site draft recovery must use the
+    // same scoped key while the account workspace remains independent.
+    await page.evaluate(async ({ first, second }) => {
+      const previous = document.querySelector("#real-custom-code-test");
+      const api = previous.api;
+      previous.remove();
+      const el = document.createElement("custom-code");
+      el.id = "real-custom-code-test";
+      el.api = api;
+      document.body.append(el);
+      await el.updateComplete;
+      await el._loadSites();
+      await el._selectTarget(first.key);
+    }, siteInfo);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#real-custom-code-test").workspace
+          ._sourceLoaded,
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document
+            .querySelector("#real-custom-code-test")
+            .workspace._readDrafts().javascript,
+      ),
+      "globalThis.unsavedSiteDraft = 1;",
+    );
+
     const dashboard = await browser.newPage();
     dashboard.on("pageerror", (error) => browserErrors.push(error.stack));
 
@@ -260,6 +479,44 @@ test(
         await frame.$eval(".line-numbers", (line) => line.textContent.trim()),
         "1",
       );
+      const fit = await dashboard.evaluate((language) => {
+        const workspace = document
+          .querySelector("app-hax")
+          .__systemSettingsDialog.shadowRoot.querySelector(
+            "custom-code",
+          ).workspace;
+        const editor = workspace.querySelector(
+          `code-editor[language="${language}"]`,
+        );
+        const iframe = editor.shadowRoot
+          .querySelector("#codeeditor")
+          .shadowRoot.querySelector("iframe");
+        return {
+          panel: workspace.shadowRoot
+            .querySelector(".editor-section")
+            .getBoundingClientRect()
+            .toJSON(),
+          preview: workspace.shadowRoot
+            .querySelector(".preview-section")
+            .getBoundingClientRect()
+            .toJSON(),
+          editor: editor.getBoundingClientRect().toJSON(),
+          iframe: iframe.getBoundingClientRect().toJSON(),
+        };
+      }, language);
+      assert.ok(
+        Math.abs(fit.editor.bottom - fit.panel.bottom) <= 2,
+        `${language} editor fills its panel`,
+      );
+      assert.ok(
+        Math.abs(fit.iframe.bottom - fit.editor.bottom) <= 3,
+        `${language} Monaco iframe fills the editor`,
+      );
+      if (Math.abs(fit.panel.top - fit.preview.top) <= 1)
+        assert.ok(
+          Math.abs(fit.panel.bottom - fit.preview.bottom) <= 1,
+          "Editor and preview panels align",
+        );
       const spacing = await frame.evaluate(() => {
         const editor = globalThis.monaco.editor.getEditors()[0];
         const layout = editor.getLayoutInfo();

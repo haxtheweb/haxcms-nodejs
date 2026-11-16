@@ -160,4 +160,21 @@ async function recordCreatedSite(haxcms, site, req) {
   return true;
 }
 
-module.exports = { siteOwner, assignSiteOwner, recordCreatedSite };
+// Storage identity includes both the canonical location and manifest identity.
+// A clone or a recreated directory cannot inherit another site's overrides.
+async function customCodeSiteKey(haxcms, site) {
+  const identity = await siteIdentity(haxcms, site);
+  return identity
+    ? crypto
+        .createHash("sha256")
+        .update(JSON.stringify([identity.directory, identity.id]))
+        .digest("hex")
+    : null;
+}
+
+module.exports = {
+  siteOwner,
+  assignSiteOwner,
+  recordCreatedSite,
+  customCodeSiteKey,
+};
