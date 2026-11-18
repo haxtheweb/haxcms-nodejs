@@ -19,7 +19,8 @@ Sign in with an actual HAX account, then open System Settings → Advanced → J
 The sibling webcomponents checkout must contain `custom-code`. No shared code-editor
 changes or root webcomponents build are needed.
 
-1. Type CSS such as `p { outline: 3px solid magenta; }`.
+1. Choose **All my sites** and **Continue** in the opening scope dialog. Then type
+   CSS such as `p { outline: 3px solid magenta; }`.
    The isolated sample updates before saving. Actual sites remain unchanged. Use a
    visible content element for this check: a loaded theme can cover an outline on `html`.
 2. Save and confirm the same HAX account's password. Refresh an owned site: it
@@ -27,9 +28,9 @@ changes or root webcomponents build are needed.
 3. Save again within 60 seconds: the nonce is reused without extending its deadline.
    After the original deadline, Save requests the password again. Cancel and check
    that both editor drafts remain. Make unsaved changes in both languages, refresh,
-   and reopen JS/CSS: both drafts should recover with an unsaved-draft notice. They
-   should not affect actual sites or history until saved. Save/discard clears each
-   pending draft. If the saved version changed elsewhere, recovery displays a review notice.
+   reopen JS/CSS, and select the same scope again. Both editors should load the last saved server versions, with
+   no recovered-draft notice. Unsaved changes must not affect actual sites or history.
+   Closing the panel also discards unsaved drafts after the existing leave confirmation.
 4. Use a second account in another browser profile. Its editor/history should be
    separate. Save different code and verify that each account's sites keep their
    own styles. A site always uses its owner's code, regardless of the visitor's login.
@@ -48,11 +49,12 @@ server parses source with Acorn (module syntax, no imports/exports) and CSSTree
 without executing it. Parsing does not establish runtime safety. The limit is
 256 KiB UTF-8 per language.
 
-Draft recovery is browser-side `sessionStorage`, scoped by installation and account and restored
-only after an authenticated source read. It stores code and saved-source baselines, never JWTs,
-passwords or nonces. It survives refresh in that tab; it is not cross-device storage. Clearing
-browser tab data removes it. Blocked/full storage shows a warning while editing and saving remain
-available. There are no new backend endpoints or authorization changes for draft recovery.
+Unsaved drafts stay in memory for the current target. A dirty switch asks for
+**Save**, **Discard**, or **Stay**. Failed or canceled saves and newer unsaved
+typing keep the current target open. A successful save of one language remains
+saved if another language fails. Refreshing or closing the panel clears unsaved
+drafts. Opening a workspace removes legacy custom-code draft records from both
+browser stores and preserves unrelated settings.
 
 ## Storage
 
@@ -203,9 +205,9 @@ including its replacement/inheritance choice.
 
 Before creating a replacement, the popup identifies the site/language and explains
 that account-wide code, including future updates, stops applying to that language.
-**Copy account code and review** reads the saved account source into the site draft;
-it does not save or copy account history. Later account edits do not change this copy.
-Copying over an existing dirty draft asks for confirmation. **Start with an empty draft**
+**Copy account code** asks before replacing the current site draft with saved
+account source. The copied code stays in the draft until you save it.
+**Start with an empty draft**
 explicitly clears only the selected language in the site editor; it does not save.
 Cancel preserves drafts.
 
@@ -274,26 +276,32 @@ assets. Existing external/static deployments need republishing.
   owner starts with their own account defaults. If an operator later restores the
   same owner, canonical directory and manifest identity, retained overrides resume.
 
-Each visited scope keeps its mounted editor and drafts while switching. Browser
-recovery adds scope/canonical site identity to the existing account namespace, with
-separate JavaScript/CSS drafts and baselines. Pending empty replacements and restored
-inheritance choices also recover. No password, JWT, user token or nonce is stored.
-Authorization failures preserve local drafts; they never authorize a save. The
-sample preview uses inherited account code until that language has a replacement draft.
+The opening dialog requires a confirmed scope before you can use the editor.
+The account-wide editor and preview load behind the dialog. Both dropdowns
+in the editor reflect the confirmed editing target.
+Pending empty replacements and inheritance choices are part of the current
+draft. The sample preview uses inherited account code until that language has
+a replacement draft.
 
 ### Manual testing with linked assets
 
 1. In `haxcms-nodejs`, run `npm run dev:linked-assets`; open its printed URL and sign
    in with a real HAX account. Use the sibling webcomponents checkout with dependencies
    installed. No root webcomponents build is needed.
-2. Open **System Settings → Advanced → JS/CSS → All my sites → CSS**. Save
-   `body { --scope-account: 1; }`, confirming your real account password. Inspect
+2. Open **System Settings → Advanced → JS/CSS**. Verify that the account-wide
+   editor and preview load behind the scope popup and that **Continue** starts
+   disabled. The background editor stays inactive while the popup is open.
+   Test **Cancel** and Escape, then reopen, select **All my sites**, and continue.
+   In the **CSS** tab save `body { --scope-account: 1; }`, confirming your real account password. Inspect
    existing owned sites and a newly created site: computed body styles should contain
    `--scope-account: 1`. Unassigned older sites require the operator assignment command.
-3. Choose **One site**, select Site A, and choose **Create site replacement**.
-   Read the warning. Choose **Copy account code and review**: the source appears in
-   the editor without saving. Add `body { --scope-site: 2; }`, then Save and confirm
-   **Save site replacement**. Site A has both variables because you explicitly copied
+3. Choose **One site** in the editor. A clean editor opens the site picker directly.
+   If there are unsaved changes, choose **Save** or **Discard** in the HAX
+   confirmation to reach the picker. Check that no site is preselected, select
+   Site A, and continue. Check both confirmed dropdown values, open **Create site
+   replacement** to read its warning, then cancel. Use the separate **Copy account code**
+   button and confirm the copy. Add `body { --scope-site: 2; }`, then Save and
+   confirm **Save site replacement**. Site A has both variables because you copied
    the account rule. Site B continues to have only the account variable.
 4. Change account CSS to `body { --scope-account: 3; }`. Site B updates on reload;
    Site A retains its copied value `1`, demonstrating replacement. Save an empty CSS
@@ -303,10 +311,16 @@ sample preview uses inherited account code until that language has a replacement
 5. Repeat with JavaScript: account code `globalThis.scopeAccount = 1;` and a site
    replacement `globalThis.scopeSite = 2;`. Reload Site A: only `scopeSite` is defined;
    another owned site still defines `scopeAccount`. The settings dashboard runs neither.
-6. Leave distinct unsaved text in both languages for the account and two sites.
-   Switch between them, cancel password/replacement dialogs, then refresh and revisit
-   each target. Check recovery without mixing text. History inspection must leave
-   drafts unchanged; load a revision and save to create a new revision.
+6. Edit both languages and try switching from Site A to Site B and from a site to
+   **All my sites**. **Stay** restores the confirmed dropdowns and preserves both
+   drafts. **Save** uses the normal replacement and password prompts. Cancel a
+   password or replacement prompt and check that the switch stops. Retry and verify
+   that both languages save before a successful switch. Try **Discard** and revisit
+   the old target to verify it loads saved source. Test the settings close prompt and
+   the browser refresh warning with an unsaved draft. After refreshing, select the
+   same target and check that it loads saved code and that neither browser store
+   contains custom-code drafts. Inspect history, then load a revision to verify that
+   it changes only the draft until you save.
 7. Sign in as another account in a separate browser profile. Its selector must exclude
    your sites, and direct requests using your site's name/ID must fail. In HAXiam,
    repeat with another tenant and a shared alias. A fresh nonce must not bypass this.

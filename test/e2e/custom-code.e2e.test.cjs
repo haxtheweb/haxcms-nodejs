@@ -13,6 +13,81 @@ const { launchBrowser } = require("./helpers/browser.cjs");
 const chokidar = require("chokidar");
 const { loginViaUIStepwise } = require("./helpers/flows.cjs");
 
+async function waitForScopeDialog(page, dashboard) {
+  return page.waitForFunction(
+    (dashboard) => {
+      const code = dashboard
+        ? document
+            .querySelector("app-hax")
+            .__systemSettingsDialog?.shadowRoot.querySelector("custom-code")
+        : document.querySelector("#real-custom-code-test");
+      const dialog = code?.shadowRoot?.querySelector(".target-dialog");
+      return dialog?.open && dialog;
+    },
+    {},
+    dashboard,
+  );
+}
+
+async function chooseCodeScope(page, { dashboard = false, siteKey } = {}) {
+  const dialog = await waitForScopeDialog(page, dashboard);
+  assert.ok(dialog.asElement());
+  assert.equal(
+    await dialog.evaluate(
+      (el) => el.querySelector(".target-continue").disabled,
+    ),
+    true,
+  );
+  await page.waitForFunction(
+    (el) => {
+      const root = el.getRootNode();
+      return (
+        el.open &&
+        !root.host.workspace &&
+        root.querySelector('code-workspace[inert][data-target="user"]')
+          ?._sourceLoaded
+      );
+    },
+    {},
+    dialog,
+  );
+  const scope = await dialog.evaluateHandle((el) =>
+    el.querySelector(".scope-picker").shadowRoot.querySelector("input"),
+  );
+  await scope.asElement().click();
+  await page.keyboard.press("Home");
+  if (siteKey) await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  if (siteKey) {
+    await page.waitForFunction(
+      (el, key) =>
+        el
+          .querySelector(".site-picker")
+          ?.options.some((site) => site.value === key),
+      {},
+      dialog,
+      siteKey,
+    );
+    assert.equal(
+      await dialog.evaluate((el) => el.querySelector(".site-picker").value),
+      "",
+    );
+    await dialog.evaluate((el, key) => {
+      const picker = el.querySelector(".site-picker");
+      picker._select(picker.options.find((site) => site.value === key));
+    }, siteKey);
+  }
+  await page.waitForFunction(
+    (el) => !el.querySelector(".target-continue").disabled,
+    {},
+    dialog,
+  );
+  const next = await dialog.evaluateHandle((el) =>
+    el.querySelector(".target-continue"),
+  );
+  await next.asElement().click();
+}
+
 test(
   "linked custom-code UI confirms the real HAX password and persists an account-wide save",
   { timeout: 120000 },
@@ -88,6 +163,7 @@ test(
       },
       { jwt: runtime.jwt, userToken: runtime.userToken },
     );
+    await chooseCodeScope(page);
     await page.waitForFunction(() => {
       const element = document.querySelector("#real-custom-code-test");
       return element && element.workspace && element.workspace._sourceLoaded;
@@ -198,30 +274,60 @@ test(
     }
     await page.evaluate(async () => {
       const el = document.querySelector("#real-custom-code-test");
-      await el._loadSites();
-      const selector = el.shadowRoot.querySelector(".scope-picker");
-      selector._select({ value: "site", label: "One site" });
+      el.shadowRoot.querySelector(".scope-picker")._select({ value: "site" });
     });
     await page.waitForFunction(() => {
       const el = document.querySelector("#real-custom-code-test");
-      return el._target !== "user" && el.workspace._sourceLoaded;
+      const picker = el.shadowRoot.querySelector(".target-dialog .site-picker");
+      return picker && !picker.disabled && picker.options.length === 2;
     });
+    assert.equal(
+      await page.evaluate(
+        () => !!document.querySelector("haxcms-admin-confirm"),
+      ),
+      false,
+    );
     await page.evaluate(async () => {
       const el = document.querySelector("#real-custom-code-test");
-      el.workspace._setLanguage("css");
-      el._replacementPrompt("css");
+      const dialog = el.shadowRoot.querySelector(".target-dialog");
+      const picker = dialog.querySelector(".site-picker");
+      const site = el._sites.find((site) => site.name === "scope-one");
+      picker._select(
+        picker.options.find((option) => option.value === site.key),
+      );
+      await el.updateComplete;
+      dialog.querySelector(".target-continue").click();
     });
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector("#real-custom-code-test")
-          .shadowRoot.querySelector(".override-dialog").open,
-    );
+    await page.waitForFunction(() => {
+      const el = document.querySelector("#real-custom-code-test");
+      return el._target !== "user" && el.workspace?._sourceLoaded;
+    });
     await page.evaluate(() =>
       document
         .querySelector("#real-custom-code-test")
-        ._finishReplacement("copy"),
+        .workspace._setLanguage("css"),
     );
+    const copyAccount = await page.waitForFunction(() => {
+      const button = document
+        .querySelector("#real-custom-code-test")
+        .workspace.querySelector(".scope-options button");
+      return button && !button.disabled && button;
+    });
+    await copyAccount.asElement().click();
+    const copyPrompt = await page.waitForFunction(() => {
+      const prompt = document.querySelector("haxcms-admin-confirm");
+      return prompt?.shadowRoot.querySelector("dialog").open && prompt;
+    });
+    assert.equal(
+      await copyPrompt.evaluate(
+        (prompt) => prompt.shadowRoot.querySelector("#title").textContent,
+      ),
+      "Replace the CSS draft?",
+    );
+    const confirmCopy = await copyPrompt.evaluateHandle((prompt) =>
+      prompt.shadowRoot.querySelector(".ok"),
+    );
+    await confirmCopy.asElement().click();
     await page.waitForFunction(
       (expected) =>
         document.querySelector("#real-custom-code-test").workspace._readDrafts()
@@ -234,11 +340,19 @@ test(
         .querySelector("#real-custom-code-test")
         ._replacementPrompt("css");
     });
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector("#real-custom-code-test")
-          .shadowRoot.querySelector(".override-dialog").open,
+    const replacementWarning = await page.waitForFunction(() => {
+      const dialog = document
+        .querySelector("#real-custom-code-test")
+        .shadowRoot.querySelector(".override-dialog");
+      return dialog.open && dialog;
+    });
+    assert.deepEqual(
+      await replacementWarning.evaluate((dialog) =>
+        Array.from(dialog.querySelectorAll("button"), (button) =>
+          button.textContent.trim(),
+        ),
+      ),
+      ["Cancel", "Start with an empty draft"],
     );
     await page.evaluate(() =>
       document
@@ -289,13 +403,27 @@ test(
         "globalThis.unsavedSiteDraft = 1;",
       );
       const second = el._sites.find((entry) => entry.key !== first.key);
-      await el._selectTarget(second.key);
+      el.shadowRoot
+        .querySelector(".site-picker")
+        ._select({ value: second.key });
       return { first, second };
     });
+    const leave = await page.waitForFunction(() => {
+      const prompt = document.querySelector("haxcms-admin-confirm");
+      return prompt?.shadowRoot.querySelector("dialog").open && prompt;
+    });
+    await leave.evaluate((prompt) =>
+      prompt.shadowRoot.querySelector(".discard-leave").click(),
+    );
+    await page.waitForFunction(
+      (key) => document.querySelector("#real-custom-code-test")._target === key,
+      {},
+      siteInfo.second.key,
+    );
     await page.waitForFunction(
       () =>
         document.querySelector("#real-custom-code-test").workspace
-          ._sourceLoaded,
+          ?._sourceLoaded,
     );
     assert.deepEqual(
       await page.evaluate(() =>
@@ -310,6 +438,11 @@ test(
         document.querySelector("#real-custom-code-test")._selectTarget(key),
       siteInfo.first.key,
     );
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#real-custom-code-test").workspace
+          ?._sourceLoaded,
+    );
     assert.equal(
       await page.evaluate(
         () =>
@@ -317,7 +450,7 @@ test(
             .querySelector("#real-custom-code-test")
             .workspace._readDrafts().javascript,
       ),
-      "globalThis.unsavedSiteDraft = 1;",
+      "",
     );
     await page.evaluate(() =>
       document.querySelector("#real-custom-code-test").activeAPI.save({
@@ -368,9 +501,8 @@ test(
       ).text(),
       source,
     );
-    // Recreate the element in the same tab: site draft recovery must use the
-    // same scoped key while the account workspace remains independent.
-    await page.evaluate(async ({ first, second }) => {
+    // Recreating the panel discards unsaved site drafts; only saved source loads.
+    await page.evaluate(() => {
       const previous = document.querySelector("#real-custom-code-test");
       const api = previous.api;
       previous.remove();
@@ -378,14 +510,12 @@ test(
       el.id = "real-custom-code-test";
       el.api = api;
       document.body.append(el);
-      await el.updateComplete;
-      await el._loadSites();
-      await el._selectTarget(first.key);
-    }, siteInfo);
+    });
+    await chooseCodeScope(page, { siteKey: siteInfo.first.key });
     await page.waitForFunction(
       () =>
         document.querySelector("#real-custom-code-test").workspace
-          ._sourceLoaded,
+          ?._sourceLoaded,
     );
     assert.equal(
       await page.evaluate(
@@ -394,11 +524,52 @@ test(
             .querySelector("#real-custom-code-test")
             .workspace._readDrafts().javascript,
       ),
-      "globalThis.unsavedSiteDraft = 1;",
+      "globalThis.__haxSiteReplacement = 987;",
     );
 
     const dashboard = await browser.newPage();
     dashboard.on("pageerror", (error) => browserErrors.push(error.stack));
+
+    async function waitForPanelPopup(selector, hostSelector) {
+      const popup = await dashboard.waitForFunction(
+        (selector, hostSelector) => {
+          const code = document
+            .querySelector("app-hax")
+            .__systemSettingsDialog?.shadowRoot.querySelector(
+              "custom-code",
+            )?.shadowRoot;
+          const root = hostSelector
+            ? code?.querySelector(hostSelector)?.shadowRoot
+            : code;
+          const dialog = root?.querySelector(selector);
+          return dialog?.open && dialog;
+        },
+        {},
+        selector,
+        hostSelector,
+      );
+      assert.equal(
+        await popup.evaluate((dialog) => {
+          const settings =
+            document.querySelector("app-hax").__systemSettingsDialog.shadowRoot;
+          const code = settings.querySelector("custom-code").shadowRoot;
+          const panel = settings.querySelector(".main").getBoundingClientRect();
+          const scrim = code
+            .querySelector(".panel-popup-layer[data-open]")
+            .getBoundingClientRect();
+          return (
+            !dialog.matches(":modal") &&
+            panel.left === scrim.left &&
+            panel.right === scrim.right &&
+            panel.top === scrim.top &&
+            panel.bottom === scrim.bottom
+          );
+        }),
+        true,
+        selector + " stays within JS/CSS",
+      );
+      return popup;
+    }
 
     await loginViaUIStepwise(dashboard, runtime.baseUrl);
     await dashboard.waitForFunction(() =>
@@ -424,6 +595,176 @@ test(
         ),
     );
     await panelButton.asElement().click();
+    const initialScope = await waitForPanelPopup(".target-dialog");
+    const footer = await dashboard.waitForFunction(() => {
+      const settings = document.querySelector("app-hax").__systemSettingsDialog;
+      const buttons = settings?.shadowRoot.querySelectorAll(".ftr button");
+      return (
+        buttons?.length === 3 &&
+        Array.from(buttons).every((button) => button.disabled)
+      );
+    });
+    assert.equal(await footer.jsonValue(), true);
+    await dashboard.waitForFunction(
+      (dialog) =>
+        dialog.getRootNode().activeElement?.matches(".hax-ui-dialog-titlebar"),
+      {},
+      initialScope,
+    );
+    assert.equal(
+      await initialScope.evaluate((dialog) =>
+        dialog
+          .querySelector(".scope-picker")
+          .shadowRoot.querySelector("input")
+          .getAttribute("aria-expanded"),
+      ),
+      "false",
+    );
+    await dashboard.waitForFunction(
+      (dialog) => {
+        const background = dialog
+          .getRootNode()
+          .querySelector("code-workspace[inert]");
+        return (
+          background?.shadowRoot
+            .querySelector("iframe")
+            ?.getBoundingClientRect().width > 0
+        );
+      },
+      {},
+      initialScope,
+    );
+    await dashboard.keyboard.press("Tab");
+    await dashboard.keyboard.press("Tab");
+    assert.equal(
+      await initialScope.evaluate((dialog) =>
+        dialog
+          .querySelector(".scope-picker")
+          .shadowRoot.activeElement?.matches('input[aria-expanded="true"]'),
+      ),
+      true,
+    );
+    await dashboard.keyboard.press("Escape");
+    await dashboard.waitForFunction(
+      (dialog) =>
+        dialog.open &&
+        dialog
+          .querySelector(".scope-picker")
+          .shadowRoot.querySelector('input[aria-expanded="false"]'),
+      {},
+      initialScope,
+    );
+    await dashboard.keyboard.press("Escape");
+    await dashboard.waitForFunction(
+      (button) => {
+        const settings = button.getRootNode();
+        return (
+          settings.host.activePanel === "status" &&
+          settings.activeElement === button &&
+          !settings.querySelector("custom-code")
+        );
+      },
+      {},
+      panelButton,
+    );
+    await panelButton.asElement().click();
+    async function openPanelReplacement(dirty = false) {
+      await chooseCodeScope(dashboard, {
+        dashboard: true,
+        siteKey: siteInfo.first.key,
+      });
+      const button = await dashboard.waitForFunction(() => {
+        const code = document
+          .querySelector("app-hax")
+          .__systemSettingsDialog?.shadowRoot.querySelector("custom-code");
+        const action = code?.workspace?.querySelector(
+          ".scope-options button:last-child",
+        );
+        return action && !action.disabled && action;
+      });
+      if (dirty) {
+        await button.evaluate((action) =>
+          action
+            .closest("code-workspace")
+            ._replaceDraft("javascript", "const pendingReplacement = true;"),
+        );
+        await dashboard.evaluate(() => {
+          const root = document
+            .querySelector("app-hax")
+            .__systemSettingsDialog.shadowRoot.querySelector(
+              "custom-code",
+            ).shadowRoot;
+          root.querySelector(".scope-picker")._select({ value: "user" });
+        });
+      } else {
+        const copyButton = await button.evaluateHandle(
+          (action) => action.previousElementSibling,
+        );
+        await copyButton.asElement().click();
+      }
+      const confirm = await waitForPanelPopup("dialog", "haxcms-admin-confirm");
+      const cancel = await confirm.evaluateHandle((dialog) =>
+        dialog.querySelector(".cancel"),
+      );
+      await cancel.asElement().click();
+      await dashboard.waitForFunction((action) => !action.disabled, {}, button);
+      await button.asElement().click();
+      await waitForPanelPopup(".override-dialog");
+    }
+    await openPanelReplacement();
+    const statusButton = await dashboard.evaluateHandle(() =>
+      document
+        .querySelector("app-hax")
+        .__systemSettingsDialog.shadowRoot.querySelector(
+          'button.rail-item[title="Status"]',
+        ),
+    );
+    await statusButton.asElement().click();
+    await dashboard.waitForFunction(
+      () =>
+        document.querySelector("app-hax").__systemSettingsDialog
+          ?.activePanel === "status",
+    );
+    await panelButton.asElement().click();
+    await openPanelReplacement(true);
+    const settingsClose = await dashboard.waitForFunction(() => {
+      const button = globalThis.SimpleModal.requestAvailability()
+        .shadowRoot.querySelector("#close")
+        ?.shadowRoot?.querySelector("button");
+      if (!button) return false;
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const hit = button
+        .getRootNode()
+        .elementFromPoint(x + width / 2, y + height / 2);
+      return button.contains(hit) && button;
+    });
+    await settingsClose.asElement().click();
+    await dashboard.waitForFunction(() => {
+      const settings =
+        document.querySelector("app-hax").__systemSettingsDialog?.shadowRoot;
+      const code = settings?.querySelector("custom-code");
+      return (
+        settings?.querySelector(".leave") &&
+        !code.shadowRoot.querySelector(".override-dialog").open &&
+        code.workspace._readDrafts().javascript ===
+          "const pendingReplacement = true;"
+      );
+    });
+    const discardSettingsDraft = await dashboard.evaluateHandle(() =>
+      document
+        .querySelector("app-hax")
+        .__systemSettingsDialog.shadowRoot.querySelector(".discard-leave"),
+    );
+    await discardSettingsDraft.asElement().click();
+    await dashboard.waitForFunction(
+      () => !document.querySelector("app-hax").__systemSettingsDialog,
+    );
+    await dashboard.evaluate(() =>
+      document
+        .querySelector("app-hax")
+        .openSystemSettings(false, { panel: "custom-code" }),
+    );
+    await chooseCodeScope(dashboard, { dashboard: true });
     await dashboard.waitForFunction(() => {
       const dialog = document.querySelector("app-hax").__systemSettingsDialog;
       const code =
@@ -593,13 +934,13 @@ test(
         .__systemSettingsDialog.shadowRoot.querySelector(".save-button"),
     );
     await saveButton.asElement().click();
-    await dashboard.waitForFunction(
-      () =>
-        document
-          .querySelector("app-hax")
-          .__systemSettingsDialog.shadowRoot.querySelector("custom-code")
-          .shadowRoot.querySelector("authentication-prompt")
-          .shadowRoot.querySelector("dialog").open,
+    await dashboard.waitForFunction(() =>
+      document
+        .querySelector("app-hax")
+        .__systemSettingsDialog.shadowRoot.querySelector("custom-code")
+        .shadowRoot.querySelector("authentication-prompt")
+        .shadowRoot.querySelector("dialog")
+        .matches(":modal"),
     );
     const cancelButton = await dashboard.evaluateHandle(() =>
       document
@@ -626,13 +967,44 @@ test(
       { javascript: javascriptDraft, css: cssDraft },
     );
     await typeInModal("javascript", "const afterCancellation = true;");
-    await dashboard.evaluate(async () => {
-      await document
+    await dashboard.evaluate(() =>
+      globalThis.SimpleModal.requestAvailability().close(),
+    );
+    await dashboard.waitForFunction(() =>
+      document
         .querySelector("app-hax")
-        .__systemSettingsDialog.shadowRoot.querySelector("custom-code")
-        .discard();
-      globalThis.SimpleModal.requestAvailability().close();
+        .__systemSettingsDialog.shadowRoot.querySelector(".leave"),
+    );
+    const stay = await dashboard.evaluateHandle(() =>
+      document
+        .querySelector("app-hax")
+        .__systemSettingsDialog.shadowRoot.querySelector("#leave-stay"),
+    );
+    await stay.asElement().click();
+    await dashboard.waitForFunction(() => {
+      const settings = document.querySelector("app-hax").__systemSettingsDialog;
+      const buttons = settings?.shadowRoot.querySelectorAll(".ftr button");
+      return (
+        buttons?.length === 3 &&
+        Array.from(buttons).every((button) => !button.disabled)
+      );
     });
+    assert.equal(
+      await dashboard.evaluate(
+        () =>
+          document
+            .querySelector("app-hax")
+            .__systemSettingsDialog.shadowRoot.querySelector("custom-code")
+            .workspace._readDrafts().javascript,
+      ),
+      "const afterCancellation = true;",
+    );
+    await dashboard.evaluate(() =>
+      globalThis.SimpleModal.requestAvailability().close(),
+    );
+    await dashboard.evaluate(() =>
+      document.querySelector("app-hax").__systemSettingsDialog._leaveDiscard(),
+    );
     await dashboard.waitForFunction(
       () => !document.querySelector("app-hax").__systemSettingsDialog,
     );
@@ -641,6 +1013,7 @@ test(
         .querySelector("app-hax")
         .openSystemSettings(false, { panel: "custom-code" }),
     );
+    await chooseCodeScope(dashboard, { dashboard: true });
     await dashboard.waitForFunction(() => {
       const dialog = document.querySelector("app-hax").__systemSettingsDialog;
       const code = dialog && dialog.shadowRoot.querySelector("custom-code");
@@ -726,16 +1099,30 @@ test(
       .blockedUntil;
     const codeFilename = path.join(path.dirname(attemptsFilename), "code.json");
     const codeBeforeReload = await fs.readFile(codeFilename, "utf8");
+    const savedBeforeReload = await dashboard.evaluate(() => {
+      const code = document
+        .querySelector("app-hax")
+        .__systemSettingsDialog.shadowRoot.querySelector("custom-code");
+      return { ...code.workspace._savedDrafts };
+    });
+    let warnedBeforeReload = false;
+    dashboard.once("dialog", async (dialog) => {
+      warnedBeforeReload = dialog.type() === "beforeunload";
+      await dialog.accept();
+    });
     await dashboard.reload({ waitUntil: "domcontentloaded" });
+    assert.equal(
+      warnedBeforeReload,
+      true,
+      "Refreshing dirty code asks before discarding it",
+    );
     await dashboard.waitForFunction(
       () => document.querySelector("app-hax")._canApplyAdminRoutePath(),
       { timeout: 15000 },
     );
-    await dashboard.evaluate(() => {
-      const app = document.querySelector("app-hax");
-      if (!app.__systemSettingsDialog)
-        app.openSystemSettings(false, { panel: "custom-code" });
-    });
+    // The URL restores Settings after reload. Opening it here as well would
+    // race the route and could replace the chooser while the test clicks it.
+    await chooseCodeScope(dashboard, { dashboard: true });
     await dashboard.waitForFunction(() => {
       const dialog = document.querySelector("app-hax").__systemSettingsDialog;
       const code = dialog && dialog.shadowRoot.querySelector("custom-code");
@@ -745,28 +1132,26 @@ test(
       const code = document
         .querySelector("app-hax")
         .__systemSettingsDialog.shadowRoot.querySelector("custom-code");
-      const records = Object.keys(globalThis.sessionStorage)
-        .filter((key) => key.startsWith("hax-custom-code-draft:v1:"))
-        .map((key) => JSON.parse(globalThis.sessionStorage.getItem(key)));
       return {
         drafts: code.workspace._readDrafts(),
         dirty: code.dirty,
         notice: code.workspace._historyNotice,
         authorized: code.api.hasAuthorization(),
-        fields: records.map((record) => Object.keys(record).sort()),
+        storedDrafts: [
+          globalThis.localStorage,
+          globalThis.sessionStorage,
+        ].flatMap((storage) =>
+          Object.keys(storage).filter((key) =>
+            key.startsWith("hax-custom-code-draft:v1:"),
+          ),
+        ),
       };
     });
-    assert.deepEqual(restoredDrafts.drafts, refreshDrafts);
-    assert.equal(restoredDrafts.dirty, true);
+    assert.deepEqual(restoredDrafts.drafts, savedBeforeReload);
+    assert.equal(restoredDrafts.dirty, false);
     assert.equal(restoredDrafts.authorized, false);
-    assert.match(restoredDrafts.notice, /Recovered unsaved JavaScript and CSS/);
-    assert.ok(
-      restoredDrafts.fields.every(
-        (fields) =>
-          JSON.stringify(fields) ===
-          JSON.stringify(["base", "drafts", "version"]),
-      ),
-    );
+    assert.doesNotMatch(restoredDrafts.notice, /Recovered unsaved/);
+    assert.deepEqual(restoredDrafts.storedDrafts, []);
     assert.equal(await fs.readFile(codeFilename, "utf8"), codeBeforeReload);
     await typeInModal("javascript", "const afterRefresh = true;");
     await openSavePrompt();
@@ -795,9 +1180,11 @@ test(
       attemptsBeforeReload,
     );
     assert.equal(
-      browserErrors.some((error) => /activeElement/.test(error)),
+      browserErrors.some((error) =>
+        /activeElement|language registry/.test(error),
+      ),
       false,
-      "Monaco initialization must not throw the focus-tracker exception",
+      "Monaco and the scope selectors must initialize without browser exceptions",
     );
   },
 );
