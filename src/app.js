@@ -4,6 +4,7 @@ var argv = require("minimist")(process.argv.slice(2));
 const express = require("express");
 const customCodeAuthorization = require("./lib/customCodeAuthorization.js");
 const customCodeDelivery = require("./lib/customCodeDelivery.js");
+const customCodePreview = require("./lib/customCodePreview.js");
 // load config from dot files
 require("dotenv").config();
 const cookieParser = require("cookie-parser");
@@ -234,6 +235,12 @@ function cspNonceMiddleware(req, res, next) {
   var frameAncestors = configuredFrameAncestors();
   if (frameAncestors.length > 0) {
     directives.frameAncestors = frameAncestors;
+  }
+  const previewParent = customCodePreview.frameParent(req, HAXCMS);
+  if (previewParent) {
+    res.removeHeader("X-Frame-Options");
+    directives.frameAncestors = [previewParent];
+    directives.frameSrc = ["'self'"];
   }
   res.setHeader("Content-Security-Policy", formatCspDirectives(directives));
   next();
@@ -1512,6 +1519,10 @@ app.options("*", function (req, res, _next) {
   setApiCorsHeaders(req, res);
   res.sendStatus(200);
 });
+app.get(
+  `${HAXCMS.basePath}system/custom-code/preview/:siteName([a-zA-Z0-9_-]+)`,
+  (req, res) => customCodePreview.wrapper(HAXCMS, req, res),
+);
 app.get(
   `${HAXCMS.basePath}system/custom-code/sites/:siteName([a-zA-Z0-9_-]+)/:siteId/current.:extension(js|css)`,
   (req, res) => customCodeDelivery.siteAsset(HAXCMS, req, res),

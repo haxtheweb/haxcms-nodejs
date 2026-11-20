@@ -203,8 +203,8 @@ appending an `inherit` revision. It retains all preceding history and does not c
 Loading any historical revision remains inert; saving it appends a new revision,
 including its replacement/inheritance choice.
 
-Before creating a replacement, the popup identifies the site/language and explains
-that account-wide code, including future updates, stops applying to that language.
+The replacement warning confirms that the site will use the replacement code.
+Saving it stops future account-wide updates from applying to that language.
 **Copy account code** asks before replacing the current site draft with saved
 account source. The copied code stays in the draft until you save it.
 **Start with an empty draft**
@@ -217,7 +217,11 @@ Existing account endpoints, operation IDs, source/history files and recovery key
 backward compatible. Account requests accept omitted scope or `scope=user`.
 
 - `GET /system/api/v1/configuration/custom-code/sites` (`@system/getCustomCodeSites`)
-  returns `{ status: 200, data: { sites: [{ id, name, title, key }], operations } }`.
+  returns authorized site entries with `id`, `name`, `title`, `key` and a
+  same-origin visitor `url`.
+  On authenticated loopback Node development servers, multisite entries also
+  include a `previewUrl` that embeds the saved homepage from the alternate
+  loopback origin. Unsaved drafts still run in the isolated sample preview.
   `operations` contains the three site operation URLs derived from `site-spec.yaml`.
 - `GET /x/api/v1/configuration/custom-code` (`@site/getSiteCustomCode`) reads a target.
   Query: `scope=site&siteName=NAME&siteId=ID`. Its data includes the site's own

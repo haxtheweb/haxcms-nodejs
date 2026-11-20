@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const store = require("./customCodeStore.js");
+const preview = require("./customCodePreview.js");
 const { siteOwner, customCodeSiteKey } = require("./customCodeOwnership.js");
 
 function isSiteRoute(req) {
@@ -68,7 +69,7 @@ async function resolve(haxcms, req, account) {
   return { scope, user: account.user, key, site, siteId: site.manifest.id };
 }
 
-async function listSites(haxcms, account) {
+async function listSites(haxcms, account, req) {
   let entries = [];
   try {
     entries = await fs.readdir(
@@ -88,6 +89,8 @@ async function listSites(haxcms, account) {
     const key = await customCodeSiteKey(haxcms, site);
     if (!key) continue;
     const siteName = site.manifest.metadata.site.name;
+    const theme =
+      site.manifest.metadata.theme && site.manifest.metadata.theme.element;
     if (
       sites.some(
         (entry) => entry.id === site.manifest.id && entry.name === siteName,
@@ -99,6 +102,13 @@ async function listSites(haxcms, account) {
       name: siteName,
       title: site.manifest.title || siteName,
       key,
+      ...(typeof theme === "string" && theme ? { theme } : {}),
+      url: preview.siteUrl(haxcms, site),
+      ...(req && preview.available(req, haxcms, site)
+        ? {
+            previewUrl: `${haxcms.basePath}system/custom-code/preview/${siteName}`,
+          }
+        : {}),
     });
   }
   return sites.sort((a, b) => a.title.localeCompare(b.title));

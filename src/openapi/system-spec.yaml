@@ -3548,6 +3548,15 @@ paths:
                             key:
                               type: string
                               pattern: ^[a-f0-9]{64}$
+                            url:
+                              type: string
+                              description: Same-origin visitor URL for the site.
+                            previewUrl:
+                              type: string
+                              description: Isolated saved preview URL when supported by local development.
+                            theme:
+                              type: string
+                              description: Custom element tag of the site's theme, when configured.
                       operations:
                         type: object
                         additionalProperties:

@@ -74,7 +74,10 @@ async function customCode(req, res) {
             ].includes(operation.operationId)
           )
             operations[operation.operationId] = HAXCMS.basePath + url.slice(1);
-      data = { sites: await scopes.listSites(HAXCMS, account), operations };
+      data = {
+        sites: await scopes.listSites(HAXCMS, account, req),
+        operations,
+      };
     } else if (route.endsWith("session/reauthenticate")) {
       if (!req.is("application/json"))
         throw store.failure(
