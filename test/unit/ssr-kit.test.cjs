@@ -304,3 +304,109 @@ test("publishUrls maps file: URLs into the build to the published path", async (
   assert.equal(publishUrls(elsewhere, buildDir, "./"), elsewhere);
   assert.equal(hasLocalPath(elsewhere), true);
 });
+
+// haxtheweb/issues#3406, #3431: first-paint styles. A stand-in for
+// @lit-labs/ssr's LitElementRenderer that writes the way it does: '<style>',
+// each sheet's text, '</style>', then the template.
+class FakeLitElementRenderer {
+  constructor(element) {
+    this.element = element;
+  }
+  renderShadow() {
+    const styles = this.element.constructor.elementStyles || [];
+    const out = [];
+    if (styles.length) {
+      out.push("<style>");
+      for (const s of styles) {
+        out.push(s.cssText);
+      }
+      out.push("</style>");
+    }
+    out.push("<template-part>");
+    return out;
+  }
+}
+const sheet = (cssText) => ({ cssText });
+
+test("shellStylesRenderer writes an element's ssrStyles in place of its full styles", async () => {
+  const { shellStylesRenderer } = await kit();
+  const Renderer = shellStylesRenderer(FakeLitElementRenderer);
+  const reset = sheet(".reset{}");
+  const own = sheet(":host{display:block}");
+  class Shelled {
+    static elementStyles = [reset, own];
+    static get ssrStyles() {
+      return [own];
+    }
+  }
+  const out = new Renderer(new Shelled()).renderShadow({});
+  assert.deepEqual(out, [
+    "<style>",
+    ":host{display:block}",
+    "</style>",
+    "<template-part>",
+  ]);
+});
+
+test("shellStylesRenderer leaves elements without ssrStyles as they were", async () => {
+  const { shellStylesRenderer } = await kit();
+  const Renderer = shellStylesRenderer(FakeLitElementRenderer);
+  class Plain {
+    static elementStyles = [sheet("a{}"), sheet("b{}")];
+  }
+  class Broken {
+    static elementStyles = [sheet("a{}")];
+    static get ssrStyles() {
+      throw new Error("no");
+    }
+  }
+  assert.deepEqual(new Renderer(new Plain()).renderShadow({}), [
+    "<style>",
+    "a{}",
+    "b{}",
+    "</style>",
+    "<template-part>",
+  ]);
+  assert.deepEqual(new Renderer(new Broken()).renderShadow({}), [
+    "<style>",
+    "a{}",
+    "</style>",
+    "<template-part>",
+  ]);
+});
+
+test("shellStylesRenderer drops the style tag for an empty set and adds one when there was none", async () => {
+  const { shellStylesRenderer } = await kit();
+  const Renderer = shellStylesRenderer(FakeLitElementRenderer);
+  class Empty {
+    static elementStyles = [sheet("a{}")];
+    static get ssrStyles() {
+      return [];
+    }
+  }
+  class Added {
+    static elementStyles = [];
+    static get ssrStyles() {
+      return [sheet(":host{display:none}")];
+    }
+  }
+  assert.deepEqual(new Renderer(new Empty()).renderShadow({}), [
+    "<template-part>",
+  ]);
+  assert.deepEqual(new Renderer(new Added()).renderShadow({}), [
+    "<style>",
+    ":host{display:none}",
+    "</style>",
+    "<template-part>",
+  ]);
+});
+
+test("shellCssText flattens nested lists, reads each sheet once and accepts strings and rules", async () => {
+  const { shellCssText } = await kit();
+  const a = sheet("a{}");
+  const constructed = { cssRules: [{ cssText: "c{}" }, { cssText: "d{}" }] };
+  assert.equal(
+    shellCssText([a, [a, "b{}", [constructed]], null]),
+    "a{}b{}c{}d{}",
+  );
+});

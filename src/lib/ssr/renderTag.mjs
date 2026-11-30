@@ -155,7 +155,7 @@ export function fallbackMarkup(markup, tag, progressive) {
  * @param {{render: Function, html: Function}} lit lit's html and @lit-labs/ssr's render
  * @param {string} tag custom element tag name
  * @param {object} [demo] { properties, content } like a haxProperties demoSchema entry
- * @param {{primitives?: boolean, max?: number}} [options] primitives: prepend the primitive stylesheet
+ * @param {{primitives?: boolean, max?: number, renderInfo?: object}} [options] primitives: prepend the primitive stylesheet; renderInfo: passed to render (e.g. { elementRenderers: [shellStylesRenderer(LitElementRenderer)] })
  * @returns {Promise<{skipped?: string, html?: string, truncated?: boolean, progressive?: string|null, usedFallback?: boolean}>}
  */
 export async function renderTag(lit, tag, demo, options = {}) {
@@ -164,7 +164,9 @@ export async function renderTag(lit, tag, demo, options = {}) {
     return { skipped };
   }
   const { html, truncated } = await collectCapped(
-    lit.render(buildTemplate(lit.html, tag, demo)),
+    options.renderInfo
+      ? lit.render(buildTemplate(lit.html, tag, demo), options.renderInfo)
+      : lit.render(buildTemplate(lit.html, tag, demo)),
     options.max,
   );
   const progressive = await progressiveFallback(tag, demo);
