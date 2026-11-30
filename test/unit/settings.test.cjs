@@ -1060,6 +1060,14 @@ describe("skeletonSettings discoverSkeletons", () => {
             attributes: ["has-syllabus"],
             sourceUrl: "https://demo.example",
           },
+          choices: [
+            {
+              id: "courseName",
+              label: "Course name",
+              type: "text",
+              required: true,
+            },
+          ],
         }),
       );
       fs.writeFileSync(
@@ -1101,6 +1109,16 @@ describe("skeletonSettings discoverSkeletons", () => {
         course["skeleton-url"],
         "/x/api/v1/skeletons/course-template",
       );
+      assert.deepEqual(course.choices, [
+        {
+          id: "courseName",
+          type: "text",
+          label: "Course name",
+          description: "",
+          required: true,
+          options: [],
+        },
+      ]);
 
       const blog = byName["blog-starter"];
       assert.equal(blog.title, "Blog Starter");
@@ -1110,6 +1128,7 @@ describe("skeletonSettings discoverSkeletons", () => {
       assert.deepEqual(blog.category, []);
       assert.deepEqual(blog.attributes, []);
       assert.equal(blog["demo-url"], "#");
+      assert.deepEqual(blog.choices, []);
       assert.equal(blog.scope, "config");
     } finally {
       fs.rmSync(configDir, { recursive: true, force: true });
