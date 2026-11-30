@@ -413,6 +413,18 @@ test("CORS headers are emitted only on the API surfaces, with Vary: Origin", asy
   assert.equal(docPreflight.headers["access-control-allow-origin"], undefined);
 });
 
+test("every response carries a CSP without script 'unsafe-inline'", async () => {
+  const paths = ["/", "/_sites/" + SITE_NAME + "/", "/does-not-exist.txt"];
+  for (let i = 0; i < paths.length; i++) {
+    const result = await request("GET", runtime.baseUrl + paths[i], {});
+    const csp = String(result.headers["content-security-policy"] || "");
+    assert.ok(/(^|;\s*)default-src /.test(csp), paths[i] + ": " + csp);
+    const scriptSrc = (csp.match(/(?:^|;\s*)script-src ([^;]*)/) || [])[1];
+    assert.ok(scriptSrc, paths[i] + ": " + csp);
+    assert.ok(scriptSrc.indexOf("'unsafe-inline'") === -1, paths[i]);
+  }
+});
+
 test("CSP carries base-uri and form-action self", async () => {
   const result = await request("GET", runtime.baseUrl + "/", {});
   const csp = String(result.headers["content-security-policy"] || "");
@@ -582,6 +594,19 @@ test("/_sites redirects to the dashboard root with a 302", async () => {
   });
   assert.equal(result.status, 302);
   assert.equal(result.headers.location, "/");
+});
+
+test("/_sites/ keeps the query string and stays on the root path", async () => {
+  const queries = ["?a=1&b=2", "?//evil.example", "?%2F%2Fevil.example"];
+  for (let i = 0; i < queries.length; i++) {
+    const requestUrl = runtime.baseUrl + "/_sites/" + queries[i];
+    const result = await request("GET", requestUrl, { maxRedirects: 0 });
+    assert.equal(result.status, 302, queries[i]);
+    assert.equal(result.headers.location, "/" + queries[i], queries[i]);
+    const resolved = new URL(result.headers.location, requestUrl);
+    assert.equal(resolved.origin, new URL(runtime.baseUrl).origin, queries[i]);
+    assert.equal(resolved.pathname, "/", queries[i]);
+  }
 });
 
 test("a bare site name redirects to the trailing slash with a 301", async () => {

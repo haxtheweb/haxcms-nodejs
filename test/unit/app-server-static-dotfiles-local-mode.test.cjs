@@ -144,7 +144,7 @@ function rawRequest(method, rawPath, headers, body) {
           data += chunk;
         });
         res.on("end", function () {
-          resolve({ status: res.statusCode, body: data });
+          resolve({ status: res.statusCode, headers: res.headers, body: data });
         });
       },
     );
@@ -185,6 +185,15 @@ test.after(async () => {
     restoreEnv(ENV_KEYS[i], envSnapshots[ENV_KEYS[i]]);
   }
   fs.removeSync(tempRoot);
+});
+
+test("local mode sends no CSP so playground and CDN module loads run", async () => {
+  const res = await rawRequest(
+    "GET",
+    "/_sites/" + SITE_NAME + "/.well-known/security.txt",
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["content-security-policy"], undefined);
 });
 
 test("site .well-known file still serves", async () => {

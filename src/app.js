@@ -113,9 +113,6 @@ app.set("trust proxy", HAXCMS.getTrustProxySetting());
 // on the backend-served path. The static CSP directives object is kept as
 // the base that the nonce middleware extends.
 var helmetPolicies = {
-  // contentSecurityPolicy is set per-request via cspNonceMiddleware, not via
-  // helmet's global middleware, so the nonce can vary per response.
-  contentSecurityPolicy: false,
   referrerPolicy: {
     policy: "same-origin",
   },
@@ -176,6 +173,14 @@ var cspBaseDirectives = {
   baseUri: ["'self'"],
   formAction: ["'self'"],
 };
+// Security (SEC-HEADERS): helmet always sends a CSP built from the base
+// directives (no nonce, so no inline scripts run), and cspNonceMiddleware
+// then replaces it with the per-response nonce form. A response that skips
+// the nonce middleware still carries a restrictive CSP, never none.
+helmetPolicies.contentSecurityPolicy = {
+  useDefaults: false,
+  directives: cspBaseDirectives,
+};
 // Security (SEC-HEADERS): mint a per-request nonce and set a
 // Content-Security-Policy header with script-src 'nonce-<n>' (no
 // 'unsafe-inline' for scripts) so inline <script> blocks in the served
@@ -192,6 +197,7 @@ function cspNonceMiddleware(req, res, next) {
   // playground/CDN module loads are not blocked. Otherwise mint a per-request
   // nonce and set script-src 'nonce-<n>' (no 'unsafe-inline' for scripts).
   if (!cspNonceEnabled) {
+    res.removeHeader("Content-Security-Policy");
     next();
     return;
   }
@@ -306,10 +312,9 @@ if (
     HAXCMS.HAXCMS_DISABLE_JWT_CHECKS = true;
     // disable security policies that would otherwise block local development
     // also enables webcontainer environments which is what our playground runs
-    helmetPolicies.contentSecurityPolicy = false;
-    // Security (SEC-HEADERS): skip the per-request CSP nonce middleware in local dev /
-    // webcontainer mode so the playground and CDN module loads (which omit
-    // nonces) are not blocked. CSP is re-enabled for production automatically
+    // Security (SEC-HEADERS): in local dev / webcontainer mode the nonce
+    // middleware strips the CSP helmet set, so the playground and CDN module
+    // loads (which omit nonces) are not blocked. CSP is re-enabled for production automatically
     // because this branch only runs when not isProductionRuntime().
     cspNonceEnabled = false;
     helmetPolicies.crossOriginResourcePolicy = false;
@@ -1806,10 +1811,15 @@ const appReady = systemStructureContext().then((site) => {
       async (req, res, next) => {
         const multisiteRequestPath = getRequestPathWithoutQuery(req.url);
         if (multisiteRequestPath === "/" || multisiteRequestPath === "") {
+          // Security (SEC-ROUTE): no open redirect; the target is always the
+          // fixed root "/", and the request's query string can only follow
+          // the "?" so it can never change the host or path.
           const queryIndex = req.url.indexOf("?");
-          const querySuffix =
-            queryIndex !== -1 ? req.url.substring(queryIndex) : "";
-          res.redirect(302, `/${querySuffix}`);
+          if (queryIndex === -1) {
+            res.redirect(302, "/");
+          } else {
+            res.redirect(302, "/?" + req.url.substring(queryIndex + 1));
+          }
           return;
         }
         if (/^\/[^/]+$/.test(multisiteRequestPath)) {

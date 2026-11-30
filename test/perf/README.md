@@ -79,12 +79,14 @@ Load (`mobile.deep.<fixture>` etc.), median of the runs, cold cache:
 `lcpMs`, `fcpMs`, `blockingMs` (long tasks after FCP, minus 50 ms each),
 `requests`, `transferKB`, `elements` (including shadow roots), `heapMB`.
 
-Lighthouse is large, so it is not a dependency. When it can be loaded, load
-scenarios also report `lighthouseScore`, `lighthouseLcpMs`, `lighthouseTbtMs`:
+Lighthouse is large, so it is not a dependency of the server. Its version is
+locked in `test/perf/lighthouse/` (own package.json + lockfile). When it can be
+loaded, load scenarios also report `lighthouseScore`, `lighthouseLcpMs`,
+`lighthouseTbtMs`:
 
 ```bash
-npm install --prefix /tmp/lh lighthouse@13
-HAXCMS_PERF_LIGHTHOUSE_DIR=/tmp/lh npm run perf:lighthouse
+npm ci --prefix test/perf/lighthouse
+HAXCMS_PERF_LIGHTHOUSE_DIR=test/perf/lighthouse npm run perf:lighthouse
 ```
 
 Outline designer (`outline.<fixture>`): `outlineOpenMs` (click to rows on
