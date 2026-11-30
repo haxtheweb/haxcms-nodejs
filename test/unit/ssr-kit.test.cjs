@@ -328,7 +328,7 @@ class FakeLitElementRenderer {
 }
 const sheet = (cssText) => ({ cssText });
 
-test("shellStylesRenderer writes an element's ssrStyles in place of its full styles", async () => {
+test("shellStylesRenderer writes an element's ssrStyles in place of its full styles, after its template", async () => {
   const { shellStylesRenderer } = await kit();
   const Renderer = shellStylesRenderer(FakeLitElementRenderer);
   const reset = sheet(".reset{}");
@@ -341,10 +341,10 @@ test("shellStylesRenderer writes an element's ssrStyles in place of its full sty
   }
   const out = new Renderer(new Shelled()).renderShadow({});
   assert.deepEqual(out, [
+    "<template-part>",
     "<style>",
     ":host{display:block}",
     "</style>",
-    "<template-part>",
   ]);
 });
 
@@ -361,17 +361,17 @@ test("shellStylesRenderer leaves elements without ssrStyles as they were", async
     }
   }
   assert.deepEqual(new Renderer(new Plain()).renderShadow({}), [
+    "<template-part>",
     "<style>",
     "a{}",
     "b{}",
     "</style>",
-    "<template-part>",
   ]);
   assert.deepEqual(new Renderer(new Broken()).renderShadow({}), [
+    "<template-part>",
     "<style>",
     "a{}",
     "</style>",
-    "<template-part>",
   ]);
 });
 
@@ -394,10 +394,10 @@ test("shellStylesRenderer drops the style tag for an empty set and adds one when
     "<template-part>",
   ]);
   assert.deepEqual(new Renderer(new Added()).renderShadow({}), [
+    "<template-part>",
     "<style>",
     ":host{display:none}",
     "</style>",
-    "<template-part>",
   ]);
 });
 
@@ -409,4 +409,76 @@ test("shellCssText flattens nested lists, reads each sheet once and accepts stri
     shellCssText([a, [a, "b{}", [constructed]], null]),
     "a{}b{}c{}d{}",
   );
+});
+
+// haxtheweb/issues#3431: an element that renders into its own children
+// (createRenderRoot() returns the element) keeps its template there
+class FakeLitBase {
+  createRenderRoot() {
+    return { shadow: true };
+  }
+}
+FakeLitBase._$litElement$ = true;
+class ShadowEl extends FakeLitBase {}
+ShadowEl.elementStyles = [sheet(":host{display:block}")];
+class LightEl extends FakeLitBase {
+  createRenderRoot() {
+    return this;
+  }
+}
+LightEl.elementStyles = [sheet("h1{color:red}")];
+class OverridesButShadow extends FakeLitBase {
+  createRenderRoot() {
+    return super.createRenderRoot();
+  }
+}
+class ThrowsEl extends FakeLitBase {
+  createRenderRoot() {
+    throw new Error("no DOM here");
+  }
+}
+
+test("rendersInLightDom asks only classes that override createRenderRoot", async () => {
+  const { rendersInLightDom } = await kit();
+  assert.equal(rendersInLightDom(new ShadowEl()), false);
+  assert.equal(rendersInLightDom(new LightEl()), true);
+  assert.equal(rendersInLightDom(new OverridesButShadow()), false);
+  assert.equal(rendersInLightDom(new ThrowsEl()), false);
+  assert.equal(rendersInLightDom(null), false);
+  assert.equal(rendersInLightDom({}), false);
+});
+
+test("shellStylesRenderer marks a light-DOM element's shadow root and drops its styles", async () => {
+  const { shellStylesRenderer, LIGHT_DOM_MARKER } = await kit();
+  const Renderer = shellStylesRenderer(FakeLitElementRenderer);
+  assert.deepEqual(new Renderer(new LightEl()).renderShadow({}), [
+    LIGHT_DOM_MARKER,
+    "<template-part>",
+  ]);
+  assert.deepEqual(new Renderer(new ShadowEl()).renderShadow({}), [
+    "<template-part>",
+    "<style>",
+    ":host{display:block}",
+    "</style>",
+  ]);
+});
+
+test("lightDomInPlace puts a marked template's content in place of its shadow root", async () => {
+  const { lightDomInPlace, LIGHT_DOM_MARKER } = await kit();
+  const html =
+    '<x-theme><template shadowroot="open" shadowrootmode="open"><main>' +
+    '<site-active-title part="page-title"><template shadowroot="open" shadowrootmode="open">' +
+    LIGHT_DOM_MARKER +
+    '<h1>About</h1><x-badge><template shadowrootmode="open"><b>1</b></template></x-badge>' +
+    "</template></site-active-title><p>after</p></main></template></x-theme>";
+  assert.equal(
+    lightDomInPlace(html),
+    '<x-theme><template shadowroot="open" shadowrootmode="open"><main>' +
+      '<site-active-title part="page-title"><h1>About</h1><x-badge><template shadowrootmode="open"><b>1</b></template></x-badge>' +
+      "</site-active-title><p>after</p></main></template></x-theme>",
+  );
+  // a stray marker is only removed; no marker leaves the markup alone
+  assert.equal(lightDomInPlace("<p>" + LIGHT_DOM_MARKER + "x</p>"), "<p>x</p>");
+  assert.equal(lightDomInPlace("<p>x</p>"), "<p>x</p>");
+  assert.equal(lightDomInPlace(null), "");
 });

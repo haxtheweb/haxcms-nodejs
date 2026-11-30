@@ -61,7 +61,10 @@
 //   JavaScript, so it has no loading screen, and it carries the
 //   page-level sheet the caller gives (options.shellStyles: the design
 //   system's tokens the browser would put on the document from JavaScript),
-//   once, in a <style> nothing in it can close. Only a theme name that
+//   once, in a <style> nothing in it can close. With the theme's
+//   breakpoints (renderShell's responsive), a small script first in the
+//   theme sets the size and menu state the theme's code will, before the
+//   first paint, and removes itself. Only a theme name that
 //   is a custom element name, on the DDD design system (another design
 //   system is a sheet the browser applies), and an open declarative shadow
 //   root are written;
@@ -225,6 +228,52 @@ function showDrawnShell(html, styles) {
     }
     from = end;
   }
+}
+
+/**
+ * The script a drawn theme carries as its first child, before its shadow
+ * root, so its first paint has the layout its code will give it
+ * (haxtheweb/issues#3431): a theme sizes itself from its width
+ * (responsive-size, responsive-width, with the theme's breakpoints), and
+ * one with the mobile menu opens it from md up (menu-open), all in
+ * JavaScript. On the server neither is known, so the page drew the theme
+ * closed and at its smallest size, then moved when the theme's code ran.
+ * This runs while the page is read, before the theme's shadow root is
+ * attached (so no paint shows it unsized), measures the builder the theme
+ * fills, sets the same attributes the theme will, and removes itself.
+ * Without JavaScript nothing changes. Only numbers from the renderer go in.
+ * @param {{sm, md, lg, xl, menu}} responsive the theme's breakpoints and
+ *   whether it has the mobile menu
+ * @returns {string} the script, or "" when there is nothing usable
+ */
+function sizingScript(responsive) {
+  if (!responsive || typeof responsive !== "object") {
+    return "";
+  }
+  const points = ["sm", "md", "lg", "xl"].map((key) => responsive[key]);
+  const usable = points.every(
+    (value, i) =>
+      Number.isInteger(value) &&
+      value > 0 &&
+      value < 100000 &&
+      (i === 0 || value > points[i - 1]),
+  );
+  if (!usable) {
+    return "";
+  }
+  const [sm, md, lg, xl] = points;
+  const menu = responsive.menu === true;
+  return (
+    "<script data-haxcms-ssr-size>(function(s){var t=s.parentNode;try{" +
+    "var w=t.parentNode.getBoundingClientRect().width;" +
+    `var z=w<${sm}?"xs":w<${md}?"sm":w<${lg}?"md":w<${xl}?"lg":"xl";` +
+    't.setAttribute("responsive-width",String(Math.round(w)));' +
+    't.setAttribute("responsive-size",z);' +
+    (menu
+      ? 'if(z==="xs"||z==="sm"){t.removeAttribute("menu-open")}else{t.setAttribute("menu-open","")}'
+      : "") +
+    "}finally{s.remove()}})(document.currentScript)</script>"
+  );
 }
 
 /**
@@ -634,9 +683,11 @@ function readTemplate(site) {
  * => string, the theme's shadow root for that page as one
  * <template shadowrootmode="open">…</template> (Lit SSR output, for
  * example), drawn for the theme element `element` with `attributes` and
- * `content` as its light DOM; or { shadow, palette } where palette ("0" to
- * "99") is the one the theme drew itself with, written when the site picked
- * none. Answering anything else, or throwing, leaves
+ * `content` as its light DOM; or { shadow, palette, responsive } where
+ * palette ("0" to "99") is the one the theme drew itself with, written when
+ * the site picked none, and responsive ({ sm, md, lg, xl, menu }) gives the
+ * theme's breakpoints so the page sizes the theme before its first paint
+ * (sizingScript). Answering anything else, or throwing, leaves
  * that page without a drawn theme (haxtheweb/issues#3431).
  *
  * options.shellStyles: CSS text written once in the head of each page with a
@@ -731,6 +782,7 @@ async function renderStaticPages(site, options = {}) {
       return null;
     }
     const attributes = { ...theme.attributes };
+    const sizing = sizingScript(drawn.responsive);
     if (
       attributes["data-palette"] === undefined &&
       typeof drawn.palette === "string" &&
@@ -738,7 +790,7 @@ async function renderStaticPages(site, options = {}) {
     ) {
       attributes["data-palette"] = drawn.palette;
     }
-    return { element: theme.element, attributes, shadow: markup };
+    return { element: theme.element, attributes, shadow: sizing + markup };
   }
 
   async function renderPage(item, canonicalPath, pagePath, bodyContent) {
