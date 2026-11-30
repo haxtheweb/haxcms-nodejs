@@ -12,6 +12,8 @@
  *   globalCss()         the page-level sheet, once per page: primitives plus
  *                       the design system's global styles the caller passes
  *   withGlobalStyles()  put that sheet in front of rendered markup
+ *   shellStylesRenderer() a LitElementRenderer that writes each element's
+ *                       first-paint ssrStyles instead of its full styles
  *   publishUrls()       rewrite file: URLs into the build to the published path
  *   hasLocalPath()      rendered markup still names a file on this machine
  */
@@ -25,6 +27,11 @@ export {
 } from "./globalStyles.mjs";
 export { SSR_SKIP, ssrSkipReason } from "./skip.mjs";
 export { publishUrls, hasLocalPath } from "./publishUrls.mjs";
+export {
+  shellCssText,
+  ssrStylesOf,
+  shellStylesRenderer,
+} from "./shellStyles.mjs";
 export {
   MAX_HTML_BYTES,
   buildTemplate,
