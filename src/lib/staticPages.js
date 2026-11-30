@@ -48,6 +48,11 @@
 //   boots and registers the same tools itself (HAXCMSWebMCP.js).
 // - the search page the search form opens (x/displays/search) is published
 //   as a page too, so it answers 200 on a static host
+// - the home page says where the site lives (<meta name="haxcms-base-path">,
+//   haxtheweb/issues#3427): the address's path when it is known, otherwise
+//   "./", the folder it was loaded from, so a static export works at a
+//   domain root or any number of folders down without a request to find
+//   out; with a known address 404.html carries the same path
 
 const fs = require("fs-extra");
 const path = require("path");
@@ -177,6 +182,50 @@ function staticRouteScript(pagePath) {
       }
     })();
   </script>`;
+}
+
+/**
+ * haxtheweb/issues#3427: where the site lives, for the home page and 404.html
+ * (<meta name="haxcms-base-path">, read by the boilerplate's base script and
+ * 404.html before anything else). With a known address it is the address's
+ * path ("/repo/", "/" at a domain root): exact, whatever the host does with
+ * unknown addresses. Without one it is "./", the folder the home page was
+ * loaded from, which a static host answers with this index.html; the site
+ * then works at a domain root or any number of folders down.
+ */
+// a <meta name="haxcms-base-path" content=...> tag already in the markup (the
+// shell's own comments and script name it too, without content)
+const BASE_PATH_META = /<meta\s+name="haxcms-base-path"\s+content=/i;
+
+function basePathMeta(basePath, known) {
+  const value = known ? basePath + "/" : "./";
+  return `<meta name="haxcms-base-path" content="${escapeHtml(value)}">`;
+}
+
+// the site's 404.html with the meta, so a missing address goes to the
+// site's folder without looking for it; null when the site has none
+function static404(site, basePath) {
+  if (!site || !site.siteDirectory) {
+    return null;
+  }
+  let html = "";
+  try {
+    const file = path.join(site.siteDirectory, "404.html");
+    if (!fs.lstatSync(file).isFile()) {
+      return null;
+    }
+    html = fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  if (BASE_PATH_META.test(html)) {
+    return null;
+  }
+  if (!/<head[^>]*>/i.test(html)) {
+    return null;
+  }
+  // ahead of its script, after <meta charset>
+  return insertBeforeShellScripts(html, basePathMeta(basePath, true));
 }
 
 // the shell's base and CDN scripts come first in <head> (the managed head
@@ -437,7 +486,8 @@ function readTemplate(site) {
  * Returns [{ path, html }] (paths relative to the site folder, "/"
  * separated): "index.html" first, then one "<slug>/index.html" per page,
  * each followed by that page's "<slug>.<format>" alternate files, then
- * "llms.txt". `html` is the text to write for every entry.
+ * "404.html" when the site's address is known, then "llms.txt". `html` is
+ * the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
@@ -528,6 +578,11 @@ async function renderStaticPages(site, options = {}) {
     );
     if (pagePath !== "") {
       html = insertBeforeShellScripts(html, staticRouteScript(pagePath));
+    } else if (!BASE_PATH_META.test(html)) {
+      html = insertBeforeShellScripts(
+        html,
+        basePathMeta(basePath, domain !== ""),
+      );
     }
     return html;
   }
@@ -604,6 +659,14 @@ async function renderStaticPages(site, options = {}) {
     // the form opens the address without a "/": answered with the page too
     taken.add(SEARCH_ROUTE + ".html");
     pages.push({ path: SEARCH_ROUTE + ".html", html: searchPage });
+  }
+  // a missing address on a host with a 404 fallback: straight to the site's
+  // folder when the address is known (the shell looks for it otherwise)
+  if (domain !== "") {
+    const notFound = static404(site, basePath);
+    if (notFound !== null) {
+      pages.push({ path: "404.html", html: notFound });
+    }
   }
   if (typeof site.getLLMSTxt === "function") {
     pages.push({
