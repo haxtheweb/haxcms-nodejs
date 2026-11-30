@@ -85,6 +85,23 @@ function useTempConfigDirectory(t) {
   return tmpDir
 }
 
+// site zip import on or off for one test (HAXCMS_SITE_ZIP_IMPORT), restored after
+function withSiteZipImport(t, on) {
+  const before = process.env.HAXCMS_SITE_ZIP_IMPORT
+  if (on) {
+    process.env.HAXCMS_SITE_ZIP_IMPORT = 'true'
+  } else {
+    delete process.env.HAXCMS_SITE_ZIP_IMPORT
+  }
+  t.after(() => {
+    if (typeof before === 'undefined') {
+      delete process.env.HAXCMS_SITE_ZIP_IMPORT
+    } else {
+      process.env.HAXCMS_SITE_ZIP_IMPORT = before
+    }
+  })
+}
+
 function siteDirectoryFor(machineName) {
   return path.join(testRoot, '_sites', machineName)
 }
@@ -459,6 +476,7 @@ describe('createSite route handler', () => {
 
   test('build.siteFiles downloads are extension/path/content-type gated', async (t) => {
     useTempConfigDirectory(t)
+    withSiteZipImport(t, false)
     let fetchCount = 0
     safeFetchFixture = (url) => {
       fetchCount++
@@ -516,14 +534,99 @@ describe('createSite route handler', () => {
     assert.equal(res.sent.status, 200)
     const siteDirectory = siteDirectoryFor('site-files-site')
     assert.ok(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'build', 'custom.css')))
-    assert.ok(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'good.js')))
+    // the site's own JavaScript is not written while site zip import is off
+    assert.equal(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'good.js')), false)
     // mismatched content-type and failed responses write nothing
     assert.equal(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'bad.png')), false)
     assert.equal(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'not-ok.css')), false)
     assert.equal(fs.pathExistsSync(path.join(siteDirectory, 'theme')), false)
     assert.equal(fs.pathExistsSync(path.join(siteDirectory, 'custom', 'page.html')), false)
-    // unsafe paths, theme/, markup and non-string URLs are skipped before any fetch
-    assert.equal(fetchCount, 4)
+    // unsafe paths, theme/, markup, non-string URLs and the refused script
+    // are skipped before any fetch
+    assert.equal(fetchCount, 3)
+  })
+  // Security (SEC-UPLOAD): the site's own JavaScript takes one rule whether it
+  // comes staged from a site zip or from a URL
+  test('a script in build.siteFiles from a URL is fetched and written only while site zip import is on', async (t) => {
+    useTempConfigDirectory(t)
+    const fetched = []
+    safeFetchFixture = (url) => {
+      fetched.push(url)
+      return {
+        ok: true,
+        headers: new Map([['content-type', 'text/javascript']]),
+        text: async () => 'export class GeoTheme {}',
+      }
+    }
+    t.after(() => {
+      safeFetchFixture = null
+    })
+    const build = () => ({
+      siteFiles: {
+        'custom/build/custom.es6.js': 'https://cdn.example.com/custom.es6.js',
+        'custom/extra.JS': 'https://cdn.example.com/extra.js',
+      },
+    })
+    const customBuild = (name) =>
+      fs.readFileSync(path.join(siteDirectoryFor(name), 'custom', 'build', 'custom.es6.js'), 'utf8').trim()
+
+    // off: neither script is fetched, and the custom theme is not selected
+    withSiteZipImport(t, false)
+    let res = stubRes()
+    await createSiteRoute(
+      makeReq({ site: { name: 'Url Script Off', theme: 'custom-geocities-theme' }, build: build() }),
+      res,
+    )
+    assert.equal(res.sent.status, 200)
+    assert.deepEqual(fetched, [])
+    assert.equal(customBuild('url-script-off'), '// custom comment script here')
+    assert.equal(fs.pathExistsSync(path.join(siteDirectoryFor('url-script-off'), 'custom', 'extra.JS')), false)
+    assert.equal(readSiteJson('url-script-off').metadata.theme.element, HAXCMS.HAXCMS_DEFAULT_THEME)
+
+    // on: both are written and the theme in the custom build is selected
+    process.env.HAXCMS_SITE_ZIP_IMPORT = 'true'
+    res = stubRes()
+    await createSiteRoute(
+      makeReq({ site: { name: 'Url Script On', theme: 'custom-geocities-theme' }, build: build() }),
+      res,
+    )
+    assert.equal(res.sent.status, 200)
+    assert.equal(fetched.length, 2)
+    assert.equal(customBuild('url-script-on'), 'export class GeoTheme {}')
+    assert.ok(fs.pathExistsSync(path.join(siteDirectoryFor('url-script-on'), 'custom', 'extra.JS')))
+    assert.equal(readSiteJson('url-script-on').metadata.theme.element, 'custom-geocities-theme')
+  })
+  test('the hax CLI keeps a script in build.siteFiles from a URL (hax site --import-site)', async (t) => {
+    useTempConfigDirectory(t)
+    withSiteZipImport(t, false)
+    safeFetchFixture = {
+      ok: true,
+      headers: new Map([['content-type', 'text/javascript']]),
+      text: async () => 'export class GeoTheme {}',
+    }
+    const middleware = process.env.haxcms_middleware
+    process.env.haxcms_middleware = 'node-cli'
+    t.after(() => {
+      safeFetchFixture = null
+      if (typeof middleware === 'undefined') {
+        delete process.env.haxcms_middleware
+      } else {
+        process.env.haxcms_middleware = middleware
+      }
+    })
+    const res = stubRes()
+    await createSiteRoute(
+      makeReq({
+        site: { name: 'Cli Url Script' },
+        build: { siteFiles: { 'custom/build/custom.es6.js': 'https://cdn.example.com/custom.es6.js' } },
+      }),
+      res,
+    )
+    assert.equal(res.sent.status, 200)
+    assert.equal(
+      fs.readFileSync(path.join(siteDirectoryFor('cli-url-script'), 'custom', 'build', 'custom.es6.js'), 'utf8'),
+      'export class GeoTheme {}',
+    )
   })
   test('a staged custom build from a site zip is written only while site zip import is on', async (t) => {
     const configDir = useTempConfigDirectory(t)

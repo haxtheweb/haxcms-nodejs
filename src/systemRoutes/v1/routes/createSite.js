@@ -52,6 +52,20 @@ const SAFE_SITE_FILE_TEXT_EXTENSIONS = [
   "csv",
 ];
 
+// Security (SEC-UPLOAD): a .js file under custom/ is the site's own
+// JavaScript: it runs for everyone who opens the site and for its editors on
+// this origin. One rule decides whether it is written, wherever it comes from
+// (a site zip's staged file or a URL): only while the operator has site zip
+// import on (siteZipImportEnabled). Same rule as the PHP
+// HAXCMSSiteZip::isSiteScript. Node only: the hax CLI keeps it, because
+// whoever runs `hax site --import-site` already owns the files.
+function isSiteScriptPath(normalizedPath) {
+  return /\.js$/i.test(String(normalizedPath || ""));
+}
+function siteScriptImportAllowed() {
+  return HAXCMS.isCLI() || siteZipImportEnabled();
+}
+
 function normalizeSiteFilePath(relativePath) {
   if (typeof relativePath !== "string") {
     return null;
@@ -1058,6 +1072,12 @@ async function createSite(req, res) {
             }
             await fs.remove(downloadUrl).catch(() => {});
           }
+          continue;
+        }
+        // Security (SEC-UPLOAD): the site's own JavaScript from a URL takes
+        // the same rule as one from a site zip, and is refused before any
+        // fetch (see isSiteScriptPath)
+        if (isSiteScriptPath(normalizedPath) && !siteScriptImportAllowed()) {
           continue;
         }
         try {

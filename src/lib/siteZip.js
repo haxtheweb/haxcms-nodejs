@@ -24,6 +24,8 @@ const { stageFileBuffer } = require("./stageRemoteFile.js");
 // turns it on: config security.siteZipImport = true, or the environment
 // variable HAXCMS_SITE_ZIP_IMPORT=true. haxcms-browser turns it on, because
 // there HAXcms runs in the person's own tab and serves only them.
+// createSite applies the same setting to a custom/ .js file named by URL in
+// build.siteFiles, so the address import cannot bring in what this refuses.
 function siteZipImportEnabled() {
   if (process.env.HAXCMS_SITE_ZIP_IMPORT === "true") {
     return true;
