@@ -18,6 +18,7 @@ const {
 } = require("../../../lib/sanitizePageMetadata.js");
 const FileStorage = require("../../../lib/FileStorage.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
+const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
 const {
   getLicenseCodes,
   normalizeLicenseValue,
@@ -705,6 +706,25 @@ async function createSite(req, res) {
         }
         if (resolvedSkeleton && resolvedSkeleton.skeleton) {
           trustedSkeleton = resolvedSkeleton.skeleton;
+          // Kit answers (haxtheweb/issues#3434): fill the skeleton's
+          // {{choices.<id>}}, drop unpicked pages, apply a theme answer.
+          // A refused answer stops here, before anything is written.
+          const installedThemes = isObjectLike(HAXCMS.getThemes())
+            ? Object.keys(HAXCMS.getThemes())
+            : [];
+          const answered = applySkeletonChoices(
+            trustedSkeleton,
+            req.body["build"]["choices"],
+            installedThemes,
+          );
+          if (!answered.ok) {
+            const failure = { message: answered.message };
+            if (answered.choice) {
+              failure.choice = answered.choice;
+            }
+            return res.status(400).json({ status: 400, data: failure });
+          }
+          trustedSkeleton = answered.skeleton;
           const trustedBuild = isObjectLike(trustedSkeleton.build)
             ? trustedSkeleton.build
             : {};
