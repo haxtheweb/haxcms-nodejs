@@ -88,6 +88,44 @@ docker run -p 3000:3000 \
 Without runtime credentials, read the seeded password with
 `docker exec <container> cat /home/node/.haxcmsconfig/.initial-admin-password`.
 
+### Production settings
+
+The server starts without these; with `NODE_ENV=production` it prints a
+`SECURITY:` line at startup for each of the first two that is missing. Set them before the server takes
+public traffic. They live in the `security` block of `config.json` in the
+config directory (`_config/`, or `~/.haxcmsconfig`; in the Docker image
+`/home/node/.haxcmsconfig/config.json`):
+
+```json
+{
+  "security": {
+    "allowedHosts": ["cms.example.edu"],
+    "trustedProxies": ["10.0.0.5"]
+  }
+}
+```
+
+- `allowedHosts`: the public hostname(s), with the port if it is not 80 or 443. Without it, absolute URLs in responses (canonical and
+  alternate links, site metadata, the upload address the editor is given,
+  the OpenAPI server URL) are built from whatever `Host` header a client
+  sends.
+- `trustedProxies`: the addresses of the reverse proxy or load balancer in
+  front of the server. Without it the server sees every visitor as the
+  proxy's address, so all of them share one request ceiling and one login
+  throttle, and HTTPS on the proxy is not detected. `trustProxy` takes a hop
+  count (`1`), an address or CIDR, or a list of them instead; `true` is
+  ignored because it would let any client forge `X-Forwarded-*`.
+- `NODE_ENV=production`: the Docker image sets it. Run the server with it
+  anywhere else too: it always marks the refresh cookie `Secure` and it makes
+  the server ignore `HAXCMS_DISABLE_JWT_CHECKS` (no-login mode), which should
+  not be in a production environment at all.
+- Serve over HTTPS. If the proxy ends TLS and `trustedProxies` cannot be set,
+  `"forceSecureCookie": true` keeps the refresh cookie `Secure`.
+- `siteZipImport` (or `HAXCMS_SITE_ZIP_IMPORT=true`) stays off unless everyone
+  who can create a site is trusted to run JavaScript on this address. It
+  decides whether a site's own JavaScript (`custom/` `.js` files) comes along
+  when a site is imported from a zip or from another HAXcms address.
+
 ## API conformance testing
 
 Run endpoint conformance checks against `src/openapi/site-spec.yaml`:
