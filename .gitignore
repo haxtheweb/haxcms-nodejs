@@ -17,6 +17,12 @@ src/boilerplate/systemsetup/.rpk
 src/boilerplate/systemsetup/.user
 src/boilerplate/systemsetup/SALT.txt
 src/boilerplate/systemsetup/.initial-admin-password
+# runtime directories of that same fallback config (API keys, session and
+# sign-in link records, uploads, temp files); the server creates them
+src/boilerplate/systemsetup/settings/
+src/boilerplate/systemsetup/user/
+src/boilerplate/systemsetup/tmp/
+src/boilerplate/systemsetup/cache/
 package-lock.json
 
 # Logs
