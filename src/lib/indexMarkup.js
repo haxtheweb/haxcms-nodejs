@@ -3,6 +3,8 @@
 // (app.js) and the static page renderer (staticPages.js) both use them, so a
 // statically published page and a served page come out the same.
 
+const { holdBackFrames } = require("./consentFrames.js");
+
 // Security (SEC-HEADERS): the ONE pattern used both to stamp the
 // per-request nonce (injectNonce) and to pre-mark untrusted page-content
 // scripts (neutralizeUntrustedScriptNonces). Sharing it guarantees every tag
@@ -100,7 +102,11 @@ function replaceSiteBuilderContent(indexFile = "", pageContent = "") {
   }
   // Security (SEC-HEADERS): page content is untrusted for CSP purposes; pre-mark its
   // scripts so the later injectNonce pass never authorizes them.
-  const safeContent = neutralizeUntrustedScriptNonces(pageContent);
+  // Privacy: frames that would load another site wait for the visitor's
+  // consent (consentFrames.js).
+  const safeContent = neutralizeUntrustedScriptNonces(
+    holdBackFrames(pageContent),
+  );
   // Replacer function (not a replacement string) so `$&`, `$1`, `` $` `` or
   // `$'` sequences inside page content are inserted literally instead of
   // being expanded into other parts of the template.
