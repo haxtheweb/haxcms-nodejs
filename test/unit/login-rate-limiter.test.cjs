@@ -297,7 +297,7 @@ test("when every tracked entry is blocked the cap is soft and nothing is evicted
 });
 
 // Security: per-username counter alongside the ip::username one
-test("per-username settings default to 50 failures / 15 min with a 15 min block", () => {
+test("per-username settings default to 20 failures / 15 min with a 15 min block", () => {
   const settings = getUsernameSettings({
     windowMs: 1000,
     maxAttempts: 5,
@@ -306,7 +306,7 @@ test("per-username settings default to 50 failures / 15 min with a 15 min block"
   assert.deepEqual(settings, {
     enabled: true,
     windowMs: 15 * 60 * 1000,
-    maxAttempts: 50,
+    maxAttempts: 20,
     blockMs: 15 * 60 * 1000,
   });
   const tuned = getUsernameSettings({
@@ -326,17 +326,17 @@ test("rotating source addresses against one username is still blocked", () => {
     blockMs: 60000,
   };
   const now = Date.now();
-  // 49 failures from 49 distinct IPs: no single ip::username entry trips
-  for (let i = 0; i < 49; i++) {
+  // 19 failures from 19 distinct IPs: no single ip::username entry trips
+  for (let i = 0; i < 19; i++) {
     const attempt = getLoginAttempt({ ip: "10.0.0." + i }, user, now, settings);
     assert.equal(attempt.isBlocked(), false, "attempt " + i);
     attempt.registerFailure();
   }
-  const fiftieth = getLoginAttempt({ ip: "10.0.1.1" }, user, now, settings);
-  assert.equal(fiftieth.isBlocked(), false);
-  fiftieth.registerFailure();
-  // the 50th failure trips the username counter for every guessing address
-  for (let i = 0; i < 49; i++) {
+  const twentieth = getLoginAttempt({ ip: "10.0.1.1" }, user, now, settings);
+  assert.equal(twentieth.isBlocked(), false);
+  twentieth.registerFailure();
+  // the 20th failure trips the username counter for every guessing address
+  for (let i = 0; i < 19; i++) {
     const again = getLoginAttempt({ ip: "10.0.0." + i }, user, now, settings);
     assert.equal(again.isBlocked(), true, "guessing address " + i);
     assert.ok(again.blockedUntil() > now);
@@ -368,7 +368,7 @@ test("a blocked username still lets a client with no failures sign in", () => {
     blockMs: 60000,
   };
   const now = Date.now();
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 20; i++) {
     getLoginAttempt(
       { ip: "10.1.0." + i },
       user,

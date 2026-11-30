@@ -344,21 +344,29 @@ describe("magicLinks store", () => {
       const ml = require(${JSON.stringify(require.resolve("../../src/lib/magicLinks.js"))});
       const h = { configDirectory: ${JSON.stringify(h.configDirectory)}, config: {},
         getActiveUserName() { return 'admin' }, validateUser(n) { return n === 'admin' || n === 'bob' } };
-      const end = Date.now() + 1500;
+      // mints until this process stops it (15 s cap if it never does)
+      const end = Date.now() + 15000;
       process.stdout.write('go');
       while (Date.now() < end) ml.issueMagicLink(h, { user: 'bob' });
     `;
     const child = spawn(process.execPath, ["-e", script]);
+    const exited = new Promise((resolve) => child.on("exit", resolve));
     await new Promise((resolve) => child.stdout.once("data", resolve));
+    // Count rounds, not time: on a slow runner each round waits longer for
+    // the lock, so a fixed window could end with too few rounds to mean
+    // anything. Stop at 30 overlapping rounds (or 12 s), then stop the writer.
     const spent = [];
-    const until = Date.now() + 1200;
-    while (Date.now() < until) {
+    const until = Date.now() + 12000;
+    while (spent.length < 30 && Date.now() < until && child.exitCode === null) {
       const { token } = magicLinks.issueMagicLink(h, { user: "admin" });
       if (magicLinks.consumeMagicLink(h, token).ok) spent.push(token);
     }
-    await new Promise((resolve) => child.on("exit", resolve));
+    const writerStillRunning = child.exitCode === null;
+    child.kill();
+    await exited;
+    assert.ok(writerStillRunning, "the other writer ran for every round");
     assert.ok(
-      spent.length > 20,
+      spent.length >= 30,
       "enough overlapping iterations to be meaningful",
     );
     const resurrected = spent.filter(

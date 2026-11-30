@@ -62,13 +62,15 @@ function getAttemptKey(req, username) {
 
 // Security: a second counter keyed on the username alone, so an attacker
 // rotating source addresses against one account is still throttled. Settings
-// are deliberately looser than the per-ip::username ones (default 50 failures
-// per 15 minutes, 15 minute block) so a single mistyped password from a few
-// devices never locks the real user out. Shares the same tracker store.
+// are deliberately looser than the per-ip::username ones (default 20 failures
+// per 15 minutes, 15 minute block, the same limit as haxcms-php
+// HAXCMS::$loginThrottleUsernameMaxAttempts) so a single mistyped password
+// from a few devices never locks the real user out. Shares the same tracker
+// store.
 const USERNAME_KEY_PREFIX = "user::";
 const DEFAULT_USERNAME_SETTINGS = {
   windowMs: 15 * 60 * 1000,
-  maxAttempts: 50,
+  maxAttempts: 20,
   blockMs: 15 * 60 * 1000,
 };
 
