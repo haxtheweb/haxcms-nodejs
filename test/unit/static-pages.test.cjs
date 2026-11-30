@@ -973,6 +973,15 @@ test("route script cannot be closed by a slug", () => {
 // haxtheweb/issues#3431: a caller can draw the site's theme into each page
 const SHADOW =
   '<template shadowroot="open" shadowrootmode="open"><style>:host{display:block}</style><header>Site</header><slot></slot></template>';
+// as a page carries it: hidden from its first paint until all of it is read
+const DRAWN =
+  '<template shadowroot="open" shadowrootmode="open">' +
+  "<style>@layer haxcms-ssr-paint{:host{visibility:hidden}}</style>" +
+  "<style>:host{display:block}</style><header>Site</header><slot></slot>" +
+  "<style>@layer haxcms-ssr-paint{:host{visibility:inherit}}</style>" +
+  "</template>";
+// page content scripts get nonce="" (never authorized by a CSP nonce)
+const FONTS_TAG = '<script data-haxcms-ssr-fonts nonce="">';
 
 function withTheme(element, variables, fn) {
   const before = site.manifest.metadata.theme;
@@ -995,8 +1004,15 @@ test("renderShell draws the theme with the page content as its light DOM", async
     assert.ok(
       about.indexOf(
         '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3">' +
-          SHADOW +
-          "<h2>Who</h2>",
+          DRAWN +
+          FONTS_TAG,
+      ) !== -1,
+    );
+    // then the page content
+    assert.ok(
+      about.indexOf(
+        "</script><h2>Who</h2>",
+        about.indexOf(DRAWN + FONTS_TAG),
       ) !== -1,
     );
     // the theme draws the title and the main landmark itself
@@ -1101,17 +1117,25 @@ test("without renderShell the pages are unchanged", async () => {
   });
 });
 
-test("a site on another design system than DDD is not drawn", async () => {
+test("a site on another design system is drawn only by a renderer that says which", async () => {
   const before = site.manifest.metadata.theme;
-  for (const [designSystem, drawn] of [
-    ["future-traveler", false],
-    ["ddd", true],
-    ["", true],
+  for (const [designSystem, answer, drawn] of [
+    ["future-traveler", SHADOW, false],
+    ["future-traveler", { shadow: SHADOW }, false],
+    [
+      "future-traveler",
+      { shadow: SHADOW, designSystem: "future-traveler" },
+      true,
+    ],
+    // a theme that takes no system draws on DDD, as in the browser
+    ["future-traveler", { shadow: SHADOW, designSystem: "" }, true],
+    ["ddd", SHADOW, true],
+    ["", SHADOW, true],
   ]) {
     site.manifest.metadata.theme = { element: "clean-one", designSystem };
     try {
       const pages = await renderStaticPages(site, {
-        renderShell: async () => SHADOW,
+        renderShell: async () => answer,
       });
       assert.equal(
         byPath(pages, "about/index.html").html.indexOf("data-haxcms-ssr") !==
@@ -1141,6 +1165,128 @@ test("shellStyles go in the head of drawn pages only, and can't close the style"
     assert.equal(about.split("<style data-haxcms-ssr>").length, 2);
     const team = byPath(pages, "about/team/index.html").html;
     assert.equal(team.indexOf("data-haxcms-ssr"), -1);
+  });
+});
+
+test("drawn pages preload the upright Latin face of each page font, only safe woff2 files", async () => {
+  await withTheme("clean-one", {}, async () => {
+    // the face the page itself preloads (HAXCMS.js) for DDD's body text
+    const ROBOTO =
+      "./build/es6/node_modules/@haxtheweb/d-d-d/lib/fonts/roboto/roboto-latin-wght-normal.woff2";
+    const face = (family, extra) =>
+      `@font-face{font-family:"${family}";font-display:swap;${extra}}`;
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) =>
+        item.id === "item-team" ? null : SHADOW,
+      shellStyles:
+        face("I", `src:url(${ROBOTO})`) +
+        face(
+          "A",
+          "src:url(./fonts/a-cyrillic.woff2);unicode-range:U+0400-045F",
+        ) +
+        face("A", "src:url(./fonts/a-latin.woff2);unicode-range:U+0000-00FF") +
+        face("A", "font-style:italic;src:url(./fonts/a-italic.woff2)") +
+        face(
+          "B",
+          'src:url("https://cdn.example.org/b.woff2") format("woff2")',
+        ) +
+        face("C", "src:url(//elsewhere.example/c.woff2)") +
+        face("D", "src:url(javascript:d.woff2)") +
+        face("E", "src:url(./fonts/e.ttf)") +
+        face("F", "src:url(./fonts/f.woff2);unicode-range:U+00??") +
+        face("G", "src:url(./fonts/g.woff2)") +
+        face("H", "src:url(./fonts/h.woff2)"),
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const head = about.substring(0, about.indexOf("</head>"));
+    const hrefs = [
+      ...head.matchAll(
+        /<link rel="preload" href="([^"]*)" as="font" type="font\/woff2" crossorigin>/g,
+      ),
+    ].map((m) => m[1]);
+    assert.deepEqual(hrefs, [
+      "./fonts/a-latin.woff2",
+      "https://cdn.example.org/b.woff2",
+      "./fonts/f.woff2",
+      "./fonts/g.woff2",
+    ]);
+    // before the styles that name them
+    assert.ok(
+      head.indexOf('as="font"') < head.indexOf("<style data-haxcms-ssr>"),
+    );
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.equal(team.indexOf('href="./fonts/'), -1);
+    // a font the page already preloads isn't listed twice
+    assert.ok(about.indexOf(`href="${ROBOTO}"`) !== -1);
+    assert.equal(about.split(`href="${ROBOTO}"`).length, 2);
+  });
+});
+
+test("the drawn theme stays hidden while its fonts load, for a while at most", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => SHADOW,
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const start = about.indexOf(FONTS_TAG);
+    const code = about.slice(
+      start + FONTS_TAG.length,
+      about.indexOf("</script>", start),
+    );
+    const run = (status) => {
+      const props = {};
+      const attrs = {};
+      let laidOut = 0;
+      let removed = false;
+      let ready = null;
+      let timer = null;
+      const theme = {
+        get offsetWidth() {
+          laidOut++;
+          return 100;
+        },
+        style: {
+          setProperty: (n, v) => (props[n] = v),
+          removeProperty: (n) => delete props[n],
+        },
+        getAttribute: (n) =>
+          n === "style"
+            ? Object.keys(props)
+                .map((k) => k + ":" + props[k])
+                .join(";")
+            : null,
+        removeAttribute: (n) => (attrs[n] = "removed"),
+      };
+      const script = { parentNode: theme, remove: () => (removed = true) };
+      vm.runInNewContext(code, {
+        document: {
+          currentScript: script,
+          fonts: {
+            status,
+            ready: { then: (done) => (ready = done) },
+          },
+        },
+        setTimeout: (fn, ms) => (timer = { fn, ms }),
+      });
+      return { props, attrs, laidOut, removed, ready, timer };
+    };
+    // fonts already in: laid out once (which starts any font), nothing waits
+    let r = run("loaded");
+    assert.equal(r.removed, true);
+    assert.equal(r.laidOut, 1);
+    assert.deepEqual(r.props, {});
+    assert.equal(r.timer, null);
+    // fonts loading: hidden until they are in
+    r = run("loading");
+    assert.equal(r.props.visibility, "hidden");
+    r.ready();
+    assert.deepEqual(r.props, {});
+    assert.equal(r.attrs.style, "removed");
+    // or until the time runs out
+    r = run("loading");
+    assert.ok(r.timer.ms > 0 && r.timer.ms <= 1000);
+    r.timer.fn();
+    assert.deepEqual(r.props, {});
   });
 });
 
@@ -1193,7 +1339,7 @@ test("renderShell's breakpoints size the drawn theme before its first paint", as
     // the theme's first child, before its shadow root
     assert.ok(
       about.indexOf("theme-ready>" + tag) !== -1 &&
-        about.indexOf("</script>" + SHADOW) !== -1,
+        about.indexOf("</script>" + DRAWN) !== -1,
     );
     const code = about.slice(
       start + tag.length,
@@ -1242,5 +1388,67 @@ test("renderShell's breakpoints size the drawn theme before its first paint", as
     const about = byPath(pages, "about/index.html").html;
     assert.ok(about.indexOf("responsive-size") !== -1);
     assert.equal(about.indexOf('"menu-open"'), -1);
+  });
+});
+
+test("drawn pages keep the elements drawn inside the theme from starting", async () => {
+  const vm = require("node:vm");
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) =>
+        item.id === "item-team" ? null : SHADOW,
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const tag = "<script data-haxcms-ssr-defer>";
+    const at = about.indexOf(tag);
+    // in the head, before the shell's own scripts
+    assert.ok(at !== -1 && at < about.indexOf("</head>"));
+    assert.equal(about.split(tag).length, 2);
+    assert.equal(byPath(pages, "about/team/index.html").html.indexOf(tag), -1);
+    // run it, then hand it a stand-in LitElement as Lit would
+    const code = about.slice(at + tag.length, about.indexOf("</script>", at));
+    const sandbox = { globalThis: {} };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(code, sandbox);
+    class ReactiveElement {
+      static get observedAttributes() {
+        return ["a"];
+      }
+    }
+    const calls = [];
+    class LitElement extends ReactiveElement {
+      connectedCallback() {
+        calls.push(["connected", this.name]);
+      }
+      attributeChangedCallback(n, o, v) {
+        calls.push(["attr", this.name, n, v]);
+      }
+    }
+    sandbox.litElementHydrateSupport({ LitElement });
+    assert.deepEqual(LitElement.observedAttributes, ["a", "defer-hydration"]);
+    const el = (name, deferred) => {
+      const e = new LitElement();
+      e.name = name;
+      e.isConnected = true;
+      e.hasAttribute = (n) => deferred && n === "defer-hydration";
+      return e;
+    };
+    const drawn = el("drawn", true);
+    drawn.connectedCallback();
+    const fresh = el("fresh", false);
+    fresh.connectedCallback();
+    assert.deepEqual(calls, [["connected", "fresh"]]);
+    // starts once the attribute goes
+    drawn.attributeChangedCallback("defer-hydration", "", null);
+    assert.deepEqual(calls.slice(1), [
+      ["connected", "drawn"],
+      ["attr", "drawn", "defer-hydration", null],
+    ]);
+    // a hook someone else set first is left alone
+    const other = () => {};
+    const sandbox2 = { litElementHydrateSupport: other };
+    sandbox2.globalThis = sandbox2;
+    vm.runInNewContext(code, sandbox2);
+    assert.equal(sandbox2.litElementHydrateSupport, other);
   });
 });
