@@ -52,12 +52,14 @@ jobs:
         run: yarn install --frozen-lockfile
       - name: Install Lighthouse (outside the project)
         # Kept out of package.json: it is large and only this job needs it.
-        run: npm install --prefix "$RUNNER_TEMP/lighthouse" --no-audit --no-fund lighthouse@13.6.0
+        # npm ci installs exactly what test/perf/lighthouse/package-lock.json
+        # locks, so every package is verified by hash.
+        run: npm ci --prefix test/perf/lighthouse --no-audit --no-fund
       - name: Run perf harness
         # ubuntu-latest ships Google Chrome at /usr/bin/google-chrome, which
         # the harness auto-detects (same as the e2e suite).
         env:
-          HAXCMS_PERF_LIGHTHOUSE_DIR: ${{ runner.temp }}/lighthouse
+          HAXCMS_PERF_LIGHTHOUSE_DIR: ${{ github.workspace }}/test/perf/lighthouse
         run: |
           if [ "$PERF_COMMAND" = "scale" ]; then
             node test/perf/run.cjs scale --sizes "$PERF_SIZES"

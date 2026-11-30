@@ -1,0 +1,8 @@
+{
+  "name": "haxcms-perf-lighthouse",
+  "private": true,
+  "description": "Lighthouse for the perf workflow only, kept out of the main package.json. Installed with npm ci so the version is locked by hash.",
+  "dependencies": {
+    "lighthouse": "13.6.0"
+  }
+}

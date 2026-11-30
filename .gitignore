@@ -24,6 +24,8 @@ src/boilerplate/systemsetup/user/
 src/boilerplate/systemsetup/tmp/
 src/boilerplate/systemsetup/cache/
 package-lock.json
+# perf-only Lighthouse install is locked by hash (npm ci in perf.yml)
+!test/perf/lighthouse/package-lock.json
 
 # Logs
 logs
