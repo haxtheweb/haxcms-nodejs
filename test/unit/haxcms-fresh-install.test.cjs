@@ -44,6 +44,10 @@ for (let i = 0; i < seedFiles.length; i++) {
 }
 fs.ensureDirSync(path.join(configRoot, 'tmp'))
 fs.ensureDirSync(path.join(configRoot, 'settings'))
+// API keys saved by a release that wrote them with the default umask
+const legacyApiKeysPath = path.join(configRoot, 'settings', 'apiKeys.json')
+fs.writeFileSync(legacyApiKeysPath, '{}\n')
+fs.chmodSync(legacyApiKeysPath, 0o664)
 fs.ensureDirSync(path.join(runtimeRoot, '_sites'))
 
 process.chdir(runtimeRoot)
@@ -114,6 +118,14 @@ test('a fresh install seeds the admin user and the secret files', () => {
     bannerLines.some((line) => line.indexOf('HAXcms admin seeded credentials') !== -1),
   )
   assert.ok(bannerLines.some((line) => line.indexOf('username: admin') !== -1))
+})
+
+// Security (SEC-INSTALL): API keys for outside services are stored
+// unencrypted, so startup tightens a copy an earlier release left readable.
+test('startup sets an existing apiKeys.json to 0600', { skip: process.platform === 'win32' }, () => {
+  assert.equal(loadError, null)
+  assert.equal(fs.statSync(legacyApiKeysPath).mode & 0o777, 0o600)
+  assert.equal(fs.readFileSync(legacyApiKeysPath, 'utf8'), '{}\n')
 })
 
 // Security (SEC-DEPLOY): the plaintext seeded password goes to a 0600 file in

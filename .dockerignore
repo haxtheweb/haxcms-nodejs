@@ -29,8 +29,11 @@ src/boilerplate/systemsetup/.pk
 src/boilerplate/systemsetup/.rpk
 src/boilerplate/systemsetup/.user
 src/boilerplate/systemsetup/SALT.txt
-src/boilerplate/systemsetup/settings/apiKeys.json
 src/boilerplate/systemsetup/.initial-admin-password
+src/boilerplate/systemsetup/settings/
+src/boilerplate/systemsetup/user/
+src/boilerplate/systemsetup/tmp/
+src/boilerplate/systemsetup/cache/
 # Security (SEC-DEPLOY): local working notes never enter the build context
 security_best_practices_report*
 security_jwt_refresh_review.md

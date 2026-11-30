@@ -6,6 +6,7 @@ const path = require("path");
 const {
   stripBoilerplateSecrets,
   SECRET_NAMES,
+  SECRET_DIRECTORIES,
 } = require("../../scripts/strip-boilerplate-secrets.cjs");
 
 // Security (SEC-INSTALL, SEC-DEPLOY): a local run's runtime secrets must never
@@ -32,6 +33,68 @@ test("removes every runtime secret from dist boilerplate and keeps the real boil
     assert.ok(fs.existsSync(path.join(dir, name)), name + " should stay");
   }
   fs.rmSync(dist, { recursive: true, force: true });
+});
+
+// Security (SEC-INSTALL, SEC-DEPLOY): the fallback config's runtime
+// directories hold API keys and session records; none is boilerplate.
+test("removes the runtime directories from dist boilerplate and keeps the real boilerplate", () => {
+  const dist = fs.mkdtempSync(path.join(os.tmpdir(), "strip-secrets-"));
+  const dir = path.join(dist, "boilerplate", "systemsetup");
+  fs.mkdirSync(path.join(dir, "settings"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "user", "files"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "tmp", "imports"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "cache"), { recursive: true });
+  const secrets = [
+    path.join(dir, "settings", "apiKeys.json"),
+    path.join(dir, "settings", "refreshSessions.json"),
+    path.join(dir, "settings", "magicLinks.json"),
+    path.join(dir, "user", "files", "upload.png"),
+    path.join(dir, "tmp", "imports", "haximp-1.js"),
+  ];
+  for (const file of secrets) {
+    fs.writeFileSync(file, "x");
+  }
+  fs.writeFileSync(path.join(dir, "config.json"), "x");
+  const removed = stripBoilerplateSecrets(dist);
+  assert.equal(removed.length, SECRET_DIRECTORIES.length);
+  for (const name of SECRET_DIRECTORIES) {
+    assert.ok(!fs.existsSync(path.join(dir, name)), name + " should be gone");
+  }
+  assert.ok(fs.existsSync(path.join(dir, "config.json")));
+  fs.rmSync(dist, { recursive: true, force: true });
+});
+
+test("git and the Docker build context ignore the runtime directories in src/boilerplate/systemsetup", () => {
+  for (const ignoreFile of [".gitignore", ".dockerignore"]) {
+    const lines = fs
+      .readFileSync(path.join(__dirname, "../..", ignoreFile), "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    for (const name of SECRET_DIRECTORIES) {
+      assert.ok(
+        lines.indexOf("src/boilerplate/systemsetup/" + name + "/") !== -1,
+        name + "/ must stay in " + ignoreFile,
+      );
+    }
+  }
+});
+
+test("the boilerplate keeps no tracked file in a runtime directory", () => {
+  const { execFileSync } = require("child_process");
+  let tracked;
+  try {
+    tracked = execFileSync(
+      "git",
+      ["ls-files", "--"].concat(
+        SECRET_DIRECTORIES.map((name) => "src/boilerplate/systemsetup/" + name),
+      ),
+      { cwd: path.join(__dirname, "../.."), encoding: "utf8" },
+    );
+  } catch {
+    // not a git checkout (a packed copy): nothing to check
+    return;
+  }
+  assert.equal(tracked.trim(), "");
 });
 
 test("is a no-op on a clean build", () => {

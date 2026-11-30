@@ -9,6 +9,11 @@
  * and `npm publish` ships dist/. Delete them from the build so a release can
  * never include them. Every install generates its own on first run.
  *
+ * The same fallback run leaves whole directories there: settings/ (API keys
+ * for outside services, refresh-session and sign-in link records), user/,
+ * tmp/ and cache/. None is part of the boilerplate (the server creates them
+ * when it starts), so they are removed from the build too.
+ *
  * It also removes stray files whose whole name is a stringified JS value
  * (false, true, undefined, null, NaN, [object Object]). Those come from a
  * write that was handed a non-string path during a local run; no real
@@ -29,6 +34,9 @@ const SECRET_NAMES = [
   ".initial-admin-password",
 ];
 
+// runtime directories of a config directory, never boilerplate
+const SECRET_DIRECTORIES = ["settings", "user", "tmp", "cache"];
+
 function stripBoilerplateSecrets(distDir) {
   const dir = path.join(distDir, "boilerplate", "systemsetup");
   const removed = [];
@@ -37,6 +45,13 @@ function stripBoilerplateSecrets(distDir) {
     if (fs.existsSync(file)) {
       fs.rmSync(file, { force: true });
       removed.push(path.relative(process.cwd(), file));
+    }
+  }
+  for (const name of SECRET_DIRECTORIES) {
+    const directory = path.join(dir, name);
+    if (fs.existsSync(directory)) {
+      fs.rmSync(directory, { recursive: true, force: true });
+      removed.push(path.relative(process.cwd(), directory));
     }
   }
   return removed;
@@ -76,6 +91,7 @@ module.exports = {
   stripBoilerplateSecrets,
   stripBoilerplateStrays,
   SECRET_NAMES,
+  SECRET_DIRECTORIES,
   STRAY_NAMES,
 };
 

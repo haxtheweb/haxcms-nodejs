@@ -5592,6 +5592,11 @@ class HAXCMSClass {
     this.chmodSecretFile(path.join(this.configDirectory, ".pk"));
     this.chmodSecretFile(path.join(this.configDirectory, ".rpk"));
     this.chmodSecretFile(path.join(this.configDirectory, ".user"));
+    // API keys for outside services are stored unencrypted; a copy saved
+    // before saves set 0o600 keeps its old mode until someone saves again
+    this.chmodSecretFile(
+      path.join(this.configDirectory, "settings", "apiKeys.json"),
+    );
     // allow runtime overrides for isolated testing or orchestration scenarios
     this.applyRuntimeCredentialOverride();
     // refuse to start web runtime with known default credentials unless explicitly overridden
