@@ -35,10 +35,7 @@ const BASE_URL =
 function bootImportPaths(themePath = "") {
   const registry = [SITE_BUILDER_ENTRY];
   let custom = "";
-  const theme = String(themePath || "").replace(
-    "@lrnwebcomponents/",
-    "@haxtheweb/",
-  );
+  const theme = String(themePath || "");
   if (theme.indexOf("..") === -1) {
     if (REGISTRY_PATH.test(theme) && registry.indexOf(theme) === -1) {
       registry.push(theme);
