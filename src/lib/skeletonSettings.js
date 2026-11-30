@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const path = require("path");
+const { listSkeletonChoices } = require("./skeletonChoices.js");
 
 function normalizeBoolean(value, defaultValue = true) {
   if (typeof value === "boolean") {
@@ -297,6 +298,7 @@ async function discoverSkeletons(haxcms) {
         "machine-name": skeletonName,
         "demo-url": demo,
         "skeleton-url": skeletonUrl,
+        choices: listSkeletonChoices(skeleton),
       });
       seen.add(skeletonName);
     }

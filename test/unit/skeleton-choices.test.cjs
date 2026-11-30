@@ -36,3 +36,18 @@ test("the fixture covers refusals and successes", () => {
   assert.ok(fixture.cases.some((c) => c.expect.ok === false));
   assert.ok(fixture.cases.some((c) => c.expect.ok === true));
 });
+
+// skeletonsList `choices`: test/fixtures/skeleton-choices-list-cases.json,
+// shared with haxcms-php SkeletonChoices::listChoices.
+const { listSkeletonChoices } = require("../../src/lib/skeletonChoices.js");
+const listFixture = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, "../fixtures/skeleton-choices-list-cases.json"),
+    "utf8",
+  ),
+);
+for (const c of listFixture.cases) {
+  test(`list: ${c.name}`, () => {
+    assert.deepEqual(listSkeletonChoices(c.skeleton), c.expect);
+  });
+}

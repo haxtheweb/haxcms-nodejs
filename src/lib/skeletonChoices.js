@@ -81,9 +81,64 @@ function readChoices(skeleton) {
       options: options,
       hasDefault: Object.prototype.hasOwnProperty.call(c, "default"),
       default: c.default,
+      source: c,
     });
   }
   return choices;
+}
+
+function isStringList(value) {
+  return Array.isArray(value) && value.every((v) => typeof v === "string");
+}
+
+/**
+ * The skeleton's questions as the skeletonsList entry shows them, so a
+ * Workbench can ask them before calling createSite. Same entries readChoices
+ * accepts, in order: { id, type, label, description, required, options }
+ * plus `default` when the skeleton gives one of the right kind. A missing
+ * label shows the id; a missing option label shows its value.
+ */
+function listSkeletonChoices(skeleton) {
+  const listed = [];
+  for (const choice of readChoices(skeleton)) {
+    const source = choice.source;
+    const options = [];
+    if (Array.isArray(source.options)) {
+      for (const o of source.options) {
+        if (isPlainObject(o) && typeof o.value === "string") {
+          options.push({
+            value: o.value,
+            label:
+              typeof o.label === "string" && o.label !== "" ? o.label : o.value,
+          });
+        }
+      }
+    }
+    const entry = {
+      id: choice.id,
+      type: choice.type,
+      label:
+        typeof source.label === "string" && source.label !== ""
+          ? source.label
+          : choice.id,
+      description:
+        typeof source.description === "string" ? source.description : "",
+      required: choice.required,
+      options: options,
+    };
+    const d = choice.default;
+    if (
+      choice.hasDefault &&
+      ((choice.type === "boolean" && typeof d === "boolean") ||
+        (choice.type === "pages" && isStringList(d)) ||
+        (["text", "select", "theme"].indexOf(choice.type) !== -1 &&
+          typeof d === "string"))
+    ) {
+      entry.default = d;
+    }
+    listed.push(entry);
+  }
+  return listed;
 }
 
 function refuse(message, choice) {
@@ -334,5 +389,6 @@ function applySkeletonChoices(skeleton, answers, installedThemes) {
 
 module.exports = {
   applySkeletonChoices,
+  listSkeletonChoices,
   MAX_TEXT_LENGTH,
 };
