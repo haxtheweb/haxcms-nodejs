@@ -1172,3 +1172,75 @@ test("renderShell can answer the palette the theme drew itself with", async () =
     );
   });
 });
+
+test("renderShell's breakpoints size the drawn theme before its first paint", async () => {
+  const vm = require("node:vm");
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) => ({
+        shadow: SHADOW,
+        responsive:
+          item.id === "item-team"
+            ? { sm: 600, md: "900);alert(1);(", lg: 1200, xl: 1440 }
+            : { sm: 600, md: 900, lg: 1200, xl: 1440, menu: true },
+      }),
+    });
+    const about = byPath(pages, "about/index.html").html;
+    // page content scripts get nonce="" (never authorized by a CSP nonce);
+    // a static host sends no CSP, so it runs
+    const tag = '<script data-haxcms-ssr-size nonce="">';
+    const start = about.indexOf(tag);
+    // the theme's first child, before its shadow root
+    assert.ok(
+      about.indexOf("theme-ready>" + tag) !== -1 &&
+        about.indexOf("</script>" + SHADOW) !== -1,
+    );
+    const code = about.slice(
+      start + tag.length,
+      about.indexOf("</script>", start),
+    );
+    // run it against a stand-in theme at each width
+    for (const [width, size, open] of [
+      [412, "xs", false],
+      [700, "sm", false],
+      [1000, "md", true],
+      [1280, "lg", true],
+      [1600, "xl", true],
+    ]) {
+      const attrs = { "menu-open": "" };
+      let removed = false;
+      const theme = {
+        parentNode: { getBoundingClientRect: () => ({ width }) },
+        setAttribute: (n, v) => {
+          attrs[n] = v;
+        },
+        removeAttribute: (n) => {
+          delete attrs[n];
+        },
+      };
+      const script = { parentNode: theme, remove: () => (removed = true) };
+      vm.runInNewContext(code, { document: { currentScript: script } });
+      assert.equal(attrs["responsive-size"], size, String(width));
+      assert.equal(attrs["responsive-width"], String(width));
+      assert.equal("menu-open" in attrs, open, String(width));
+      assert.equal(removed, true);
+    }
+    // breakpoints that aren't plain ascending numbers write no script
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.equal(team.indexOf("data-haxcms-ssr-size"), -1);
+    assert.equal(team.indexOf("alert"), -1);
+    assert.ok(team.indexOf('data-haxcms-ssr="item-team"') !== -1);
+  });
+  // a theme without the mobile menu only gets its size
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => ({
+        shadow: SHADOW,
+        responsive: { sm: 600, md: 900, lg: 1200, xl: 1440 },
+      }),
+    });
+    const about = byPath(pages, "about/index.html").html;
+    assert.ok(about.indexOf("responsive-size") !== -1);
+    assert.equal(about.indexOf('"menu-open"'), -1);
+  });
+});

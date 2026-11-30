@@ -14,6 +14,8 @@
  *   withGlobalStyles()  put that sheet in front of rendered markup
  *   shellStylesRenderer() a LitElementRenderer that writes each element's
  *                       first-paint ssrStyles instead of its full styles
+ *   lightDomInPlace()   its output with light-DOM elements' templates as
+ *                       their children, not in a shadow root
  *   publishUrls()       rewrite file: URLs into the build to the published path
  *   hasLocalPath()      rendered markup still names a file on this machine
  */
@@ -28,6 +30,9 @@ export {
 export { SSR_SKIP, ssrSkipReason } from "./skip.mjs";
 export { publishUrls, hasLocalPath } from "./publishUrls.mjs";
 export {
+  LIGHT_DOM_MARKER,
+  lightDomInPlace,
+  rendersInLightDom,
   shellCssText,
   ssrStylesOf,
   shellStylesRenderer,
