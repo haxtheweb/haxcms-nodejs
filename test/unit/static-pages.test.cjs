@@ -261,7 +261,8 @@ test("a known CDN replaces the shell's check, its import map and the hint addres
   const cdn = "https://cdn.hax.cloud/cdn/";
   const pages = await renderStaticPages(site, { cdn });
   for (const page of pages) {
-    if (!/\.html$/.test(page.path)) {
+    // 404.html is the site's redirect page, not a shell page
+    if (!/\.html$/.test(page.path) || page.path === "404.html") {
       continue;
     }
     const head = page.html.substring(0, page.html.indexOf("</head>"));
@@ -313,7 +314,8 @@ test("every page starts the builder and the theme after the CDN check", async ()
     cdn: "https://cdn.hax.cloud/cdn/",
   });
   for (const page of pages) {
-    if (!/\.html$/.test(page.path)) {
+    // 404.html is the site's redirect page, not a shell page
+    if (!/\.html$/.test(page.path) || page.path === "404.html") {
       continue;
     }
     const head = page.html.substring(0, page.html.indexOf("</head>"));
@@ -386,7 +388,8 @@ test("without a known CDN (or a bad one) the shell keeps its own check", async (
 test("<meta charset> stays the first thing in every page's <head>", async () => {
   const pages = await renderStaticPages(site);
   for (const page of pages) {
-    if (!/\.html$/.test(page.path)) {
+    // 404.html is the site's redirect page, not a shell page
+    if (!/\.html$/.test(page.path) || page.path === "404.html") {
       continue;
     }
     const at = page.html.indexOf("<meta charset");
@@ -595,6 +598,55 @@ test("without an absolute address there is no canonical or og:url", async () => 
     assert.ok(
       byPath(published, "about/index.html").html.indexOf(
         '<link rel="canonical" href="https://static.surge.sh/about" />',
+      ) !== -1,
+    );
+  } finally {
+    site.manifest.metadata.site.domain = saved;
+  }
+});
+
+// haxtheweb/issues#3427: a static export says where the site lives, so it
+// works at a domain root or any number of folders down on any host
+test("the home page carries the base path: the address's path when known, ./ otherwise", async () => {
+  const pages = await renderStaticPages(site);
+  const home = byPath(pages, "index.html").html;
+  const meta = home.indexOf(
+    '<meta name="haxcms-base-path" content="/static-site/">',
+  );
+  const shellBase = home.indexOf("attempt to correctly set the base");
+  assert.ok(meta !== -1 && shellBase !== -1 && meta < shellBase);
+  // folder pages keep their route script and no meta
+  assert.equal(
+    byPath(pages, "about/index.html").html.indexOf(
+      '<meta name="haxcms-base-path" content=',
+    ),
+    -1,
+  );
+  // 404.html goes straight to the site's folder
+  const notFound = byPath(pages, "404.html");
+  assert.ok(notFound);
+  assert.ok(
+    notFound.html.indexOf(
+      '<meta name="haxcms-base-path" content="/static-site/">',
+    ) !== -1,
+  );
+  const saved = site.manifest.metadata.site.domain;
+  site.manifest.metadata.site.domain = "";
+  try {
+    const unknown = await renderStaticPages(site);
+    assert.ok(
+      byPath(unknown, "index.html").html.indexOf(
+        '<meta name="haxcms-base-path" content="./">',
+      ) !== -1,
+    );
+    // the shipped 404.html looks for the site itself
+    assert.equal(byPath(unknown, "404.html"), undefined);
+    const root = await renderStaticPages(site, {
+      domain: "https://example.test",
+    });
+    assert.ok(
+      byPath(root, "index.html").html.indexOf(
+        '<meta name="haxcms-base-path" content="/">',
       ) !== -1,
     );
   } finally {

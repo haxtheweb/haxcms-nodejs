@@ -25,7 +25,7 @@ function baseScript(file) {
   return match[1];
 }
 
-function baseFor(file, url) {
+function baseFor(file, url, basePathMeta) {
   const u = new URL(url);
   let written = "";
   const location = {
@@ -41,6 +41,19 @@ function baseFor(file, url) {
     },
     querySelectorAll: function () {
       return [];
+    },
+    querySelector: function (selector) {
+      if (
+        typeof basePathMeta === "string" &&
+        selector === 'meta[name="haxcms-base-path"]'
+      ) {
+        return {
+          getAttribute: function () {
+            return basePathMeta;
+          },
+        };
+      }
+      return null;
     },
   };
   vm.runInNewContext(baseScript(file), {
@@ -105,6 +118,61 @@ for (const file of ["ghpages.html", "index.html"]) {
       // look-alikes are not those hosts
       assert.equal(baseFor(file, "https://gitlab.io.example.test/a/b/"), "/");
       assert.equal(baseFor(file, "https://evilcodeberg.page.test/a/"), "/");
+    });
+
+    // haxtheweb/issues#3427: a static export (or a generator) says where
+    // the site lives, so it works in any folder on any host
+    test("<meta name=haxcms-base-path> ./ is the folder the page loaded from", () => {
+      assert.equal(baseFor(file, "https://example.test/", "./"), "/");
+      assert.equal(
+        baseFor(file, "https://intranet.example.edu/dept/handbook/", "./"),
+        "/dept/handbook/",
+      );
+      assert.equal(
+        baseFor(file, "https://intranet.example.edu/a/b/c/?p=/some/page", "./"),
+        "/a/b/c/",
+      );
+      assert.equal(
+        baseFor(file, "https://example.test/a/b/c/index.html", "./"),
+        "/a/b/c/",
+      );
+    });
+
+    test("<meta name=haxcms-base-path> with a path is the base as given", () => {
+      assert.equal(
+        baseFor(
+          file,
+          "https://example.test/dept/handbook/some/page",
+          "/dept/handbook/",
+        ),
+        "/dept/handbook/",
+      );
+      assert.equal(baseFor(file, "https://example.test/page", "/"), "/");
+      // it wins over the host patterns
+      assert.equal(
+        baseFor(file, "https://org.github.io/repo/folder/", "/repo/"),
+        "/repo/",
+      );
+    });
+
+    test("a <meta name=haxcms-base-path> that isn't a plain path is ignored", () => {
+      for (const bad of [
+        "//evil.test/",
+        "https://evil.test/",
+        "/no-trailing-slash",
+        "relative/",
+        "/a'/",
+        '/a"/',
+        "/a b/",
+        "/a<b/",
+        "",
+      ]) {
+        assert.equal(
+          baseFor(file, "https://example.test/dept/handbook/", bad),
+          "/",
+          bad,
+        );
+      }
     });
 
     test("other hosts are unchanged", () => {
