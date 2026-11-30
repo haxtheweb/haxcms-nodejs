@@ -969,3 +969,206 @@ test("route script cannot be closed by a slug", () => {
   const markup = staticRouteScript("a</script><b");
   assert.equal(markup.indexOf("</script><b"), -1);
 });
+
+// haxtheweb/issues#3431: a caller can draw the site's theme into each page
+const SHADOW =
+  '<template shadowroot="open" shadowrootmode="open"><style>:host{display:block}</style><header>Site</header><slot></slot></template>';
+
+function withTheme(element, variables, fn) {
+  const before = site.manifest.metadata.theme;
+  site.manifest.metadata.theme = { element, variables: variables || {} };
+  return Promise.resolve(fn()).finally(() => {
+    site.manifest.metadata.theme = before;
+  });
+}
+
+test("renderShell draws the theme with the page content as its light DOM", async () => {
+  const calls = [];
+  await withTheme("clean-one", { palette: "3" }, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async (context) => {
+        calls.push(context);
+        return SHADOW;
+      },
+    });
+    const about = byPath(pages, "about/index.html").html;
+    assert.ok(
+      about.indexOf(
+        '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3">' +
+          SHADOW +
+          "<h2>Who</h2>",
+      ) !== -1,
+    );
+    // the theme draws the title and the main landmark itself
+    const theme = about.substring(
+      about.indexOf("<clean-one"),
+      about.indexOf("</clean-one>"),
+    );
+    assert.equal(theme.indexOf("<main>"), -1);
+    assert.equal(theme.indexOf("<h1>About"), -1);
+    // the tool forms close the page, inside the theme, after the content
+    assert.ok(
+      about.indexOf("We publish things.</p>") < about.indexOf("toolname="),
+    );
+    assert.ok(about.indexOf("toolname=") < about.indexOf("</clean-one>"));
+    // no loading screen, and the placeholder look skips the drawn theme
+    assert.equal(about.indexOf('id="loading"'), -1);
+    assert.equal(about.indexOf('class="ld-label"'), -1);
+    // its script is still there and copes without it
+    assert.ok(about.indexOf("querySelector('#loading')") !== -1);
+    assert.ok(
+      about.indexOf(
+        ".haxcms-theme-element:not(:defined):not([data-haxcms-ssr])",
+      ) !== -1,
+    );
+    assert.equal(
+      about
+        .replace(/:not\(:defined\):not\(\[data-haxcms-ssr\]\)/g, "")
+        .indexOf(".haxcms-theme-element:not(:defined)"),
+      -1,
+    );
+    // the renderer is told what the page writes
+    const call = calls.find((c) => c.item && c.item.id === "item-about");
+    assert.equal(call.element, "clean-one");
+    assert.deepEqual(call.attributes, {
+      class: "haxcms-theme-element",
+      "data-haxcms-ssr": "item-about",
+      "theme-ready": "",
+      "data-palette": "3",
+    });
+    assert.equal(call.content, "<h2>Who</h2><p>We publish things.</p>");
+    // pages without an item (search) are never drawn
+    assert.ok(calls.every((c) => c.item && typeof c.item.id === "string"));
+    const search = byPath(pages, "x/displays/search/index.html").html;
+    assert.equal(search.indexOf("data-haxcms-ssr"), -1);
+  });
+});
+
+test("a page the renderer can't draw is the page without a theme", async () => {
+  const answers = {
+    "item-about": "<div>not a shadow root</div>",
+    "item-team": '<template shadowrootmode="closed"><p>x</p></template>',
+    "item-hidden": SHADOW + "<p>after</p>",
+  };
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) => {
+        if (item.id === "home" || item.id === site.manifest.items[0].id) {
+          throw new Error("boom");
+        }
+        return answers[item.id];
+      },
+    });
+    for (const file of [
+      "index.html",
+      "about/index.html",
+      "about/team/index.html",
+      "hidden/index.html",
+    ]) {
+      const html = byPath(pages, file).html;
+      assert.equal(html.indexOf("data-haxcms-ssr="), -1, file);
+      assert.ok(html.indexOf("<main>") !== -1, file);
+      assert.ok(html.indexOf('id="loading" aria-busy="true"') !== -1, file);
+    }
+  });
+});
+
+test("a theme name that is not a custom element name is never written", async () => {
+  for (const bad of ["div", "clean-one><script>", "Clean One", ""]) {
+    let called = false;
+    await withTheme(bad, {}, async () => {
+      const pages = await renderStaticPages(site, {
+        renderShell: async () => {
+          called = true;
+          return SHADOW;
+        },
+      });
+      assert.equal(
+        byPath(pages, "about/index.html").html.indexOf("data-haxcms-ssr"),
+        -1,
+      );
+    });
+    assert.equal(called, false, bad);
+  }
+});
+
+test("without renderShell the pages are unchanged", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const plain = await renderStaticPages(site);
+    const about = byPath(plain, "about/index.html").html;
+    assert.equal(about.indexOf("data-haxcms-ssr"), -1);
+    assert.ok(about.indexOf('id="loading" aria-busy="true"') !== -1);
+  });
+});
+
+test("a site on another design system than DDD is not drawn", async () => {
+  const before = site.manifest.metadata.theme;
+  for (const [designSystem, drawn] of [
+    ["future-traveler", false],
+    ["ddd", true],
+    ["", true],
+  ]) {
+    site.manifest.metadata.theme = { element: "clean-one", designSystem };
+    try {
+      const pages = await renderStaticPages(site, {
+        renderShell: async () => SHADOW,
+      });
+      assert.equal(
+        byPath(pages, "about/index.html").html.indexOf("data-haxcms-ssr") !==
+          -1,
+        drawn,
+        designSystem,
+      );
+    } finally {
+      site.manifest.metadata.theme = before;
+    }
+  }
+});
+
+test("shellStyles go in the head of drawn pages only, and can't close the style", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) =>
+        item.id === "item-team" ? null : SHADOW,
+      shellStyles: ':root{--ddd-x:1px}a::after{content:"</style><script>"}',
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const at = about.indexOf("<style data-haxcms-ssr>");
+    assert.ok(at !== -1 && at < about.indexOf("</head>"));
+    assert.ok(about.indexOf(":root{--ddd-x:1px}") !== -1);
+    assert.equal(about.indexOf("</style><script>"), -1);
+    assert.ok(about.indexOf('content:"\\3c /style>\\3c script>"') !== -1);
+    assert.equal(about.split("<style data-haxcms-ssr>").length, 2);
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.equal(team.indexOf("data-haxcms-ssr"), -1);
+  });
+});
+
+test("renderShell can answer the palette the theme drew itself with", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) =>
+        item.id === "item-team"
+          ? { shadow: SHADOW, palette: '5" onload="x' }
+          : { shadow: SHADOW, palette: "5" },
+    });
+    assert.ok(
+      byPath(pages, "about/index.html").html.indexOf(
+        'data-haxcms-ssr="item-about" theme-ready data-palette="5">',
+      ) !== -1,
+    );
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.ok(team.indexOf('data-haxcms-ssr="item-team" theme-ready>') !== -1);
+    assert.equal(team.indexOf("onload"), -1);
+  });
+  // the site's own palette wins
+  await withTheme("clean-one", { palette: "3" }, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => ({ shadow: SHADOW, palette: "5" }),
+    });
+    assert.ok(
+      byPath(pages, "about/index.html").html.indexOf('data-palette="3">') !==
+        -1,
+    );
+  });
+});

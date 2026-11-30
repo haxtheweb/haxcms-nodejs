@@ -53,6 +53,20 @@
 //   "./", the folder it was loaded from, so a static export works at a
 //   domain root or any number of folders down without a request to find
 //   out; with a known address 404.html carries the same path
+// - a caller can draw the site's theme into each page (options.renderShell,
+//   haxtheweb/issues#3431): the theme element goes inside
+//   haxcms-site-builder with the shadow root the caller rendered and the
+//   page content as its light DOM, marked data-haxcms-ssr so the front end
+//   adopts it instead of replacing it. The page then shows without
+//   JavaScript, so it has no loading screen, and it carries the
+//   page-level sheet the caller gives (options.shellStyles: the design
+//   system's tokens the browser would put on the document from JavaScript),
+//   once, in a <style> nothing in it can close. Only a theme name that
+//   is a custom element name, on the DDD design system (another design
+//   system is a sheet the browser applies), and an open declarative shadow
+//   root are written;
+//   anything else (or a renderer that fails) leaves the page as it would be
+//   without one. Nothing here depends on Lit: the caller brings the renderer
 
 const fs = require("fs-extra");
 const path = require("path");
@@ -93,6 +107,17 @@ const NO_DERIVATIVES = Object.freeze([
   "all-rights-reserved",
 ]);
 
+// a theme name the shell can write as a tag: a custom element name, the
+// form haxcms-site-builder creates (lowercase, a hyphen, no markup)
+const THEME_TAG = /^[a-z][a-z0-9._]*-[a-z0-9._-]*$/;
+// what renderShell answers: an open declarative shadow root, whole
+const SHADOW_ROOT_MODE = /\sshadowrootmode=["']?open["'\s>]/i;
+// the shell template's placeholder look for a theme whose code has not loaded
+// (padding, a grey background); a theme the server drew is already styled
+const UNDEFINED_THEME_SELECTOR = /\.haxcms-theme-element:not\(:defined\)/g;
+// the loading screen's id
+const LOADING_ID = /\sid=["']loading["']/i;
+
 function escapeHtml(value = "") {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -100,6 +125,128 @@ function escapeHtml(value = "") {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * The site's theme for a drawn shell: { element, attributes } where
+ * attributes are the ones the page writes on the theme element (the
+ * renderer draws it with the same ones), or null when the theme name can't
+ * be written as a tag.
+ */
+function shellTheme(manifest, item) {
+  const theme =
+    manifest && manifest.metadata && manifest.metadata.theme
+      ? manifest.metadata.theme
+      : null;
+  const element =
+    theme && typeof theme.element === "string"
+      ? theme.element.trim().toLowerCase()
+      : "";
+  if (!THEME_TAG.test(element)) {
+    return null;
+  }
+  // a site on another design system than DDD gets its look from a sheet the
+  // browser applies (haxcms-site-builder), which a drawn theme would not have
+  const designSystem =
+    typeof theme.designSystem === "string"
+      ? theme.designSystem.trim().toLowerCase()
+      : "";
+  if (designSystem !== "" && designSystem !== "ddd") {
+    return null;
+  }
+  const attributes = {
+    class: "haxcms-theme-element",
+    "data-haxcms-ssr": String(item.id),
+    "theme-ready": "",
+  };
+  const palette =
+    theme.variables && theme.variables.palette !== undefined
+      ? String(theme.variables.palette).trim()
+      : "";
+  if (/^\d{1,2}$/.test(palette)) {
+    attributes["data-palette"] = palette;
+  }
+  return { element, attributes };
+}
+
+function attributeMarkup(attributes) {
+  return Object.keys(attributes)
+    .map((name) =>
+      attributes[name] === ""
+        ? " " + name
+        : " " + name + '="' + escapeHtml(attributes[name]) + '"',
+    )
+    .join("");
+}
+
+/**
+ * A page whose theme the server drew: the placeholder look for a theme
+ * without its code leaves the drawn theme alone, the page-level sheet goes
+ * in the head, and there is no loading screen (there is a page to see).
+ */
+function showDrawnShell(html, styles) {
+  let page = html.replace(
+    UNDEFINED_THEME_SELECTOR,
+    ".haxcms-theme-element:not(:defined):not([data-haxcms-ssr])",
+  );
+  if (styles) {
+    const headEnd = page.indexOf("</head>");
+    if (headEnd !== -1) {
+      page =
+        page.substring(0, headEnd) +
+        "<style data-haxcms-ssr>" +
+        // nothing in the sheet can close the style element
+        styles.replace(/</g, "\\3c ") +
+        "</style>\n" +
+        page.substring(headEnd);
+    }
+  }
+  // the <section id="loading"> opening tag, read tag by tag
+  let from = 0;
+  for (;;) {
+    const start = page.indexOf("<section", from);
+    if (start === -1) {
+      return page;
+    }
+    const end = page.indexOf(">", start);
+    if (end === -1) {
+      return page;
+    }
+    const tag = page.substring(start, end);
+    if (LOADING_ID.test(tag)) {
+      // the whole loading screen goes (its script copes with no #loading)
+      const close = page.indexOf("</section>", end);
+      if (close === -1) {
+        return page;
+      }
+      return (
+        page.substring(0, start) + page.substring(close + "</section>".length)
+      );
+    }
+    from = end;
+  }
+}
+
+/**
+ * The renderer's answer when it is an open declarative shadow root (a
+ * <template shadowrootmode="open"> holding everything, nothing around it),
+ * otherwise null.
+ */
+function shadowRootMarkup(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const markup = value.trim();
+  const openEnd = markup.indexOf(">");
+  if (
+    !markup.startsWith("<template") ||
+    !markup.endsWith("</template>") ||
+    openEnd === -1 ||
+    !SHADOW_ROOT_MODE.test(markup.substring(0, openEnd + 1))
+  ) {
+    return null;
+  }
+  return markup;
 }
 
 function isAbsoluteHttpUrl(value) {
@@ -483,6 +630,19 @@ function readTemplate(site) {
  * "https://org.github.io/repo/". Without an absolute address the pages have
  * no canonical link or og:url.
  *
+ * options.renderShell: optional async ({ item, content, element, attributes })
+ * => string, the theme's shadow root for that page as one
+ * <template shadowrootmode="open">…</template> (Lit SSR output, for
+ * example), drawn for the theme element `element` with `attributes` and
+ * `content` as its light DOM; or { shadow, palette } where palette ("0" to
+ * "99") is the one the theme drew itself with, written when the site picked
+ * none. Answering anything else, or throwing, leaves
+ * that page without a drawn theme (haxtheweb/issues#3431).
+ *
+ * options.shellStyles: CSS text written once in the head of each page with a
+ * drawn theme (the design system's page-level sheet, e.g. the SSR kit's
+ * globalCss); pages without a drawn theme don't get it.
+ *
  * Returns [{ path, html }] (paths relative to the site folder, "/"
  * separated): "index.html" first, then one "<slug>/index.html" per page,
  * each followed by that page's "<slug>.<format>" alternate files, then
@@ -538,6 +698,49 @@ async function renderStaticPages(site, options = {}) {
     remixTerms(site.manifest.license),
   );
 
+  const renderShell =
+    typeof options.renderShell === "function" ? options.renderShell : null;
+  const shellStyles =
+    typeof options.shellStyles === "string" ? options.shellStyles : "";
+  // the theme drawn for one page, or null to leave the page without it
+  async function drawShell(item, content) {
+    if (!renderShell) {
+      return null;
+    }
+    const theme = shellTheme(site.manifest, item);
+    if (theme === null) {
+      return null;
+    }
+    let shadow = null;
+    try {
+      shadow = await renderShell({
+        item,
+        content,
+        element: theme.element,
+        attributes: { ...theme.attributes },
+      });
+    } catch {
+      return null;
+    }
+    // a string, or { shadow, palette } with the palette the theme drew
+    // itself with, written when the site picked none
+    const drawn =
+      shadow && typeof shadow === "object" ? shadow : { shadow, palette: "" };
+    const markup = shadowRootMarkup(drawn.shadow);
+    if (markup === null) {
+      return null;
+    }
+    const attributes = { ...theme.attributes };
+    if (
+      attributes["data-palette"] === undefined &&
+      typeof drawn.palette === "string" &&
+      /^\d{1,2}$/.test(drawn.palette)
+    ) {
+      attributes["data-palette"] = drawn.palette;
+    }
+    return { element: theme.element, attributes, shadow: markup };
+  }
+
   async function renderPage(item, canonicalPath, pagePath, bodyContent) {
     let metadata = await site.getSiteMetadata(
       item || null,
@@ -572,10 +775,33 @@ async function renderStaticPages(site, options = {}) {
         content = "";
       }
     }
-    html = replaceSiteBuilderContent(
-      html,
-      staticPageBody(item, content) + tools,
-    );
+    const shell = item ? await drawShell(item, content) : null;
+    if (shell !== null) {
+      // the content goes in as the front end inserts it: the theme draws
+      // the page title and the main landmark itself. The tool forms follow
+      // it, at the end of the page.
+      html = showDrawnShell(
+        replaceSiteBuilderContent(
+          html,
+          "<" +
+            shell.element +
+            attributeMarkup(shell.attributes) +
+            ">" +
+            shell.shadow +
+            content +
+            tools +
+            "</" +
+            shell.element +
+            ">",
+        ),
+        shellStyles,
+      );
+    } else {
+      html = replaceSiteBuilderContent(
+        html,
+        staticPageBody(item, content) + tools,
+      );
+    }
     if (pagePath !== "") {
       html = insertBeforeShellScripts(html, staticRouteScript(pagePath));
     } else if (!BASE_PATH_META.test(html)) {
