@@ -55,13 +55,6 @@ describe("boot imports markup", () => {
     );
   });
 
-  test("old @lrnwebcomponents theme paths load from @haxtheweb", () => {
-    assert.deepEqual(
-      bootImportPaths("@lrnwebcomponents/clean-one/clean-one.js").registry,
-      [BUILDER, "@haxtheweb/clean-one/clean-one.js"],
-    );
-  });
-
   test("anything but a registry or custom/build path is dropped", () => {
     for (const bad of [
       "../x.js",

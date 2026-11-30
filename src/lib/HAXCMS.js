@@ -3687,10 +3687,7 @@ class HAXCMSSite {
       this.manifest.metadata.theme &&
       this.manifest.metadata.theme.path
     ) {
-      themePath = String(this.manifest.metadata.theme.path).replace(
-        "@lrnwebcomponents/",
-        "@haxtheweb/",
-      );
+      themePath = String(this.manifest.metadata.theme.path);
     }
     const shellPaths = HAXCMS.buildShellModulepreloadPaths(
       this,
