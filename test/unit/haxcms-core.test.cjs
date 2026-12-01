@@ -1576,6 +1576,8 @@ test("siteConnectionJSON scopes the browse endpoint to the site in multisite mod
     );
     assert.equal(connection.connection.protocol, "http");
     assert.equal(connection.details.title, "Local files");
+    // the editor finds the site's own file store by this flag
+    assert.equal(connection.details.siteFiles, true);
     const bare = HAXCMS.siteConnectionJSON("site-token", "");
     assert.equal(bare.connection.operations.browse.endPoint, "x/api/v1/files");
   } finally {

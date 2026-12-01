@@ -277,6 +277,7 @@ describe('generateAppStore', () => {
     const localFiles = appByTitle(res.body, 'Local files')
     assert.ok(localFiles, 'Local files app present')
     assert.equal(localFiles.connection.operations.browse.endPoint, 'x/api/v1/files')
+    assert.equal(localFiles.details.siteFiles, true)
   })
 
   test('keyed providers are included and their secret params are stripped by the broker', async (t) => {

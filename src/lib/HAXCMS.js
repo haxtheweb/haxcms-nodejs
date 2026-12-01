@@ -6558,6 +6558,9 @@ class HAXCMSClass {
     return {
       details: {
         title: "Local files",
+        // marks the site's own file store for the editor (the tray's Files
+        // view, uploads, Merlin's media search order); haxcms-php sends it too
+        siteFiles: true,
         icon: "perm-media",
         color: "light-blue",
         author: "HAXCMS",
