@@ -1063,18 +1063,19 @@ class HAXCMSSite {
     if (keys.length === 0) {
       return () => {};
     }
-    let previous = {};
-    keys.forEach((key) => {
-      previous[key] = process.env[key];
-      process.env[key] = fallback[key];
-    });
     // said once per site: every commit uses this when there is no identity,
-    // and each CLI command is its own process
+    // and each CLI command is its own process. Asked before the placeholder
+    // is set, as in haxcms-php, so no git call runs with it.
     if (await this.gitFallbackIdentityFirstNotice(dir)) {
       console.warn(
         'HAXcms: no git identity configured; committing as "HAXcms <haxcms@localhost>". Set git config user.name and user.email to use your own.',
       );
     }
+    let previous = {};
+    keys.forEach((key) => {
+      previous[key] = process.env[key];
+      process.env[key] = fallback[key];
+    });
     return () => {
       keys.forEach((key) => {
         if (previous[key] === undefined) {
