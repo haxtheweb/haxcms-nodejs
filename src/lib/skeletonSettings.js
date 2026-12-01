@@ -203,6 +203,49 @@ async function persistDetectedSkeletonDefaults(haxcms, enabledSkeletons = {}) {
   }
 }
 
+/**
+ * The picture a skeleton (template, Kit) shows on its card: its own
+ * meta.useCaseImage when it supplies one, otherwise the screenshot of the
+ * theme it builds the site with (the theme's thumbnail from the registry,
+ * or the conventional theme-screenshots path). Same rule in haxcms-php.
+ */
+function skeletonImage(haxcms, skeleton, meta) {
+  if (typeof meta.useCaseImage === "string" && meta.useCaseImage.trim()) {
+    return meta.useCaseImage.trim();
+  }
+  const site =
+    skeleton.site &&
+    typeof skeleton.site === "object" &&
+    !Array.isArray(skeleton.site)
+      ? skeleton.site
+      : {};
+  let element = "";
+  if (typeof site.theme === "string") {
+    element = site.theme;
+  } else if (
+    site.theme &&
+    typeof site.theme === "object" &&
+    typeof site.theme.element === "string"
+  ) {
+    element = site.theme.element;
+  }
+  element = element.trim();
+  // a theme name is a custom element name; anything else is not a path
+  if (!/^[a-z][a-z0-9-]*$/.test(element)) {
+    return "";
+  }
+  const themes =
+    haxcms && typeof haxcms.getThemes === "function" ? haxcms.getThemes() : {};
+  const theme =
+    themes && typeof themes === "object" && themes[element]
+      ? themes[element]
+      : null;
+  if (theme && typeof theme.thumbnail === "string" && theme.thumbnail.trim()) {
+    return theme.thumbnail.trim();
+  }
+  return `@haxtheweb/haxcms-elements/lib/theme-screenshots/theme-${element}-thumb.jpg`;
+}
+
 async function discoverSkeletons(haxcms) {
   const items = [];
   const seen = new Set();
@@ -269,7 +312,7 @@ async function discoverSkeletons(haxcms) {
           : {};
       const title = meta.useCaseTitle || meta.name || skeletonName;
       const description = meta.useCaseDescription || meta.description || "";
-      const image = meta.useCaseImage || "";
+      const image = skeletonImage(haxcms, skeleton, meta);
       let priority = 0;
       if (typeof meta.priority !== "undefined") {
         const parsedPriority = Number(meta.priority);
@@ -338,6 +381,7 @@ function readDefaultStarterItems(haxcms) {
 }
 
 module.exports = {
+  skeletonImage,
   normalizeBoolean,
   readDefaultStarterItems,
   normalizeMachineNameList,
