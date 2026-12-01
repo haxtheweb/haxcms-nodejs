@@ -21,7 +21,9 @@ const {
 
 const BUILDER = "@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js";
 
-// run the emitted script with import() swapped for a recorder
+// run the emitted script with import() swapped for a recorder;
+// processAtImport is what a module evaluating then would find
+let processAtImport;
 function imports(markup, globals) {
   const js = markup
     .replace("<script data-haxcms-boot>", "")
@@ -34,6 +36,8 @@ function imports(markup, globals) {
   sandbox.globalThis = sandbox;
   sandbox.__imp = (url) => {
     seen.push(url);
+    // mobx reads process.env.NODE_ENV as it evaluates
+    processAtImport = sandbox.process;
     return { catch: () => {} };
   };
   vm.runInNewContext(js, sandbox);
@@ -44,14 +48,14 @@ describe("boot imports markup", () => {
   test("a registry theme: the builder and the theme", () => {
     assert.equal(
       bootImportsMarkup("./", "@haxtheweb/clean-two/clean-two.js"),
-      '  <script data-haxcms-boot>(function(){var c=(globalThis.__appCDN||"./")+"build/es6/node_modules/";["@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js","@haxtheweb/clean-two/clean-two.js"].forEach(function(p){import(c+p).catch(function(){});});})();</script>',
+      '  <script data-haxcms-boot>(function(){globalThis.process=globalThis.process||{env:{NODE_ENV:"production"}};var c=(globalThis.__appCDN||"./")+"build/es6/node_modules/";["@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js","@haxtheweb/clean-two/clean-two.js"].forEach(function(p){import(c+p).catch(function(){});});})();</script>',
     );
   });
 
   test("a custom theme: the builder, then the site's own build", () => {
     assert.equal(
       bootImportsMarkup("./", "./custom/build/custom.es6.js"),
-      '  <script data-haxcms-boot>(function(){var c=(globalThis.__appCDN||"./")+"build/es6/node_modules/";["@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js"].forEach(function(p){import(c+p).catch(function(){});});if(!globalThis.__appCustomEnv){import("./custom/build/custom.es6.js").catch(function(){});}})();</script>',
+      '  <script data-haxcms-boot>(function(){globalThis.process=globalThis.process||{env:{NODE_ENV:"production"}};var c=(globalThis.__appCDN||"./")+"build/es6/node_modules/";["@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js"].forEach(function(p){import(c+p).catch(function(){});});if(!globalThis.__appCustomEnv){import("./custom/build/custom.es6.js").catch(function(){});}})();</script>',
     );
   });
 
@@ -113,6 +117,39 @@ describe("boot imports markup", () => {
       "./build/es6/node_modules/" + BUILDER,
       "./build/es6/node_modules/@haxtheweb/clean-two/clean-two.js",
     ]);
+  });
+
+  test("process is set before anything is imported, as build.js sets it", () => {
+    // build.js runs after this script; a module that evaluates first and
+    // throws on process (mobx) stays failed for the page, so the builder
+    // would never be defined (haxtheweb/haxcms-nodejs e2e alt-save-reports)
+    const markup = bootImportsMarkup("./", "./custom/build/custom.es6.js");
+    imports(markup, {});
+    // the object is made in the script's own context, so compare its JSON
+    assert.equal(
+      JSON.stringify(processAtImport),
+      '{"env":{"NODE_ENV":"production"}}',
+    );
+    // a page that already set it keeps its own
+    const own = { env: { NODE_ENV: "development" } };
+    imports(markup, { process: own });
+    assert.equal(processAtImport, own);
+    // the same value build.js assigns
+    const buildJs = fs.readFileSync(
+      path.join(
+        __dirname,
+        "..",
+        "..",
+        "src",
+        "boilerplate",
+        "site",
+        "build.js",
+      ),
+      "utf8",
+    );
+    assert.ok(
+      buildJs.indexOf('globalThis.process={env:{NODE_ENV:"production"}}') === 0,
+    );
   });
 
   test("the custom build is skipped like build-haxcms.js skips it", () => {

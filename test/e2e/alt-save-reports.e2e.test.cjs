@@ -259,11 +259,71 @@ async function openAccessibility(t) {
     60000,
   );
   if (!ready) {
+    const loaderState = await page.evaluate(async () => {
+      var reg = document.querySelector("dynamic-import-registry");
+      var tag = "haxcms-site-builder";
+      var out = {
+        registryProcessed: !!globalThis.WCAutoloadRegistryFileProcessed,
+        registryFile: globalThis.WCAutoloadRegistryFile,
+        appCDN: globalThis.__appCDN,
+        inList: !!(reg && reg.list && reg.list[tag]),
+        markedLoaded: !!(reg && reg.__loaded && reg.__loaded[tag]),
+        path: reg && reg.getPathToTag ? reg.getPathToTag(tag) : null,
+      };
+      if (out.path) {
+        try {
+          await import(out.path);
+          out.retryImport = "ok, defined=" + !!customElements.get(tag);
+        } catch (e) {
+          out.retryImport = "failed: " + (e && e.message ? e.message : e);
+        }
+      }
+      return out;
+    });
+    t.diagnostic("[e2e] loader state: " + JSON.stringify(loaderState));
     const state = await page.evaluate((src) => {
       eval(src);
       var el = findScreen();
       if (!el) {
-        return { screen: false, url: globalThis.location.href };
+        var hx = globalThis.HAXCMS && globalThis.HAXCMS.instance;
+        var st = hx && hx.store;
+        var ui = document.querySelector("haxcms-site-editor-ui");
+        if (!ui) {
+          var builder = document.querySelector("haxcms-site-builder");
+          var editor = builder && builder.querySelector("haxcms-site-editor");
+          ui =
+            editor && editor.shadowRoot
+              ? editor.shadowRoot.querySelector("haxcms-site-editor-ui")
+              : null;
+        }
+        return {
+          screen: false,
+          url: globalThis.location.href,
+          appReady: st ? st.appReady : null,
+          isLoggedIn: st ? st.isLoggedIn : null,
+          adminMode: st ? st.adminMode : null,
+          editorUi: !!ui,
+          painting: ui ? ui.painting : null,
+          manifestbtn: !!(
+            ui &&
+            ui.shadowRoot &&
+            ui.shadowRoot.querySelector("#manifestbtn")
+          ),
+          adminRoute: ui ? ui.__currentAdminRoutePath : null,
+          readyState: document.readyState,
+          bodyTags: Array.from(document.body ? document.body.children : [])
+            .map((n) => n.tagName.toLowerCase())
+            .slice(0, 12),
+          badResources: performance
+            .getEntriesByType("resource")
+            .filter((r) => r.responseStatus >= 400 || r.responseStatus === 0)
+            .map((r) => r.responseStatus + " " + r.name)
+            .slice(0, 15),
+          undefinedTags: Array.from(document.querySelectorAll("*"))
+            .map((n) => n.tagName.toLowerCase())
+            .filter((n) => n.indexOf("-") !== -1 && !customElements.get(n))
+            .slice(0, 12),
+        };
       }
       var r = el.results && el.results.accessibility;
       return {

@@ -694,6 +694,9 @@ const selectors = {
     //   confirmText = "Save to Kits" (.button.button-confirm)
     //   cancelText  = "Download Kit" (.button.button-cancel)
     //   title       = "Create a Kit from <name>?"
+    // the site card menu item that opens it (app-hax-site-bar's
+    // createTemplate string)
+    createKitMenuLabel: "Create Kit",
     saveTemplateConfirmText: "Save to Kits",
     saveTemplateCancelText: "Download Kit",
     // Clone (Copy) modal button text (VERIFIED):

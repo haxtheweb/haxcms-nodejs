@@ -9,10 +9,17 @@
  * theme waited further, for the builder to be defined and site.json applied.
  * Importing both entries here starts both chains at once. They are the same
  * module URLs the autoloader and build-haxcms.js resolve, so nothing loads
- * twice, and a failure here is ignored: the normal boot (with its CDN
+ * twice. A failed fetch here is ignored: the normal boot (with its CDN
  * fallback) still runs.
  *
  * Invariants:
+ * - globalThis.process is set before anything is imported, the same value
+ *   build.js sets. These imports can finish evaluating before build.js has
+ *   run (the parser is still fetching it), and mobx reads
+ *   process.env.NODE_ENV as it evaluates. A module that throws while
+ *   evaluating stays failed for the rest of the page (the browser keeps the
+ *   error for that URL), so the builder would never be defined and the site
+ *   would never boot.
  * - Only a registry path (@scope/package/file.js) or a site's own
  *   ./custom/build/ file is ever imported; anything else from site.json is
  *   dropped. Neither can contain a quote, backslash, "<" or "..".
@@ -55,7 +62,7 @@ function bootImportsMarkup(base = "./", themePath = "") {
   // every value was matched against an allow-list above; JSON quoting then
   // gives plain "..." strings (no escapes for the managed-head pass to undo)
   let js =
-    "(function(){var c=(globalThis.__appCDN||" +
+    '(function(){globalThis.process=globalThis.process||{env:{NODE_ENV:"production"}};var c=(globalThis.__appCDN||' +
     JSON.stringify(safeBase) +
     ')+"build/es6/node_modules/";' +
     JSON.stringify(registry) +
