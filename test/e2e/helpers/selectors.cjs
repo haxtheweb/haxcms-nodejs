@@ -690,12 +690,12 @@ const selectors = {
     cancelButton: ".button-cancel",
     confirmButtonChain: ["app-hax-confirmation-modal", ".button-confirm"],
     cancelButtonChain: ["app-hax-confirmation-modal", ".button-cancel"],
-    // Save-template modal button text (VERIFIED):
-    //   confirmText = "Save to templates" (.button.button-confirm)
-    //   cancelText  = "Download skeleton" (.button.button-cancel)
-    //   title       = "Create template from <name>?"
-    saveTemplateConfirmText: "Save to templates",
-    saveTemplateCancelText: "Download skeleton",
+    // Save-as-Kit modal button text (app-hax-site-bar's strings):
+    //   confirmText = "Save to Kits" (.button.button-confirm)
+    //   cancelText  = "Download Kit" (.button.button-cancel)
+    //   title       = "Create a Kit from <name>?"
+    saveTemplateConfirmText: "Save to Kits",
+    saveTemplateCancelText: "Download Kit",
     // Clone (Copy) modal button text (VERIFIED):
     //   confirmText = "Confirm" (.button.button-confirm)
     //   cancelText  = "Cancel" (.button.button-cancel)

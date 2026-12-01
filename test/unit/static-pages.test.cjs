@@ -1222,24 +1222,33 @@ test("drawn pages preload the upright Latin face of each page font, only safe wo
   });
 });
 
-test("the drawn theme stays hidden while its fonts load, for a while at most", async () => {
+test("the drawn theme stays hidden while the fonts of it and its content load, for a while at most", async () => {
   await withTheme("clean-one", {}, async () => {
     const pages = await renderStaticPages(site, {
       renderShell: async () => SHADOW,
     });
     const about = byPath(pages, "about/index.html").html;
-    const start = about.indexOf(FONTS_TAG);
-    const code = about.slice(
-      start + FONTS_TAG.length,
-      about.indexOf("</script>", start),
+    const SHOW_TAG = '<script data-haxcms-ssr-fonts-show nonce="">';
+    const scriptAfter = (tag) => {
+      const start = about.indexOf(tag);
+      return about.slice(start + tag.length, about.indexOf("</script>", start));
+    };
+    const hold = scriptAfter(FONTS_TAG);
+    const show = scriptAfter(SHOW_TAG);
+    // the hold right after the shadow root, the show last in the theme,
+    // after the page content and the tool forms
+    assert.ok(about.indexOf(SHOW_TAG) > about.indexOf("toolname="));
+    assert.ok(
+      about.indexOf("</clean-one>", about.indexOf(SHOW_TAG)) ===
+        about.indexOf("</script>", about.indexOf(SHOW_TAG)) +
+          "</script>".length,
     );
-    const run = (status) => {
+    const run = (status, withFonts = true) => {
       const props = {};
       const attrs = {};
+      const timers = [];
       let laidOut = 0;
-      let removed = false;
       let ready = null;
-      let timer = null;
       const theme = {
         get offsetWidth() {
           laidOut++;
@@ -1257,35 +1266,46 @@ test("the drawn theme stays hidden while its fonts load, for a while at most", a
             : null,
         removeAttribute: (n) => (attrs[n] = "removed"),
       };
-      const script = { parentNode: theme, remove: () => (removed = true) };
-      vm.runInNewContext(code, {
-        document: {
-          currentScript: script,
-          fonts: {
-            status,
-            ready: { then: (done) => (ready = done) },
-          },
-        },
-        setTimeout: (fn, ms) => (timer = { fn, ms }),
-      });
-      return { props, attrs, laidOut, removed, ready, timer };
+      const document = {
+        fonts: withFonts
+          ? { status, ready: { then: (done) => (ready = done) } }
+          : undefined,
+      };
+      const sandbox = {
+        document,
+        setTimeout: (fn, ms) => timers.push({ fn, ms }),
+      };
+      document.currentScript = { parentNode: theme, remove: () => {} };
+      vm.runInNewContext(hold, sandbox);
+      const held = props.visibility;
+      document.currentScript = { parentNode: theme, remove: () => {} };
+      vm.runInNewContext(show, sandbox);
+      return { theme, props, attrs, timers, held, laidOut, ready: () => ready };
     };
-    // fonts already in: laid out once (which starts any font), nothing waits
-    let r = run("loaded");
-    assert.equal(r.removed, true);
+    // no font API: nothing hides
+    let r = run("loaded", false);
+    assert.equal(r.held, undefined);
+    assert.deepEqual(r.timers, []);
+    // fonts already in once the content is laid out: shown right away
+    r = run("loaded");
+    assert.equal(r.held, "hidden");
     assert.equal(r.laidOut, 1);
     assert.deepEqual(r.props, {});
-    assert.equal(r.timer, null);
+    assert.equal(r.attrs.style, "removed");
+    assert.equal(r.theme.__haxcmsSsrShow, undefined);
     // fonts loading: hidden until they are in
     r = run("loading");
     assert.equal(r.props.visibility, "hidden");
-    r.ready();
+    r.ready()();
     assert.deepEqual(r.props, {});
-    assert.equal(r.attrs.style, "removed");
-    // or until the time runs out
+    // or until the time runs out, which the hold started
     r = run("loading");
-    assert.ok(r.timer.ms > 0 && r.timer.ms <= 1000);
-    r.timer.fn();
+    assert.equal(r.timers.length, 1);
+    assert.ok(r.timers[0].ms > 0 && r.timers[0].ms <= 1500);
+    r.timers[0].fn();
+    assert.deepEqual(r.props, {});
+    // showing twice does nothing more
+    r.ready()();
     assert.deepEqual(r.props, {});
   });
 });
@@ -1450,5 +1470,47 @@ test("drawn pages keep the elements drawn inside the theme from starting", async
     sandbox2.globalThis = sandbox2;
     vm.runInNewContext(code, sandbox2);
     assert.equal(sandbox2.litElementHydrateSupport, other);
+  });
+});
+
+test("the attributes a drawn theme reflected go on its host, only plain ones", async () => {
+  await withTheme("clean-one", { palette: "3" }, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => ({
+        shadow: SHADOW,
+        reflected: {
+          landing: "",
+          "header-layout": 'split" onload="x',
+          onclick: "x",
+          "data-haxcms-ssr": "item-other",
+          "data-palette": "9",
+          class: "other",
+          "responsive-size": "xl",
+          "Bad Name": "x",
+          long: "x".repeat(201),
+          count: 3,
+        },
+      }),
+    });
+    const about = byPath(pages, "about/index.html").html;
+    assert.ok(
+      about.indexOf(
+        '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3" landing header-layout="split&quot; onload=&quot;x">',
+      ) !== -1,
+    );
+    for (const left of [
+      "onclick",
+      "item-other",
+      "other",
+      '"xl"',
+      "Bad Name",
+      "count=",
+    ]) {
+      const tag = about.substring(
+        about.indexOf("<clean-one"),
+        about.indexOf(">", about.indexOf("<clean-one")),
+      );
+      assert.equal(tag.indexOf(left), -1, left);
+    }
   });
 });

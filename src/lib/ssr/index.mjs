@@ -16,6 +16,9 @@
  *                       first-paint ssrStyles instead of its full styles
  *   lightDomInPlace()   its output with light-DOM elements' templates as
  *                       their children, not in a shadow root
+ *   replaceTagRenderer() an element renderer that draws the element a
+ *                       replace-tag names in its place
+ *   replaceTagsInPlace() its output with those elements where replace-tag was
  *   publishUrls()       rewrite file: URLs into the build to the published path
  *   hasLocalPath()      rendered markup still names a file on this machine
  */
@@ -29,6 +32,11 @@ export {
 } from "./globalStyles.mjs";
 export { SSR_SKIP, ssrSkipReason } from "./skip.mjs";
 export { publishUrls, hasLocalPath } from "./publishUrls.mjs";
+export {
+  replaceTagRenderer,
+  replaceTagsInPlace,
+  replaceTagTarget,
+} from "./replaceTags.mjs";
 export {
   LIGHT_DOM_MARKER,
   lightDomInPlace,

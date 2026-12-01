@@ -187,6 +187,61 @@ function attributeMarkup(attributes) {
     .join("");
 }
 
+// what a theme may reflect onto its drawn host: a plain name, not an event
+// handler, nothing the page writes or the sizing script sets itself
+const REFLECTED_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+const NOT_REFLECTED = new Set([
+  "class",
+  "style",
+  "id",
+  "slot",
+  "part",
+  "theme-ready",
+  "data-palette",
+  "defer-hydration",
+  "responsive-size",
+  "responsive-width",
+  "menu-open",
+]);
+const MAX_REFLECTED = 16;
+
+/**
+ * The attributes the renderer says the theme reflected onto itself while
+ * it was drawn (renderShell's reflected: landing, header-layout and the
+ * like, which the theme's :host() styles lay out by), so the drawn host
+ * matches its shadow root (haxtheweb/issues#3431). Only plain names and
+ * string values up to 200 characters; never an event handler (on*), a
+ * data-haxcms-* attribute, one in NOT_REFLECTED or one already written.
+ * @param {Object} reflected name -> value
+ * @param {Object} written the attributes the page already writes
+ * @returns {Object}
+ */
+function reflectedAttributes(reflected, written) {
+  const out = {};
+  if (!reflected || typeof reflected !== "object" || Array.isArray(reflected)) {
+    return out;
+  }
+  let count = 0;
+  for (const name of Object.keys(reflected)) {
+    const value = reflected[name];
+    if (
+      count >= MAX_REFLECTED ||
+      !REFLECTED_NAME.test(name) ||
+      name.startsWith("on") ||
+      name.startsWith("data-haxcms") ||
+      NOT_REFLECTED.has(name) ||
+      Object.prototype.hasOwnProperty.call(written, name) ||
+      typeof value !== "string" ||
+      value.length > 200
+    ) {
+      continue;
+    }
+    out[name] = value;
+    count++;
+  }
+  return out;
+}
+
 /**
  * A page whose theme the server drew: the placeholder look for a theme
  * without its code leaves the drawn theme alone, the page-level sheet goes
@@ -352,25 +407,34 @@ function sizingScript(responsive) {
   );
 }
 
-// haxtheweb/issues#3431: the script a drawn theme carries right after its
-// shadow root. A drawn page shows the theme as soon as its shadow root is
-// read, and its text used a fallback font until the theme's fonts came in
+// haxtheweb/issues#3431: the scripts a drawn theme carries around its page
+// content. A drawn page shows the theme as soon as its shadow root is read,
+// and its text used a fallback font until the fonts it needs came in
 // (font-display: swap): lines laid out in the fallback, then wrapped or
-// unwrapped and moved when the font arrived. This lays the theme out once,
-// which is what starts its fonts loading, and if any are loading keeps the
-// theme hidden until they are in, for at most FONT_WAIT_MS. Without
-// JavaScript, or with the fonts already in, nothing waits. The theme's own
-// visibility rules are left alone (only the inline property is set, then
-// removed).
-const FONT_WAIT_MS = 800;
-const FONT_WAIT_SCRIPT =
+// unwrapped and moved when the font arrived. A font is only fetched once
+// text that uses it is laid out, and the page content comes after the
+// shadow root, so the wait covers both:
+// - FONT_HOLD_SCRIPT, right after the shadow root, hides the theme;
+// - FONT_SHOW_SCRIPT, the theme's last child, lays it out once (which
+//   starts every font its shadow root and its content use) and shows it
+//   when those are in, or at once when none are loading.
+// The theme shows after FONT_WAIT_MS whatever happens. Without JavaScript
+// nothing waits. The theme's own visibility rules are left alone (only the
+// inline property is set, then removed).
+const FONT_WAIT_MS = 1000;
+const FONT_HOLD_SCRIPT =
   "<script data-haxcms-ssr-fonts>(function(s){var t=s.parentNode;s.remove();" +
-  "var f=document.fonts;if(!f||!t){return}void t.offsetWidth;" +
-  'if(f.status!=="loading"){return}' +
+  "if(!t||!document.fonts){return}" +
   't.style.setProperty("visibility","hidden");' +
-  'var d=function(){t.style.removeProperty("visibility");' +
+  "var shown=false;t.__haxcmsSsrShow=function(){if(shown){return}shown=true;" +
+  'delete t.__haxcmsSsrShow;t.style.removeProperty("visibility");' +
   'if(t.getAttribute("style")===""){t.removeAttribute("style")}};' +
-  `f.ready.then(d,d);setTimeout(d,${FONT_WAIT_MS})})(document.currentScript)</script>`;
+  `setTimeout(t.__haxcmsSsrShow,${FONT_WAIT_MS})})(document.currentScript)</script>`;
+const FONT_SHOW_SCRIPT =
+  "<script data-haxcms-ssr-fonts-show>(function(s){var t=s.parentNode;s.remove();" +
+  "var show=t&&t.__haxcmsSsrShow;if(!show){return}void t.offsetWidth;" +
+  'var f=document.fonts;if(f.status!=="loading"){show();return}' +
+  "f.ready.then(show,show)})(document.currentScript)</script>";
 
 // haxtheweb/issues#3431: the elements a server drew inside the theme carry
 // defer-hydration (Lit SSR writes it on every element in a shadow root). Lit
@@ -947,10 +1011,12 @@ async function renderStaticPages(site, options = {}) {
     ) {
       attributes["data-palette"] = drawn.palette;
     }
+    Object.assign(attributes, reflectedAttributes(drawn.reflected, attributes));
     return {
       element: theme.element,
       attributes,
-      shadow: sizing + paintsWhole(markup) + FONT_WAIT_SCRIPT,
+      shadow: sizing + paintsWhole(markup) + FONT_HOLD_SCRIPT,
+      closing: FONT_SHOW_SCRIPT,
     };
   }
 
@@ -1003,6 +1069,7 @@ async function renderStaticPages(site, options = {}) {
             shell.shadow +
             content +
             tools +
+            shell.closing +
             "</" +
             shell.element +
             ">",
