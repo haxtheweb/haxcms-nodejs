@@ -85,7 +85,7 @@ boots an isolated temp runtime so the name never collides with real work.
 ## UI inventory (reuses these helpers, not a test)
 
 `npm run ui:inventory` boots the same isolated runtime, walks the real editor and
-admin states (dashboard, first visit, site view, edit mode, outline, add page, user
+admin states (dashboard, first visit, site view, edit mode, structure, add page, user
 menu, every site admin section) and writes screenshots at desktop and mobile, light
 and dark, plus every visible control's tag, label, text, icon, box and the DDD /
 HAX UI tokens its styles resolve to, and a `tokens.css` of resolved token values.

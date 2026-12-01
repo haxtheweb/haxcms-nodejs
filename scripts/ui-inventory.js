@@ -10,7 +10,7 @@
  * It boots the same isolated runtime the e2e suite uses (temp dir, ephemeral
  * port, auth enabled), logs in, creates a site, then walks a fixed list of
  * real UI states: dashboard, site view, site view as a visitor who is not
- * logged in, edit mode, outline, add page, user menu and every top-level
+ * logged in, edit mode, structure, add page, user menu and every top-level
  * section of the site admin dialog. For each state it
  * writes:
  *
@@ -780,12 +780,20 @@ function baseStates() {
       },
     },
     {
-      id: "outline",
-      description: "Outline (outline-designer) open",
+      id: "structure",
+      description:
+        "Structure (outline-designer) open from the Site Settings menu",
       enter: async (ctx) => {
         await gotoSite(ctx);
         await dismissOverlays(ctx);
-        await clickTopBar(ctx, "#outlinebutton");
+        // The top bar has no outline button any more; Structure opens from
+        // the Site Settings hover menu, the same path the e2e suite uses.
+        const opened = await helpers.openStructure(ctx.page);
+        if (!opened || !opened.dialog) {
+          throw new Error(
+            "Structure did not open: " + JSON.stringify(opened || {}),
+          );
+        }
       },
     },
     {
