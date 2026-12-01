@@ -1071,6 +1071,25 @@ test("gitFallbackIdentity supplies and then restores a placeholder identity", as
 // every commit, not only site creation, works with no git identity: a CLI or
 // server change on a fresh container used to stay staged and never reach the
 // site's history (the error was swallowed)
+test("the placeholder identity notice is said once per site, across processes", async () => {
+  const site = await HAXCMS.loadSite("unit-site");
+  const repo = fs.mkdtempSync(path.join(tempRoot, "notice-repo-"));
+  await execFile("git", ["init", "-q"], { cwd: repo });
+  // a marker in the git directory carries it to the next process (each CLI
+  // command is one), never into the work tree or the site's history
+  assert.equal(await site.gitFallbackIdentityFirstNotice(repo), true);
+  assert.equal(await site.gitFallbackIdentityFirstNotice(repo), false);
+  assert.ok(fs.existsSync(path.join(repo, ".git", "haxcms-identity-notice")));
+  const status = await execFile("git", ["status", "--porcelain"], {
+    cwd: repo,
+  });
+  assert.equal(status.stdout.trim(), "");
+  // another site has its own notice
+  const other = fs.mkdtempSync(path.join(tempRoot, "notice-repo-"));
+  await execFile("git", ["init", "-q"], { cwd: other });
+  assert.equal(await site.gitFallbackIdentityFirstNotice(other), true);
+});
+
 test("gitCommit commits as the placeholder identity when none is configured", async () => {
   const keys = [
     "GIT_AUTHOR_NAME",

@@ -987,6 +987,46 @@ class HAXCMSSite {
     return await gitVersionCached();
   }
   /**
+   * Whether the placeholder-identity notice is due for this site: true the
+   * first time, for the site's repository, across processes. A marker file
+   * in the repository's git directory (never committed, not git config)
+   * records it was said. If the git directory can't be found or written,
+   * the notice is said once per process instead. Mirrors
+   * HAXCMSSite::gitFallbackIdentityFirstNotice in haxcms-php.
+   */
+  async gitFallbackIdentityFirstNotice(dir) {
+    let gitDir = "";
+    try {
+      // Security (SEC-EXEC): execFile with an argument array, no shell
+      const { stdout } = await execFile("git", ["rev-parse", "--git-dir"], {
+        cwd: dir,
+      });
+      gitDir = path.resolve(dir, stdout.trim());
+    } catch {
+      gitDir = "";
+    }
+    if (gitDir === "") {
+      if (gitFallbackIdentityWarned) {
+        return false;
+      }
+      gitFallbackIdentityWarned = true;
+      return true;
+    }
+    const marker = path.join(gitDir, "haxcms-identity-notice");
+    if (fs.existsSync(marker)) {
+      return false;
+    }
+    try {
+      fs.writeFileSync(marker, "placeholder git identity notice shown\n");
+    } catch {
+      if (gitFallbackIdentityWarned) {
+        return false;
+      }
+      gitFallbackIdentityWarned = true;
+    }
+    return true;
+  }
+  /**
    * When no git identity is configured (config or env), supply a placeholder
    * identity through GIT_AUTHOR_* / GIT_COMMITTER_* env vars for the next git
    * call only. Never writes git config. Returns a function that restores the
@@ -1028,9 +1068,9 @@ class HAXCMSSite {
       previous[key] = process.env[key];
       process.env[key] = fallback[key];
     });
-    // said once per process: every commit uses this when there is no identity
-    if (!gitFallbackIdentityWarned) {
-      gitFallbackIdentityWarned = true;
+    // said once per site: every commit uses this when there is no identity,
+    // and each CLI command is its own process
+    if (await this.gitFallbackIdentityFirstNotice(dir)) {
       console.warn(
         'HAXcms: no git identity configured; committing as "HAXcms <haxcms@localhost>". Set git config user.name and user.email to use your own.',
       );
