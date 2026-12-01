@@ -482,3 +482,115 @@ test("lightDomInPlace puts a marked template's content in place of its shadow ro
   assert.equal(lightDomInPlace("<p>x</p>"), "<p>x</p>");
   assert.equal(lightDomInPlace(null), "");
 });
+
+// haxtheweb/issues#3431: replace-tag draws the element it names on the server
+test("replaceTagsInPlace puts the drawn element where replace-tag was, with its children", async () => {
+  const { replaceTagsInPlace } = await kit();
+  const drawn = (tag, attrs, inner, children) =>
+    `<replace-tag with="${tag}" import-method="view"><template shadowroot="open" shadowrootmode="open">` +
+    `<!--hax-ssr-replace-tag:${tag}--><!--lit-part--><${tag}${attrs} defer-hydration><template shadowrootmode="open">${inner}</template></${tag}><!--/lit-part-->` +
+    `</template>${children}</replace-tag>`;
+  assert.equal(
+    replaceTagsInPlace(
+      "<nav>" +
+        drawn(
+          "site-menu",
+          ' id="sitemenu" part="site-menu"',
+          "<ul><li>Home</li></ul>",
+          "<b>kept</b>",
+        ) +
+        "</nav>",
+    ),
+    '<nav><!--lit-part--><site-menu id="sitemenu" part="site-menu" defer-hydration><template shadowrootmode="open"><ul><li>Home</li></ul></template>' +
+      "<b>kept</b></site-menu><!--/lit-part--></nav>",
+  );
+  // one inside another's children, and a replace-tag left as it was among them
+  const inner = drawn("x-inner", "", "<i>in</i>", "");
+  const left = '<replace-tag with="x-later"><p>wait</p></replace-tag>';
+  assert.equal(
+    replaceTagsInPlace(drawn("x-outer", "", "<slot></slot>", left + inner)),
+    '<!--lit-part--><x-outer defer-hydration><template shadowrootmode="open"><slot></slot></template>' +
+      left +
+      '<!--lit-part--><x-inner defer-hydration><template shadowrootmode="open"><i>in</i></template></x-inner><!--/lit-part-->' +
+      "</x-outer><!--/lit-part-->",
+  );
+  // a marker that isn't where the renderer writes it is dropped, the rest kept
+  assert.equal(
+    replaceTagsInPlace("<p><!--hax-ssr-replace-tag:x-a-->text</p>"),
+    "<p>text</p>",
+  );
+  const unclosed =
+    '<replace-tag with="x-a"><template shadowrootmode="open"><!--hax-ssr-replace-tag:x-a--><x-a></x-a></template>';
+  assert.equal(
+    replaceTagsInPlace(unclosed),
+    '<replace-tag with="x-a"><template shadowrootmode="open"><x-a></x-a></template>',
+  );
+  assert.equal(replaceTagsInPlace("<p>x</p>"), "<p>x</p>");
+  assert.equal(replaceTagsInPlace(null), "");
+});
+
+test("replaceTagRenderer draws a defined element in replace-tag's place, and asks for the rest", async () => {
+  const { replaceTagRenderer, replaceTagTarget } = await kit();
+  assert.equal(replaceTagTarget({ with: " Site-Menu " }), "site-menu");
+  assert.equal(replaceTagTarget({ with: "site-menu", "import-only": "" }), "");
+  assert.equal(replaceTagTarget({ with: "notatag" }), "");
+  assert.equal(replaceTagTarget({ with: 'x-a"><script>' }), "");
+  assert.equal(replaceTagTarget({ with: "replace-tag" }), "");
+  assert.equal(replaceTagTarget(null), "");
+
+  class FakeFallbackRenderer {
+    constructor(tagName) {
+      this.tagName = tagName;
+      this._attributes = {};
+    }
+    setAttribute(name, value) {
+      this._attributes[name.toLowerCase()] = value;
+    }
+  }
+  const unsafeStatic = (value) => ({ staticValue: value });
+  const html = (strings, ...values) =>
+    strings.reduce(
+      (out, s, i) => out + s + (i < values.length ? values[i].staticValue : ""),
+      "",
+    );
+  const wanted = [];
+  const Renderer = replaceTagRenderer(
+    {
+      FallbackRenderer: FakeFallbackRenderer,
+      renderValue: (template, info) => `[${template}|${info}]`,
+      html,
+      unsafeStatic,
+    },
+    { wanted: (tag) => wanted.push(tag) },
+  );
+  assert.equal(Renderer.matchesClass(class {}, "replace-tag"), true);
+  assert.equal(Renderer.matchesClass(class {}, "site-menu"), false);
+  const draw = (attributes) => {
+    const r = new Renderer("replace-tag");
+    for (const [n, v] of Object.entries(attributes)) {
+      r.setAttribute(n, v);
+    }
+    return r.renderShadow("info");
+  };
+  await withElements({ "site-menu": class {} }, () => {
+    const out = draw({
+      with: "site-menu",
+      "import-method": "view",
+      id: "sitemenu",
+      part: "site-menu",
+      "is-flex": "",
+      title: 'a "b" <c>',
+      "bad name": "x",
+    });
+    assert.equal(out[0], "<!--hax-ssr-replace-tag:site-menu-->");
+    assert.equal(
+      out[1](),
+      '[<site-menu id="sitemenu" part="site-menu" is-flex title="a &quot;b&quot; &lt;c&gt;"></site-menu>|info]',
+    );
+    // not defined here: asked for, and written as before
+    assert.equal(draw({ with: "x-later" }), undefined);
+    assert.equal(draw({ with: "site-menu", "import-only": "" }), undefined);
+    assert.equal(draw({}), undefined);
+    assert.deepEqual(wanted, ["x-later"]);
+  });
+});

@@ -176,7 +176,7 @@ test(
       // 4. Open the Create Template confirmation modal.
       await t.test('opens Create Template confirmation modal', { timeout: 90000 }, async () => {
         await openCreateTemplateConfirmation(page, cardHandle, t)
-        // Verify the modal button text matches the verified "Save to templates".
+        // Verify the modal button text matches app-hax-site-bar's "Save to Kits".
         const modalInfo = await page.evaluate(() => {
           const m = document.querySelector('app-hax-confirmation-modal')
           if (!m) return null
@@ -190,7 +190,7 @@ test(
         assert.equal(
           modalInfo.confirmText,
           selectors.lifecycle.saveTemplateConfirmText,
-          'confirmText should be "Save to templates"',
+          `confirmText should be "${selectors.lifecycle.saveTemplateConfirmText}"`,
         )
       })
 

@@ -61,13 +61,16 @@
 //   JavaScript, so it has no loading screen, and it carries the
 //   page-level sheet the caller gives (options.shellStyles: the design
 //   system's tokens the browser would put on the document from JavaScript),
-//   once, in a <style> nothing in it can close. With the theme's
+//   once, in a <style> nothing in it can close, and a head script that
+//   keeps the elements drawn inside the theme from starting before the theme
+//   replaces them (DEFER_NESTED_SCRIPT). With the theme's
 //   breakpoints (renderShell's responsive), a small script first in the
 //   theme sets the size and menu state the theme's code will, before the
 //   first paint, and removes itself. Only a theme name that
-//   is a custom element name, on the DDD design system (another design
-//   system is a sheet the browser applies), and an open declarative shadow
-//   root are written;
+//   is a custom element name and an open declarative shadow root are
+//   written, and on a site that picks another design system than DDD (a
+//   sheet the browser applies) only when the renderer answers which system
+//   it drew on (its styles come in shellStyles);
 //   anything else (or a renderer that fails) leaves the page as it would be
 //   without one. Nothing here depends on Lit: the caller brings the renderer
 
@@ -148,15 +151,10 @@ function shellTheme(manifest, item) {
   if (!THEME_TAG.test(element)) {
     return null;
   }
-  // a site on another design system than DDD gets its look from a sheet the
-  // browser applies (haxcms-site-builder), which a drawn theme would not have
   const designSystem =
     typeof theme.designSystem === "string"
       ? theme.designSystem.trim().toLowerCase()
       : "";
-  if (designSystem !== "" && designSystem !== "ddd") {
-    return null;
-  }
   const attributes = {
     class: "haxcms-theme-element",
     "data-haxcms-ssr": String(item.id),
@@ -169,7 +167,14 @@ function shellTheme(manifest, item) {
   if (/^\d{1,2}$/.test(palette)) {
     attributes["data-palette"] = palette;
   }
-  return { element, attributes };
+  // a site on another design system than DDD gets its look from a sheet the
+  // browser applies (haxcms-site-builder); the renderer has to say it drew
+  // the page with that in mind (see drawShell)
+  return {
+    element,
+    attributes,
+    designSystem: designSystem === "ddd" ? "" : designSystem,
+  };
 }
 
 function attributeMarkup(attributes) {
@@ -182,13 +187,68 @@ function attributeMarkup(attributes) {
     .join("");
 }
 
+// what a theme may reflect onto its drawn host: a plain name, not an event
+// handler, nothing the page writes or the sizing script sets itself
+const REFLECTED_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+const NOT_REFLECTED = new Set([
+  "class",
+  "style",
+  "id",
+  "slot",
+  "part",
+  "theme-ready",
+  "data-palette",
+  "defer-hydration",
+  "responsive-size",
+  "responsive-width",
+  "menu-open",
+]);
+const MAX_REFLECTED = 16;
+
+/**
+ * The attributes the renderer says the theme reflected onto itself while
+ * it was drawn (renderShell's reflected: landing, header-layout and the
+ * like, which the theme's :host() styles lay out by), so the drawn host
+ * matches its shadow root (haxtheweb/issues#3431). Only plain names and
+ * string values up to 200 characters; never an event handler (on*), a
+ * data-haxcms-* attribute, one in NOT_REFLECTED or one already written.
+ * @param {Object} reflected name -> value
+ * @param {Object} written the attributes the page already writes
+ * @returns {Object}
+ */
+function reflectedAttributes(reflected, written) {
+  const out = {};
+  if (!reflected || typeof reflected !== "object" || Array.isArray(reflected)) {
+    return out;
+  }
+  let count = 0;
+  for (const name of Object.keys(reflected)) {
+    const value = reflected[name];
+    if (
+      count >= MAX_REFLECTED ||
+      !REFLECTED_NAME.test(name) ||
+      name.startsWith("on") ||
+      name.startsWith("data-haxcms") ||
+      NOT_REFLECTED.has(name) ||
+      Object.prototype.hasOwnProperty.call(written, name) ||
+      typeof value !== "string" ||
+      value.length > 200
+    ) {
+      continue;
+    }
+    out[name] = value;
+    count++;
+  }
+  return out;
+}
+
 /**
  * A page whose theme the server drew: the placeholder look for a theme
  * without its code leaves the drawn theme alone, the page-level sheet goes
  * in the head, and there is no loading screen (there is a page to see).
  */
 function showDrawnShell(html, styles) {
-  let page = html.replace(
+  let page = insertBeforeShellScripts(html, DEFER_NESTED_SCRIPT).replace(
     UNDEFINED_THEME_SELECTOR,
     ".haxcms-theme-element:not(:defined):not([data-haxcms-ssr])",
   );
@@ -197,6 +257,7 @@ function showDrawnShell(html, styles) {
     if (headEnd !== -1) {
       page =
         page.substring(0, headEnd) +
+        fontPreloads(styles, page) +
         "<style data-haxcms-ssr>" +
         // nothing in the sheet can close the style element
         styles.replace(/</g, "\\3c ") +
@@ -228,6 +289,76 @@ function showDrawnShell(html, styles) {
     }
     from = end;
   }
+}
+
+const MAX_FONT_PRELOADS = 4;
+
+// does a unicode-range (or none) cover "A"? the face a page's text uses
+function coversLatin(range) {
+  if (!range) {
+    return true;
+  }
+  return range.split(",").some((part) => {
+    const m = /^\s*U\+([0-9a-f?]{1,6})(?:-([0-9a-f]{1,6}))?\s*$/i.exec(part);
+    if (!m) {
+      return false;
+    }
+    const start = parseInt(m[1].replace(/\?/g, "0"), 16);
+    const end = m[2]
+      ? parseInt(m[2], 16)
+      : parseInt(m[1].replace(/\?/g, "f"), 16);
+    return start <= 0x41 && end >= 0x41;
+  });
+}
+
+/**
+ * Preload links for the fonts a drawn page's text starts in
+ * (haxtheweb/issues#3431): the upright face of each family the page styles
+ * declare, for the range holding Latin letters. The browser only fetches a
+ * font once text needs it, after the theme's shadow root is read, and drew
+ * that text in a fallback font first: a wider one, so lines wrapped and
+ * moved when the font came in. Fetched from the head, it is usually in by
+ * then. Only woff2 files on a plain path or http(s) address go in, at most
+ * MAX_FONT_PRELOADS.
+ * A file the page already preloads isn't listed again.
+ * @param {string} css the page styles (shellStyles)
+ * @param {string} page the page's HTML
+ * @returns {string} the link elements, or ""
+ */
+function fontPreloads(css, page) {
+  const links = [];
+  const faces = String(css).match(/@font-face\s*\{[^}]*\}/gi) || [];
+  for (const face of faces) {
+    if (links.length >= MAX_FONT_PRELOADS) {
+      break;
+    }
+    const style = /font-style\s*:\s*([a-z]+)/i.exec(face);
+    if (style && style[1].toLowerCase() !== "normal") {
+      continue;
+    }
+    const range = /unicode-range\s*:\s*([^;}]+)/i.exec(face);
+    if (!coversLatin(range ? range[1] : "")) {
+      continue;
+    }
+    const src = /url\(\s*["']?([^"')\s]+)["']?\s*\)/i.exec(face);
+    if (
+      !src ||
+      !/^(?:https?:\/\/[\w.-]+(?::\d+)?\/|\.?\/(?!\/)|[\w@])[\w@.~/%+-]*\.woff2$/i.test(
+        src[1],
+      ) ||
+      links.includes(src[1]) ||
+      String(page).indexOf(`href="${src[1]}"`) !== -1
+    ) {
+      continue;
+    }
+    links.push(src[1]);
+  }
+  return links
+    .map(
+      (href) =>
+        `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>\n`,
+    )
+    .join("");
 }
 
 /**
@@ -276,6 +407,56 @@ function sizingScript(responsive) {
   );
 }
 
+// haxtheweb/issues#3431: the scripts a drawn theme carries around its page
+// content. A drawn page shows the theme as soon as its shadow root is read,
+// and its text used a fallback font until the fonts it needs came in
+// (font-display: swap): lines laid out in the fallback, then wrapped or
+// unwrapped and moved when the font arrived. A font is only fetched once
+// text that uses it is laid out, and the page content comes after the
+// shadow root, so the wait covers both:
+// - FONT_HOLD_SCRIPT, right after the shadow root, hides the theme;
+// - FONT_SHOW_SCRIPT, the theme's last child, lays it out once (which
+//   starts every font its shadow root and its content use) and shows it
+//   when those are in, or at once when none are loading.
+// The theme shows after FONT_WAIT_MS whatever happens. Without JavaScript
+// nothing waits. The theme's own visibility rules are left alone (only the
+// inline property is set, then removed).
+const FONT_WAIT_MS = 1000;
+const FONT_HOLD_SCRIPT =
+  "<script data-haxcms-ssr-fonts>(function(s){var t=s.parentNode;s.remove();" +
+  "if(!t||!document.fonts){return}" +
+  't.style.setProperty("visibility","hidden");' +
+  "var shown=false;t.__haxcmsSsrShow=function(){if(shown){return}shown=true;" +
+  'delete t.__haxcmsSsrShow;t.style.removeProperty("visibility");' +
+  'if(t.getAttribute("style")===""){t.removeAttribute("style")}};' +
+  `setTimeout(t.__haxcmsSsrShow,${FONT_WAIT_MS})})(document.currentScript)</script>`;
+const FONT_SHOW_SCRIPT =
+  "<script data-haxcms-ssr-fonts-show>(function(s){var t=s.parentNode;s.remove();" +
+  "var show=t&&t.__haxcmsSsrShow;if(!show){return}void t.offsetWidth;" +
+  'var f=document.fonts;if(f.status!=="loading"){show();return}' +
+  "f.ready.then(show,show)})(document.currentScript)</script>";
+
+// haxtheweb/issues#3431: the elements a server drew inside the theme carry
+// defer-hydration (Lit SSR writes it on every element in a shadow root). Lit
+// calls globalThis.litElementHydrateSupport when it loads; this answer to it
+// keeps such an element from starting until the attribute goes, so the
+// server's copy stays as drawn (an element that started drew its own render
+// next to the server's) until the theme replaces it. It doesn't hydrate:
+// nothing else about Lit changes. A classic script in the head, so it is
+// there before any module loads Lit.
+const DEFER_NESTED_SCRIPT =
+  "<script data-haxcms-ssr-defer>(function(){if(globalThis.litElementHydrateSupport){return}" +
+  "globalThis.litElementHydrateSupport=function(o){var L=o&&o.LitElement;if(!L){return}" +
+  'var d=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(L),"observedAttributes");' +
+  "var get=d&&d.get;" +
+  'Object.defineProperty(L,"observedAttributes",{configurable:true,get:function(){' +
+  'return (get?get.call(this):[]).concat("defer-hydration")}});' +
+  "var c=L.prototype.connectedCallback;var a=L.prototype.attributeChangedCallback;" +
+  'L.prototype.connectedCallback=function(){if(!this.hasAttribute("defer-hydration")){c.call(this)}};' +
+  "L.prototype.attributeChangedCallback=function(n,o2,v){" +
+  'if(n==="defer-hydration"&&v===null&&this.isConnected){c.call(this)}' +
+  "a.call(this,n,o2,v)}}})()</script>";
+
 /**
  * The renderer's answer when it is an open declarative shadow root (a
  * <template shadowrootmode="open"> holding everything, nothing around it),
@@ -296,6 +477,38 @@ function shadowRootMarkup(value) {
     return null;
   }
   return markup;
+}
+
+// a style layer of its own: any rule the theme writes for its host wins
+// over both rules, whatever their order
+const WHOLE_PAINT_HIDE =
+  "<style>@layer haxcms-ssr-paint{:host{visibility:hidden}}</style>";
+const WHOLE_PAINT_SHOW =
+  "<style>@layer haxcms-ssr-paint{:host{visibility:inherit}}</style>";
+
+/**
+ * The shadow root with the theme hidden until all of it is read
+ * (haxtheweb/issues#3431). The browser paints a page while it is still
+ * reading it, and the theme's styles come at the end of its shadow root
+ * (where its adopted stylesheets sit in the cascade), so a paint partway
+ * through showed the shadow root's start unstyled, then moved it. The first
+ * rule hides the theme as soon as its shadow root opens; the last one,
+ * after the theme's styles, shows it. Without JavaScript this works the
+ * same; once the theme draws itself, both go with the rest of the server
+ * copy.
+ * @param {string} markup an open declarative shadow root (shadowRootMarkup)
+ * @returns {string}
+ */
+function paintsWhole(markup) {
+  const openEnd = markup.indexOf(">") + 1;
+  const close = markup.length - "</template>".length;
+  return (
+    markup.substring(0, openEnd) +
+    WHOLE_PAINT_HIDE +
+    markup.substring(openEnd, close) +
+    WHOLE_PAINT_SHOW +
+    markup.substring(close)
+  );
 }
 
 function isAbsoluteHttpUrl(value) {
@@ -685,7 +898,9 @@ function readTemplate(site) {
  * example), drawn for the theme element `element` with `attributes` and
  * `content` as its light DOM; or { shadow, palette, responsive } where
  * palette ("0" to "99") is the one the theme drew itself with, written when
- * the site picked none, and responsive ({ sm, md, lg, xl, menu }) gives the
+ * the site picked none, designSystem names the design system the page was
+ * drawn on ("" for DDD; required for a site that picks another one), and
+ * responsive ({ sm, md, lg, xl, menu }) gives the
  * theme's breakpoints so the page sizes the theme before its first paint
  * (sizingScript). Answering anything else, or throwing, leaves
  * that page without a drawn theme (haxtheweb/issues#3431).
@@ -777,6 +992,12 @@ async function renderStaticPages(site, options = {}) {
     // itself with, written when the site picked none
     const drawn =
       shadow && typeof shadow === "object" ? shadow : { shadow, palette: "" };
+    // a site on another design system is only drawn by a renderer that says
+    // which system it drew on (its styles are in options.shellStyles; a theme
+    // that takes no system draws on DDD, as in the browser)
+    if (theme.designSystem !== "" && typeof drawn.designSystem !== "string") {
+      return null;
+    }
     const markup = shadowRootMarkup(drawn.shadow);
     if (markup === null) {
       return null;
@@ -790,7 +1011,13 @@ async function renderStaticPages(site, options = {}) {
     ) {
       attributes["data-palette"] = drawn.palette;
     }
-    return { element: theme.element, attributes, shadow: sizing + markup };
+    Object.assign(attributes, reflectedAttributes(drawn.reflected, attributes));
+    return {
+      element: theme.element,
+      attributes,
+      shadow: sizing + paintsWhole(markup) + FONT_HOLD_SCRIPT,
+      closing: FONT_SHOW_SCRIPT,
+    };
   }
 
   async function renderPage(item, canonicalPath, pagePath, bodyContent) {
@@ -842,6 +1069,7 @@ async function renderStaticPages(site, options = {}) {
             shell.shadow +
             content +
             tools +
+            shell.closing +
             "</" +
             shell.element +
             ">",
