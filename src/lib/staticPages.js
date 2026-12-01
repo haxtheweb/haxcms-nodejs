@@ -432,26 +432,37 @@ function sizingScript(responsive) {
 // unwrapped and moved when the font arrived. A font is only fetched once
 // text that uses it is laid out, and the page content comes after the
 // shadow root, so the wait covers both:
-// - FONT_HOLD_SCRIPT, right after the shadow root, hides the theme;
+// - FONT_HOLD_SCRIPT, the theme's first child (with the sizing script,
+//   before its shadow root), hides the theme before any of it paints;
 // - FONT_SHOW_SCRIPT, the theme's last child, lays it out once (which
 //   starts every font its shadow root and its content use) and shows it
 //   when those are in, or at once when none are loading.
-// The theme shows after FONT_WAIT_MS whatever happens. Without JavaScript
-// nothing waits. The theme's own visibility rules are left alone (only the
-// inline property is set, then removed).
+// The fonts get FONT_WAIT_MS at most, but the theme never shows before all
+// of it is read: on a slow device the time could run out while the browser
+// was still reading the page content, and the theme showed half of it (its
+// footer on screen), then grew. When the time runs out first, the theme
+// shows as soon as FONT_SHOW_SCRIPT runs, or when the document is read
+// (DOMContentLoaded), whichever is first. Without JavaScript nothing waits.
+// The theme's own visibility rules are left alone (only the inline property
+// is set, then removed).
 const FONT_WAIT_MS = 1000;
 const FONT_HOLD_SCRIPT =
   "<script data-haxcms-ssr-fonts>(function(s){var t=s.parentNode;s.remove();" +
   "if(!t||!document.fonts){return}" +
   't.style.setProperty("visibility","hidden");' +
   "var shown=false;t.__haxcmsSsrShow=function(){if(shown){return}shown=true;" +
-  'delete t.__haxcmsSsrShow;t.style.removeProperty("visibility");' +
+  "delete t.__haxcmsSsrShow;delete t.__haxcmsSsrRead;delete t.__haxcmsSsrLate;" +
+  't.style.removeProperty("visibility");' +
   'if(t.getAttribute("style")===""){t.removeAttribute("style")}};' +
-  `setTimeout(t.__haxcmsSsrShow,${FONT_WAIT_MS})})(document.currentScript)</script>`;
+  "var show=t.__haxcmsSsrShow;setTimeout(function(){" +
+  'if(t.__haxcmsSsrRead||document.readyState!=="loading"){show();return}' +
+  't.__haxcmsSsrLate=true;document.addEventListener("DOMContentLoaded",show)' +
+  `},${FONT_WAIT_MS})})(document.currentScript)</script>`;
 const FONT_SHOW_SCRIPT =
   "<script data-haxcms-ssr-fonts-show>(function(s){var t=s.parentNode;s.remove();" +
-  "var show=t&&t.__haxcmsSsrShow;if(!show){return}void t.offsetWidth;" +
-  'var f=document.fonts;if(f.status!=="loading"){show();return}' +
+  "var show=t&&t.__haxcmsSsrShow;if(!show){return}t.__haxcmsSsrRead=true;" +
+  "void t.offsetWidth;var f=document.fonts;" +
+  'if(t.__haxcmsSsrLate||f.status!=="loading"){show();return}' +
   "f.ready.then(show,show)})(document.currentScript)</script>";
 
 // haxtheweb/issues#3431: the elements a server drew inside the theme carry
@@ -1042,7 +1053,10 @@ async function renderStaticPages(site, options = {}) {
     return {
       element: theme.element,
       attributes,
-      shadow: sizing + paintsWhole(markup) + FONT_HOLD_SCRIPT,
+      // the hold goes before the shadow root: placed after it, a slow
+      // device painted the theme between the end of its shadow root and
+      // the hold, with none of the page content read yet
+      shadow: sizing + FONT_HOLD_SCRIPT + paintsWhole(markup),
       closing: FONT_SHOW_SCRIPT,
     };
   }

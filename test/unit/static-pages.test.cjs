@@ -1004,16 +1004,18 @@ test("renderShell draws the theme with the page content as its light DOM", async
     assert.ok(
       about.indexOf(
         '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3">' +
-          DRAWN +
           FONTS_TAG,
       ) !== -1,
     );
-    // then the page content
-    assert.ok(
-      about.indexOf(
-        "</script><h2>Who</h2>",
-        about.indexOf(DRAWN + FONTS_TAG),
-      ) !== -1,
+    // the hold hides the theme before its shadow root (a slow device
+    // painted it between the two), then the page content
+    const holdEnd = about.indexOf(
+      "</script>",
+      about.indexOf('data-palette="3">' + FONTS_TAG),
+    );
+    assert.equal(
+      about.indexOf(DRAWN + "<h2>Who</h2>"),
+      holdEnd + "</script>".length,
     );
     // the theme draws the title and the main landmark itself
     const theme = about.substring(
@@ -1235,7 +1237,7 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
     };
     const hold = scriptAfter(FONTS_TAG);
     const show = scriptAfter(SHOW_TAG);
-    // the hold right after the shadow root, the show last in the theme,
+    // the hold before the shadow root, the show last in the theme,
     // after the page content and the tool forms
     assert.ok(about.indexOf(SHOW_TAG) > about.indexOf("toolname="));
     assert.ok(
@@ -1243,10 +1245,11 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
         about.indexOf("</script>", about.indexOf(SHOW_TAG)) +
           "</script>".length,
     );
-    const run = (status, withFonts = true) => {
+    const run = (status, withFonts = true, { early = false } = {}) => {
       const props = {};
       const attrs = {};
       const timers = [];
+      const listeners = {};
       let laidOut = 0;
       let ready = null;
       const theme = {
@@ -1267,9 +1270,11 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
         removeAttribute: (n) => (attrs[n] = "removed"),
       };
       const document = {
+        readyState: "loading",
         fonts: withFonts
           ? { status, ready: { then: (done) => (ready = done) } }
           : undefined,
+        addEventListener: (name, fn) => (listeners[name] = fn),
       };
       const sandbox = {
         document,
@@ -1278,9 +1283,26 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
       document.currentScript = { parentNode: theme, remove: () => {} };
       vm.runInNewContext(hold, sandbox);
       const held = props.visibility;
-      document.currentScript = { parentNode: theme, remove: () => {} };
-      vm.runInNewContext(show, sandbox);
-      return { theme, props, attrs, timers, held, laidOut, ready: () => ready };
+      const readContent = () => {
+        document.currentScript = { parentNode: theme, remove: () => {} };
+        vm.runInNewContext(show, sandbox);
+      };
+      // early: the time runs out while the page content is still being read
+      if (!early) {
+        readContent();
+      }
+      return {
+        theme,
+        props,
+        attrs,
+        timers,
+        held,
+        listeners,
+        document,
+        readContent,
+        laidOut: () => laidOut,
+        ready: () => ready,
+      };
     };
     // no font API: nothing hides
     let r = run("loaded", false);
@@ -1289,7 +1311,7 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
     // fonts already in once the content is laid out: shown right away
     r = run("loaded");
     assert.equal(r.held, "hidden");
-    assert.equal(r.laidOut, 1);
+    assert.equal(r.laidOut(), 1);
     assert.deepEqual(r.props, {});
     assert.equal(r.attrs.style, "removed");
     assert.equal(r.theme.__haxcmsSsrShow, undefined);
@@ -1306,6 +1328,29 @@ test("the drawn theme stays hidden while the fonts of it and its content load, f
     assert.deepEqual(r.props, {});
     // showing twice does nothing more
     r.ready()();
+    assert.deepEqual(r.props, {});
+    assert.equal(r.theme.__haxcmsSsrRead, undefined);
+    // the time runs out before the page content is read: still hidden (a
+    // slow device showed half the content, then grew), then shown once the
+    // content is read, without waiting for the fonts
+    r = run("loading", true, { early: true });
+    r.timers[0].fn();
+    assert.equal(r.props.visibility, "hidden");
+    assert.equal(r.theme.__haxcmsSsrLate, true);
+    r.readContent();
+    assert.equal(r.laidOut(), 1);
+    assert.deepEqual(r.props, {});
+    assert.equal(r.theme.__haxcmsSsrLate, undefined);
+    // or once the document is read, if the theme's last script never runs
+    r = run("loading", true, { early: true });
+    r.timers[0].fn();
+    assert.equal(r.props.visibility, "hidden");
+    r.listeners.DOMContentLoaded();
+    assert.deepEqual(r.props, {});
+    // a document already read when the time runs out shows at once
+    r = run("loading", true, { early: true });
+    r.document.readyState = "interactive";
+    r.timers[0].fn();
     assert.deepEqual(r.props, {});
   });
 });
