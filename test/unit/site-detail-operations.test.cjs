@@ -1,0 +1,109 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  applySiteDetailOperation,
+} = require("../../src/lib/siteDetailOperations.js");
+
+function fakeSite() {
+  const calls = { save: 0, commit: [], alt: 0 };
+  const site = {
+    calls,
+    manifest: {
+      title: "Old title",
+      description: "Old description",
+      license: "by-nc",
+      items: [{ id: "a", title: "Page" }],
+      metadata: {
+        author: { name: "Keep Me" },
+        site: { name: "s", updated: 1 },
+        theme: {
+          element: "journey-theme",
+          variables: { icon: "av:album", image: "x.jpg" },
+        },
+      },
+      save: async () => {
+        calls.save++;
+      },
+    },
+    updateAlternateFormats: async () => {
+      calls.alt++;
+    },
+    gitCommit: async (msg) => {
+      calls.commit.push(msg);
+    },
+  };
+  return site;
+}
+
+const without = (m) => {
+  const c = JSON.parse(JSON.stringify(m));
+  delete c.title;
+  delete c.description;
+  delete c.metadata.site.updated;
+  delete c.metadata.theme.variables.icon;
+  return c;
+};
+
+test("setTitle changes only the title, trimmed and tag-free", async () => {
+  const site = fakeSite();
+  const before = without(site.manifest);
+  const r = await applySiteDetailOperation(site, {
+    operation: "setTitle",
+    title: "  <b>New</b> title ",
+  });
+  assert.equal(site.manifest.title, "New title");
+  assert.equal(site.manifest.description, "Old description");
+  assert.equal(site.manifest.metadata.theme.variables.icon, "av:album");
+  assert.deepEqual(without(site.manifest), before);
+  assert.equal(r.site.title, "New title");
+  assert.equal(site.calls.save, 1);
+  assert.deepEqual(site.calls.commit, ["Site operation: setTitle"]);
+});
+
+test("setTitle refuses a blank or null title and writes nothing", async () => {
+  for (const title of ["", "   ", "null", undefined]) {
+    const site = fakeSite();
+    await assert.rejects(
+      applySiteDetailOperation(site, { operation: "setTitle", title }),
+      (e) => e.status === 400,
+    );
+    assert.equal(site.manifest.title, "Old title");
+    assert.equal(site.calls.save, 0);
+  }
+});
+
+test("setDescription allows empty and changes only the description", async () => {
+  const site = fakeSite();
+  const before = without(site.manifest);
+  await applySiteDetailOperation(site, {
+    operation: "setDescription",
+    description: "",
+  });
+  assert.equal(site.manifest.description, "");
+  assert.equal(site.manifest.title, "Old title");
+  assert.deepEqual(without(site.manifest), before);
+});
+
+test("setIcon sets and clears theme.variables.icon only", async () => {
+  const site = fakeSite();
+  await applySiteDetailOperation(site, {
+    operation: "setIcon",
+    icon: "icons:star",
+  });
+  assert.equal(site.manifest.metadata.theme.variables.icon, "icons:star");
+  assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
+  await applySiteDetailOperation(site, { operation: "setIcon", icon: "" });
+  assert.equal("icon" in site.manifest.metadata.theme.variables, false);
+  assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
+});
+
+test("unknown or missing operations are refused", async () => {
+  for (const operation of ["", "setLicense", undefined]) {
+    const site = fakeSite();
+    await assert.rejects(
+      applySiteDetailOperation(site, { operation }),
+      (e) => e.status === 400,
+    );
+    assert.equal(site.calls.save, 0);
+  }
+});
