@@ -78,6 +78,20 @@ const {
   staticPageBody,
   staticRouteScript,
 } = require("../../src/lib/staticPages.js");
+const { upToSiteRoot } = require("../../src/lib/pageFolderHints.js");
+
+// the HTML with its rooted preload hints put back from "from" to "to" (a page
+// file's copy at a different folder depth carries the other prefix)
+function rootPageHintsBack(html, from, to = "./") {
+  return html.replace(/<link\b[^>]*>/gi, (tag) =>
+    /\brel=["'](?:preload|modulepreload)["']/i.test(tag)
+      ? tag.replace(
+          new RegExp("(\\s)href=([\"'])" + from.replace(/\./g, "\\.")),
+          "$1href=$2" + to,
+        )
+      : tag,
+  );
+}
 
 test.after(() => {
   process.chdir(originalCwd);
@@ -251,8 +265,13 @@ test("shell preloads for build/ and wc-registry.json carry no href in the markup
   const apply = head.indexOf("<script data-haxcms-cdn-preloads>");
   const lastHint = head.lastIndexOf("data-haxcms-cdn-href=");
   assert.ok(apply !== -1 && lastHint !== -1 && lastHint < apply);
-  // build.js and build-haxcms.js are site files, never from the CDN
-  assert.ok(head.indexOf(' href="./build.js"') !== -1);
+  // build.js and build-haxcms.js are site files, never from the CDN; one
+  // folder down, the hint points at the site root (the preload scanner reads
+  // it before the route script's <base> exists)
+  assert.ok(head.indexOf(' href="../build.js"') !== -1);
+  assert.equal(head.indexOf(' href="./build.js"'), -1);
+  // the deferred hints get their address after the <base>: left as they are
+  assert.ok(head.indexOf('data-haxcms-cdn-href="./wc-registry.json"') !== -1);
 });
 
 // haxtheweb/issues#3429: site:build-static knows where build/ comes from,
@@ -297,8 +316,14 @@ test("a known CDN replaces the shell's check, its import map and the hint addres
       head.indexOf('href="https://cdn.hax.cloud/cdn/wc-registry.json"') !== -1,
       page.path,
     );
-    // the site's own files stay its own
-    assert.ok(head.indexOf(' href="./build.js"') !== -1, page.path);
+    // the site's own files stay its own, pointed at the site root from the
+    // page file's folder
+    assert.ok(
+      head.indexOf(
+        ' href="' + (upToSiteRoot(page.path) || "./") + 'build.js"',
+      ) !== -1,
+      page.path,
+    );
     // <meta charset> still first
     assert.ok(page.html.indexOf("<meta charset") < 1024, page.path);
   }
@@ -350,10 +375,17 @@ test("a site that ships build/ gets ./ the same way", async () => {
   );
   assert.ok(
     head.indexOf(
-      'rel="modulepreload" href="./build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
+      'rel="modulepreload" href="../build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
     ) !== -1,
   );
   assert.equal(head.indexOf("XMLHttpRequest"), -1);
+  // the same hints at the site root keep "./"
+  const rootHead = byPath(pages, "about.html").html;
+  assert.ok(
+    rootHead.indexOf(
+      'rel="modulepreload" href="./build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
+    ) !== -1,
+  );
 });
 
 test("without a known CDN (or a bad one) the shell keeps its own check", async () => {
@@ -678,9 +710,11 @@ test("each page's alternate formats are copied to <slug>.<format>", async () => 
     assert.equal(byPath(pages, "about.json").html, '{"id":"item-about"}');
     // <slug>.html is the rendered page, not the raw content: static hosts
     // answer /about with about.html
+    // the same page; only its preload hints differ, rooted from each file's
+    // folder (about.html sits at the root, about/index.html one level down)
     assert.equal(
       byPath(pages, "about.html").html,
-      byPath(pages, "about/index.html").html,
+      rootPageHintsBack(byPath(pages, "about/index.html").html, "../"),
     );
     assert.match(byPath(pages, "about.html").html, /<haxcms-site-builder/);
     for (const page of pages.filter((p) => p.path.endsWith(".html"))) {
@@ -796,7 +830,10 @@ test("the search page is published at the search route", async () => {
   assert.match(searchPage.html, /data-haxcms-static-route/);
   assert.match(searchPage.html, /var route = "\/x\/displays\/search";/);
   // the form's own address (no "/") is answered with the same page
-  assert.equal(byPath(pages, SEARCH_ROUTE + ".html").html, searchPage.html);
+  assert.equal(
+    byPath(pages, SEARCH_ROUTE + ".html").html,
+    rootPageHintsBack(searchPage.html, "../../../", "../../"),
+  );
 });
 
 test("a site whose own x/ folder exists keeps it; no search page is returned", async () => {
@@ -1204,11 +1241,12 @@ test("drawn pages preload the upright Latin face of each page font, only safe wo
         /<link rel="preload" href="([^"]*)" as="font" type="font\/woff2" crossorigin>/g,
       ),
     ].map((m) => m[1]);
+    // about/index.html is one folder down: its "./" hints point at the root
     assert.deepEqual(hrefs, [
-      "./fonts/a-latin.woff2",
+      "../fonts/a-latin.woff2",
       "https://cdn.example.org/b.woff2",
-      "./fonts/f.woff2",
-      "./fonts/g.woff2",
+      "../fonts/f.woff2",
+      "../fonts/g.woff2",
     ]);
     // before the styles that name them
     assert.ok(

@@ -81,6 +81,8 @@ const {
   replaceSiteBuilderContent,
 } = require("./lib/indexMarkup.js");
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
+const { homePageItem } = require("./lib/outlineUpkeep.js");
+const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
 const { stampDashboardBasePath } = require("./lib/dashboardBasePath.js");
 const { isDashboardRoutePath } = require("./lib/dashboardRoutes.js");
 const { legacySlugMatches } = require("./lib/slugRules.js");
@@ -1660,6 +1662,7 @@ const appReady = systemStructureContext().then((site) => {
             pageMiss,
             path.join(publicDir, "index.html"),
             variantResponse.unpublished === true,
+            requestPath,
           );
           // injects a websocket for livereload support when developing custom components
           indexFile = injectLinkedDevDedupingFix(indexFile);
@@ -1924,9 +1927,11 @@ const appReady = systemStructureContext().then((site) => {
             canonicalPath: null,
             notFound: false,
           };
+          // the request's path below the site root (/menu/specials)
+          let siteSubPath = "";
           if (siteName) {
             siteContext = await HAXCMS.loadSite(siteName);
-            const siteSubPath = getMultisiteSiteSubPath(multisiteRequestPath);
+            siteSubPath = getMultisiteSiteSubPath(multisiteRequestPath);
             if (siteContext && siteSubPath.indexOf("/x/") !== 0) {
               variantResponse = await tryServePageVariantRequest(
                 req,
@@ -1967,6 +1972,7 @@ const appReady = systemStructureContext().then((site) => {
                 pageMiss,
                 path.join(siteContext.siteDirectory, "index.html"),
                 variantResponse.unpublished === true,
+                siteSubPath,
               );
               indexFile = injectLinkedDevDedupingFix(indexFile);
               indexFile = injectLinkedDevImportMap(indexFile);
@@ -4138,24 +4144,16 @@ function resolvePageBySlug(site, slug = "") {
   return null;
 }
 
-// Root/home fallback (PHP parity): PHP's loadNodeByLocation() falls back to
-// $this->manifest->items[0] when no explicit path/slug match is found, so
-// the site's first manifest item is always resolved as the homepage. The
-// Node SSR path lacked this fallback, so requesting the bare site root
-// (empty slug) never resolved a page item server-side and shipped an empty
-// <haxcms-site-builder> — the client-side router then had to fetch and
-// inject the homepage content after load, producing a blank-content flash
-// on first paint.
+// Root/home (PHP parity): the site root resolves its home page server-side,
+// so the first paint carries the home page's content and metadata instead of
+// an empty <haxcms-site-builder>. The home page is the one the front end's
+// router shows at / (homePageId, else the first page in outline order),
+// not site.json's first entry.
 function resolveHomePageItem(site) {
-  if (
-    !site ||
-    !site.manifest ||
-    !Array.isArray(site.manifest.items) ||
-    site.manifest.items.length === 0
-  ) {
+  if (!site || !site.manifest) {
     return null;
   }
-  return site.manifest.items[0];
+  return homePageItem(site.manifest);
 }
 
 function buildCanonicalPagePath(routePrefix = "", slug = "") {
@@ -4557,6 +4555,7 @@ async function renderDynamicSiteIndexResponse(
   pageMiss = false,
   indexFilePath = "",
   noindex = false,
+  siteRelativePath = "",
 ) {
   let indexFile = fs.readFileSync(indexFilePath, "utf8");
   const absoluteUrl = getRequestAbsoluteUrl(req, canonicalPath || "/");
@@ -4587,6 +4586,10 @@ async function renderDynamicSiteIndexResponse(
     pageContent = getPageMissShellMarkup();
   }
   indexFile = replaceSiteBuilderContent(indexFile, pageContent);
+  // a page below the root folder (/menu/specials) points its "./" preload
+  // hints at the site root, or the preload scanner fetches them from the
+  // page's folder before the <base> exists
+  indexFile = rootPageHints(indexFile, upToSiteRoot(siteRelativePath));
   return indexFile;
 }
 // a page miss answers 404 with the site shell; keep it out of search results
