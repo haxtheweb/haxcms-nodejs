@@ -179,6 +179,63 @@ function shellTheme(manifest, item) {
   };
 }
 
+/**
+ * Drawn page content from a renderer (renderShell's content): markup with
+ * the page's custom elements drawn as declarative shadow roots. null when
+ * there is none, or when it would end the theme element or the page early.
+ * @param {*} content
+ * @returns {string|null}
+ */
+function drawnContent(content) {
+  if (typeof content !== "string" || content.trim() === "") {
+    return null;
+  }
+  if (
+    /<\/?(?:html|head|body)[\s>]/i.test(content) ||
+    /<script[\s>]/i.test(content)
+  ) {
+    return null;
+  }
+  return content;
+}
+
+/**
+ * Drawn markup a site keeps above its theme (options.siteChrome: the HAX
+ * network bar, drawn by the renderer), or "" when there is none or it could
+ * end the page early.
+ * @param {*} chrome
+ * @returns {string}
+ */
+function drawnChrome(chrome) {
+  if (typeof chrome !== "string" || chrome.trim() === "") {
+    return "";
+  }
+  if (
+    /<\/?(?:html|head|body)[\s>]/i.test(chrome) ||
+    /<script[\s>]/i.test(chrome)
+  ) {
+    return "";
+  }
+  return chrome;
+}
+
+// marks the drawn markup above the theme as read (data-haxcms-read) once
+// all of it is: a browser can paint while it is still reading it, and the
+// page styles keep it hidden until then, so nothing in it moves on screen
+const CHROME_READ_SCRIPT =
+  "<script data-haxcms-ssr-chrome>(function(s){var p=s.previousElementSibling;s.remove();" +
+  'if(p){p.setAttribute("data-haxcms-read","")}})(document.currentScript)</script>';
+
+/** markup put first in <body>, before the site builder */
+function atBodyStart(html, markup) {
+  const open = /<body(?:\s[^>]*)?>/i.exec(html);
+  if (!open) {
+    return html;
+  }
+  const at = open.index + open[0].length;
+  return html.substring(0, at) + markup + html.substring(at);
+}
+
 function attributeMarkup(attributes) {
   return Object.keys(attributes)
     .map((name) =>
@@ -472,8 +529,10 @@ const FONT_SHOW_SCRIPT =
 // calls globalThis.litElementHydrateSupport when it loads; this answer to it
 // keeps such an element from starting until the attribute goes, so the
 // server's copy stays as drawn (an element that started drew its own render
-// next to the server's) until the theme replaces it. It doesn't hydrate:
-// nothing else about Lit changes. A classic script in the head, so it is
+// next to the server's) until the theme replaces it. An element the server
+// drew in the page itself (the page content's elements, the network bar)
+// clears the server's copy right before its first render and draws itself
+// fresh. It doesn't hydrate: nothing else about Lit changes. A classic script in the head, so it is
 // there before any module loads Lit.
 const DEFER_NESTED_SCRIPT =
   "<script data-haxcms-ssr-defer>(function(){if(globalThis.litElementHydrateSupport){return}" +
@@ -486,7 +545,16 @@ const DEFER_NESTED_SCRIPT =
   'L.prototype.connectedCallback=function(){if(!this.hasAttribute("defer-hydration")){c.call(this)}};' +
   "L.prototype.attributeChangedCallback=function(n,o2,v){" +
   'if(n==="defer-hydration"&&v===null&&this.isConnected){c.call(this)}' +
-  "a.call(this,n,o2,v)}}})()</script>";
+  "a.call(this,n,o2,v)};" +
+  // an element the server drew (its declarative shadow root is there when
+  // its code runs) draws itself fresh: the server's copy goes right before
+  // its first render, in the same task, so no frame shows neither and Lit
+  // doesn't add its render next to the copy
+  "var r=L.prototype.createRenderRoot;L.prototype.createRenderRoot=function(){" +
+  "var s=this.shadowRoot;var x=r.call(this);if(s&&x===s&&!this.hasUpdated){this.__haxcmsSsrDrawn=true}return x};" +
+  "var u=L.prototype.update;L.prototype.update=function(p){if(this.__haxcmsSsrDrawn){" +
+  "this.__haxcmsSsrDrawn=false;if(this.shadowRoot){this.shadowRoot.replaceChildren()}" +
+  "if(this.renderOptions){this.renderOptions.renderBefore=null}}u.call(this,p)}}})()</script>";
 
 /**
  * The renderer's answer when it is an open declarative shadow root (a
@@ -933,8 +1001,18 @@ function readTemplate(site) {
  * drawn on ("" for DDD; required for a site that picks another one), and
  * responsive ({ sm, md, lg, xl, menu }) gives the
  * theme's breakpoints so the page sizes the theme before its first paint
- * (sizingScript). Answering anything else, or throwing, leaves
+ * (sizingScript), and content is the page content with its own elements
+ * drawn the same way (written in place of the page's markup; anything but
+ * a string, or markup with a script or document tags, keeps the page's
+ * own). Answering anything else, or throwing, leaves
  * that page without a drawn theme (haxtheweb/issues#3431).
+ *
+ * options.siteChrome: drawn markup written first in <body> on each page with
+ * a drawn theme, above the site builder: what the site keeps above its
+ * theme (the HAX network bar for a site in the network whose theme doesn't
+ * draw it). Its styles come in shellStyles. Markup with a script or
+ * document tags is left out. A script after it marks its last element
+ * data-haxcms-read once it is all read (the styles can hide it until then).
  *
  * options.shellStyles: CSS text written once in the head of each page with a
  * drawn theme (the design system's page-level sheet, e.g. the SSR kit's
@@ -999,6 +1077,7 @@ async function renderStaticPages(site, options = {}) {
     typeof options.renderShell === "function" ? options.renderShell : null;
   const shellStyles =
     typeof options.shellStyles === "string" ? options.shellStyles : "";
+  const siteChrome = drawnChrome(options.siteChrome);
   // the theme drawn for one page, or null to leave the page without it
   async function drawShell(item, content) {
     if (!renderShell) {
@@ -1060,6 +1139,9 @@ async function renderStaticPages(site, options = {}) {
       // the hold, with none of the page content read yet
       shadow: sizing + FONT_HOLD_SCRIPT + paintsWhole(markup),
       closing: FONT_SHOW_SCRIPT,
+      // the page content with its own elements drawn too, when the
+      // renderer drew them; the page's markup as it is otherwise
+      content: drawnContent(drawn.content),
     };
   }
 
@@ -1110,7 +1192,7 @@ async function renderStaticPages(site, options = {}) {
             attributeMarkup(shell.attributes) +
             ">" +
             shell.shadow +
-            content +
+            (shell.content !== null ? shell.content : content) +
             tools +
             shell.closing +
             "</" +
@@ -1119,6 +1201,9 @@ async function renderStaticPages(site, options = {}) {
         ),
         shellStyles,
       );
+      if (siteChrome !== "") {
+        html = atBodyStart(html, siteChrome + CHROME_READ_SCRIPT);
+      }
     } else {
       html = replaceSiteBuilderContent(
         html,
