@@ -24,8 +24,7 @@ const {
   cascadeSlugUpdates,
 } = require("../../../lib/nodeDetailOperations.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
-const { cutFramings } = require("../../../lib/imageFraming.js");
-const { cutSimpleImgVariants } = require("../../../lib/simpleImgVariants.js");
+const { cutPageImages } = require("../../../lib/pageImageCuts.js");
 /**
  * @OA\Post(
  *    path="/saveNode",
@@ -214,20 +213,10 @@ async function saveNode(req, res) {
               data: { message: "failed to write" },
             });
           } else {
-            // framed photos (ddd-hero) are served from cuts made at save
-            // time; a photo that can't be cut falls back to CSS framing
-            try {
-              await cutFramings(site.siteDirectory, sanitizedContent);
-            } catch {
-              // never fail a save over a cut
-            }
-            // simple-img shows the sized copy of its photo made here; a photo
-            // that can't be copied shows as the original
-            try {
-              await cutSimpleImgVariants(site.siteDirectory, sanitizedContent);
-            } catch {
-              // never fail a save over a variant
-            }
+            // framed photos (ddd-hero) and simple-img variants are served
+            // from files made at save time; a photo that can't be cut shows
+            // as the original (best effort, never fails the save)
+            await cutPageImages(site.siteDirectory, sanitizedContent);
             // sanity check
             if (!page.metadata) {
               page.metadata = {};

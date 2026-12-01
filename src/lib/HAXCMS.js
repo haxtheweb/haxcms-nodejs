@@ -227,6 +227,7 @@ const {
   escapeXMLValue,
 } = require("./sanitizeContent.js");
 const { materializeInlineImages } = require("./materializeInlineImages.js");
+const { cutPageImages, rebuildPageImages } = require("./pageImageCuts.js");
 const {
   applyPageMetadata,
   pageTimestamps,
@@ -1399,6 +1400,17 @@ class HAXCMSSite {
     return null;
   }
   /**
+   * Make the ddd-hero framing cuts and simple-img variants every page's
+   * stored content asks for (site:rebuild). Pages written before createNode
+   * and addPage cut, and photos copied into files/ by hand, get their files
+   * here. Best effort; files already there are kept. Returns
+   * { pages, framings, variants }. Mirrors haxcms-php
+   * HAXCMSSite::rebuildPageImages (haxtheweb/issues#3439).
+   */
+  async rebuildPageImages() {
+    return await rebuildPageImages(this);
+  }
+  /**
    * Copy the boilerplate .well-known/agent-skills/ directory into the site.
    * The boilerplate dir is pre-curated by ubiquity (site set only), so this
    * does NO filtering and reads NO site.json. For each skill in the boilerplate
@@ -1832,6 +1844,10 @@ class HAXCMSSite {
       );
       alternateContent = sanitizeHTMLForStorage(rewritten);
       page.writeLocation(alternateContent, this.siteDirectory);
+      // the framing cuts and simple-img variants the content asks for, the
+      // same as saveNode makes, so imported, skeleton and CLI pages don't
+      // ask for files that aren't there (haxtheweb/issues#3439); best effort
+      await cutPageImages(this.siteDirectory, alternateContent);
       // #3043: imported files are referenced by their FileEntity uuid
       // (the same source saveNode uses), sourced directly from the
       // Entity API by materializeInlineImages. Set page.metadata.files

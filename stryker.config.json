@@ -16,8 +16,8 @@
     "src/siteRoutes/v1/routes/saveOutline.js",
     "src/lib/JSONOutlineSchema.js:248-575",
     "src/lib/JSONOutlineSchemaItem.js:45-76",
-    "src/lib/HAXCMS.js:4383-4451",
-    "src/lib/HAXCMS.js:4469-4521"
+    "src/lib/HAXCMS.js:4399-4467",
+    "src/lib/HAXCMS.js:4485-4537"
   ],
   "ignorePatterns": [
     "/*",
