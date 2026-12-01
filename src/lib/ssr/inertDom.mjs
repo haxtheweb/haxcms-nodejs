@@ -76,6 +76,16 @@ export function installInertDom(target = globalThis) {
   if (!proto) {
     return;
   }
+  // <html>: code that reads or marks it at import (a site's own theme
+  // keeping its era in a data- attribute, say) gets an element that keeps
+  // attributes and has the methods below. head and body stay absent: code
+  // that finds them takes the page to be a browser's
+  if (g.document && !g.document.documentElement) {
+    Object.defineProperty(g.document, "documentElement", {
+      value: new g.HTMLElement(),
+      configurable: true,
+    });
+  }
   const method = (name, impl) => {
     if (!(name in proto)) {
       proto[name] = impl;
