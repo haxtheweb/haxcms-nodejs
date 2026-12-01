@@ -78,18 +78,22 @@ const {
   staticPageBody,
   staticRouteScript,
 } = require("../../src/lib/staticPages.js");
-const { upToSiteRoot } = require("../../src/lib/pageFolderHints.js");
+const {
+  upToSiteRoot,
+  rootPageHints,
+} = require("../../src/lib/pageFolderHints.js");
 
-// the HTML with its rooted preload hints put back from "from" to "to" (a page
-// file's copy at a different folder depth carries the other prefix)
-function rootPageHintsBack(html, from, to = "./") {
-  return html.replace(/<link\b[^>]*>/gi, (tag) =>
-    /\brel=["'](?:preload|modulepreload)["']/i.test(tag)
-      ? tag.replace(
-          new RegExp("(\\s)href=([\"'])" + from.replace(/\./g, "\\.")),
-          "$1href=$2" + to,
-        )
-      : tag,
+// a page file below the site root carries the root copy's "./" preload hints
+// written by script after the <base> (pageFolderHints.js)
+function asNestedPage(rootHtml) {
+  return rootPageHints(rootHtml, "../");
+}
+// the page as the parser builds it: the hints that script writes, put back
+// where it writes them (each href resolves against the <base> from there)
+function asParsed(html) {
+  return html.replace(
+    /<script data-haxcms-page-hints>document\.write\((".*?")\);<\/script>/,
+    (m, json) => JSON.parse(json),
   );
 }
 
@@ -266,10 +270,10 @@ test("shell preloads for build/ and wc-registry.json carry no href in the markup
   const lastHint = head.lastIndexOf("data-haxcms-cdn-href=");
   assert.ok(apply !== -1 && lastHint !== -1 && lastHint < apply);
   // build.js and build-haxcms.js are site files, never from the CDN; one
-  // folder down, the hint points at the site root (the preload scanner reads
-  // it before the route script's <base> exists)
-  assert.ok(head.indexOf(' href="../build.js"') !== -1);
+  // folder down, the hint is written after the route script's <base> exists
+  // (pageFolderHints.js), so the preload scanner never reads it
   assert.equal(head.indexOf(' href="./build.js"'), -1);
+  assert.ok(head.indexOf('href=\\"./build.js\\"') !== -1);
   // the deferred hints get their address after the <base>: left as they are
   assert.ok(head.indexOf('data-haxcms-cdn-href="./wc-registry.json"') !== -1);
 });
@@ -316,14 +320,14 @@ test("a known CDN replaces the shell's check, its import map and the hint addres
       head.indexOf('href="https://cdn.hax.cloud/cdn/wc-registry.json"') !== -1,
       page.path,
     );
-    // the site's own files stay its own, pointed at the site root from the
-    // page file's folder
-    assert.ok(
-      head.indexOf(
-        ' href="' + (upToSiteRoot(page.path) || "./") + 'build.js"',
-      ) !== -1,
-      page.path,
-    );
+    // the site's own files stay its own: a root page shows the hint, a page
+    // file below the root writes it after the <base> (pageFolderHints.js)
+    if (upToSiteRoot(page.path) === "") {
+      assert.ok(head.indexOf(' href="./build.js"') !== -1, page.path);
+    } else {
+      assert.ok(head.indexOf(' href="./build.js"') === -1, page.path);
+      assert.ok(head.indexOf('href=\\"./build.js\\"') !== -1, page.path);
+    }
     // <meta charset> still first
     assert.ok(page.html.indexOf("<meta charset") < 1024, page.path);
   }
@@ -373,9 +377,16 @@ test("a site that ships build/ gets ./ the same way", async () => {
   assert.ok(
     head.indexOf('"@haxtheweb/":"./build/es6/node_modules/@haxtheweb/"') !== -1,
   );
-  assert.ok(
+  // one folder down, the hint is written after the <base>, unchanged
+  assert.equal(
     head.indexOf(
-      'rel="modulepreload" href="../build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
+      'rel="modulepreload" href="./build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
+    ),
+    -1,
+  );
+  assert.ok(
+    asParsed(head).indexOf(
+      'rel="modulepreload" href="./build/es6/node_modules/@haxtheweb/wc-autoload/wc-autoload.js"',
     ) !== -1,
   );
   assert.equal(head.indexOf("XMLHttpRequest"), -1);
@@ -713,8 +724,8 @@ test("each page's alternate formats are copied to <slug>.<format>", async () => 
     // the same page; only its preload hints differ, rooted from each file's
     // folder (about.html sits at the root, about/index.html one level down)
     assert.equal(
-      byPath(pages, "about.html").html,
-      rootPageHintsBack(byPath(pages, "about/index.html").html, "../"),
+      byPath(pages, "about/index.html").html,
+      asNestedPage(byPath(pages, "about.html").html),
     );
     assert.match(byPath(pages, "about.html").html, /<haxcms-site-builder/);
     for (const page of pages.filter((p) => p.path.endsWith(".html"))) {
@@ -830,10 +841,7 @@ test("the search page is published at the search route", async () => {
   assert.match(searchPage.html, /data-haxcms-static-route/);
   assert.match(searchPage.html, /var route = "\/x\/displays\/search";/);
   // the form's own address (no "/") is answered with the same page
-  assert.equal(
-    byPath(pages, SEARCH_ROUTE + ".html").html,
-    rootPageHintsBack(searchPage.html, "../../../", "../../"),
-  );
+  assert.equal(byPath(pages, SEARCH_ROUTE + ".html").html, searchPage.html);
 });
 
 test("a site whose own x/ folder exists keeps it; no search page is returned", async () => {
@@ -1236,26 +1244,30 @@ test("drawn pages preload the upright Latin face of each page font, only safe wo
         face("G", "src:url(./fonts/g.woff2)") +
         face("H", "src:url(./fonts/h.woff2)"),
     });
-    const about = byPath(pages, "about/index.html").html;
+    const about = asParsed(byPath(pages, "about/index.html").html);
     const head = about.substring(0, about.indexOf("</head>"));
     const hrefs = [
       ...head.matchAll(
         /<link rel="preload" href="([^"]*)" as="font" type="font\/woff2" crossorigin>/g,
       ),
     ].map((m) => m[1]);
-    // about/index.html is one folder down: its "./" hints point at the root
-    assert.deepEqual(hrefs, [
-      "../fonts/a-latin.woff2",
+    // about/index.html is one folder down: its "./" hints are written after
+    // the <base>, so they resolve from the site root (written together, so
+    // the order among them and the CDN font doesn't matter)
+    assert.deepEqual(hrefs.slice().sort(), [
+      "./fonts/a-latin.woff2",
+      "./fonts/f.woff2",
+      "./fonts/g.woff2",
       "https://cdn.example.org/b.woff2",
-      "../fonts/f.woff2",
-      "../fonts/g.woff2",
     ]);
     // before the styles that name them
     assert.ok(
       head.indexOf('as="font"') < head.indexOf("<style data-haxcms-ssr>"),
     );
+    // and the markup the preload scanner reads carries none of them
     const team = byPath(pages, "about/team/index.html").html;
     assert.equal(team.indexOf('href="./fonts/'), -1);
+    assert.equal(team.indexOf('href="../fonts/'), -1);
     // a font the page already preloads isn't listed twice
     assert.ok(about.indexOf(`href="${ROBOTO}"`) !== -1);
     assert.equal(about.split(`href="${ROBOTO}"`).length, 2);
