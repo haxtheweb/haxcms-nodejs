@@ -1614,6 +1614,50 @@ async function listFiles(req, res) {
   );
 }
 
+/**
+ * The folder under files/ an upload asks for (the optional `subfolder`
+ * field), as the path HAXCMSFile.save takes, or false when it can't be used.
+ * Mirrors haxcms-php HAXCMSFile::uploadSubfolder.
+ *
+ * Invariants: an empty or missing value is files/ itself; a leading
+ * "files/" is dropped, as are slashes at either end; every folder name
+ * starts with a letter or digit and holds only letters, digits, ".", "_"
+ * and "-" (so no "..", no absolute path, no backslash); at most 8 levels of
+ * at most 64 characters each; nothing under haxcms-managed/, which holds
+ * the files HAXcms generates.
+ */
+function normalizeUploadSubfolder(value) {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  if (typeof value !== "string") {
+    return false;
+  }
+  let folder = value.trim().replace(/^\/+|\/+$/g, "");
+  if (folder.toLowerCase() === "files") {
+    return "";
+  }
+  if (folder.toLowerCase().indexOf("files/") === 0) {
+    folder = folder.slice("files/".length).replace(/^\/+/, "");
+  }
+  if (folder === "") {
+    return "";
+  }
+  const parts = folder.split("/");
+  if (parts.length > 8) {
+    return false;
+  }
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].length > 64 || !/^[a-z0-9][a-z0-9._-]*$/i.test(parts[i])) {
+      return false;
+    }
+  }
+  if (parts[0].toLowerCase() === "haxcms-managed") {
+    return false;
+  }
+  return parts.join("/");
+}
+
 async function createFile(req, res) {
   if (!isSiteApiRequestAuthenticated(req, "authenticated-site")) {
     return res.status(403).json({
@@ -1657,12 +1701,24 @@ async function createFile(req, res) {
   if (nodeId && typeof site.loadNode === "function") {
     page = site.loadNode(String(nodeId));
   }
+  // optional folder under files/ to put the upload in
+  const subfolder = normalizeUploadSubfolder(
+    Object.prototype.hasOwnProperty.call(body, "subfolder")
+      ? body.subfolder
+      : undefined,
+  );
+  if (subfolder === false) {
+    return res.status(400).json({
+      status: 400,
+      data: { message: "Invalid subfolder" },
+    });
+  }
   upload.name = upload.originalname || upload.name || "";
   upload.tmp_name = path.join("./", upload.path);
   const file = new HAXCMSFile();
   let fileResult = null;
   try {
-    fileResult = await file.save(upload, site, page);
+    fileResult = await file.save(upload, site, page, null, subfolder);
   } catch (e) {
     return res.status(500).json({
       status: 500,
@@ -2047,6 +2103,7 @@ async function deleteFile(req, res) {
 
 module.exports = {
   listFiles,
+  normalizeUploadSubfolder,
   fileDetail,
   createFile,
   updateFile,
