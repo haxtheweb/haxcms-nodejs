@@ -248,3 +248,71 @@ test("a page-break title is saved without leading or trailing white space", asyn
     t.mock.restoreAll();
   }
 });
+
+test("a page-break with no title attribute keeps the page's title", async (t) => {
+  const run = async (pageTitle, body) => {
+    const page = {
+      id: "item-a",
+      title: pageTitle,
+      slug: "item-a",
+      parent: null,
+      order: 0,
+      indent: 0,
+      location: "pages/item-a/index.html",
+      metadata: {},
+      writeLocation: async () => 1,
+    };
+    const items = [page];
+    const site = {
+      siteDirectory: "/tmp/does-not-matter",
+      loadNode: (id) => items.find((item) => item.id === id) || null,
+      getUniqueSlugName: (slug) => slug,
+      updateNode: async () => true,
+      writePageAlternateFormats: async () => true,
+      updateAlternateFormats: async () => true,
+      gitCommit: async () => true,
+      manifest: { items, metadata: { site: {} }, save: async () => true },
+    };
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    t.mock.method(HAXCMS, "getActiveUserName", () => "tester");
+    t.mock.method(HAXCMS, "loadSite", async () => site);
+    const req = {
+      headers: { "x-haxcms-site-token": "token" },
+      haxcmsSiteApiAuth: {
+        authenticated: true,
+        securityLevel: "authenticated-site",
+        userName: "tester",
+        siteName: "demo",
+      },
+      body: {
+        site: { name: "demo" },
+        node: { id: "item-a", body },
+      },
+    };
+    const res = stubRes();
+    await saveNode(req, res);
+    t.mock.restoreAll();
+    return { res, page };
+  };
+  // absent: the page keeps its title
+  for (const body of [
+    '<page-break item-id="item-a"></page-break><p>Body</p>',
+    "<page-break></page-break><p>Body</p>",
+  ]) {
+    const { res, page } = await run("Item A", body);
+    assert.equal(res.statusCode, 200, body);
+    assert.equal(page.title, "Item A", body);
+  }
+  // present but blank still means cleared
+  const blank = await run(
+    "Item A",
+    '<page-break title="" item-id="item-a"></page-break><p>Body</p>',
+  );
+  assert.equal(blank.page.title, "New page");
+  // a page whose stored title is blank still gets the default
+  const none = await run(
+    "",
+    '<page-break item-id="item-a"></page-break><p>Body</p>',
+  );
+  assert.equal(none.page.title, "New page");
+});

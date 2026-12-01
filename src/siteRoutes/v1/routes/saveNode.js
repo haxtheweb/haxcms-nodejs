@@ -126,17 +126,27 @@ async function saveNode(req, res) {
         }
         for (var i in pageData) {
           let data = pageData[i];
-          // trap to ensure if front-end didnt send a UUID for id then we make it
-          // a page-break with no title, a blank one, or the text "null"
-          // saves the default title
-          if (isBlankPageTitle(toPlainText(data["attributes"]["title"]))) {
-            data["attributes"]["title"] = DEFAULT_PAGE_TITLE;
-          }
           // to avoid critical error in parsing, we defer to the POST's ID always
           // this also blocks multiple page breaks if it doesn't exist as we don't allow
           // the front end to dictate what gets created here
           if (!data["attributes"]["item-id"]) {
             data["attributes"]["item-id"] = bodyParams["node"]["id"];
+          }
+          // a page-break with no title attribute at all says nothing about
+          // the title: an existing page keeps its own (agents, imports and
+          // the API can send one). A blank title, or the text "null", is a
+          // title that was cleared and saves the default, as does a new page
+          // with none. Same rule in haxcms-php.
+          if (
+            !Object.prototype.hasOwnProperty.call(data["attributes"], "title")
+          ) {
+            const existing = site.loadNode(data["attributes"]["item-id"]);
+            if (existing && !isBlankPageTitle(existing.title)) {
+              data["attributes"]["title"] = existing.title;
+            }
+          }
+          if (isBlankPageTitle(toPlainText(data["attributes"]["title"]))) {
+            data["attributes"]["title"] = DEFAULT_PAGE_TITLE;
           }
           if (
             !data["attributes"]["path"] ||
