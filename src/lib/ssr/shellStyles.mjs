@@ -102,7 +102,7 @@ export function lightDomInPlace(html) {
 }
 
 // the "</template>" that closes a template whose content starts at `from`
-function matchingTemplateEnd(html, from) {
+export function matchingTemplateEnd(html, from) {
   let depth = 1;
   let at = from;
   while (at < html.length) {
