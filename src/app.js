@@ -84,6 +84,15 @@ const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
 const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
 const { stampDashboardBasePath } = require("./lib/dashboardBasePath.js");
+const {
+  buildDashboardModulepreloadPaths,
+  renderDashboardModulepreload,
+  replaceDashboardModulepreload,
+  inlineDashboardConnectionSettings,
+} = require("./lib/dashboardIndex.js");
+const {
+  buildConnectionSettings,
+} = require("./systemRoutes/v1/routes/connectionSettings.js");
 const { isDashboardRoutePath } = require("./lib/dashboardRoutes.js");
 const { legacySlugMatches } = require("./lib/slugRules.js");
 const {
@@ -1054,6 +1063,86 @@ function sendNonceIndex(res, req, absoluteFilePath) {
   }
 }
 
+// The dashboard's connection settings, built as the settings script would be
+// when the dashboard page loads it (its Referer is the dashboard's own URL),
+// or null when the page should keep loading it as a script. Tokens are left
+// out of the settings of a navigation from another site (Sec-Fetch-Site);
+// the script the page loads is same-origin and gets them, so the page keeps
+// the script in that case and signs in exactly as before.
+async function buildDashboardConnectionSettings(req) {
+  const trustedHost = HAXCMS.resolveTrustedHost(req);
+  if (!trustedHost) {
+    return null;
+  }
+  const pageUrl =
+    HAXCMS.resolveTrustedProtocol(req) +
+    "://" +
+    trustedHost +
+    getRequestPathWithoutQuery(req.originalUrl || req.url || "/");
+  const settings = await buildConnectionSettings(req, pageUrl);
+  if (!settings || settings.tokenReason === "sec-fetch-site") {
+    return null;
+  }
+  return settings;
+}
+
+// The dashboard page for a request: the base path it is served from, every
+// module app-hax loads before its first paint (lib/dashboardIndex.js) and its
+// connection settings. Returns the page and whether it carries tokens.
+async function buildDashboardIndexHtml(req, absoluteFilePath) {
+  let indexFile = fs.readFileSync(absoluteFilePath, "utf8");
+  indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
+  indexFile = replaceDashboardModulepreload(
+    indexFile,
+    renderDashboardModulepreload(
+      buildDashboardModulepreloadPaths(HAXCMS.getWCRegistryGraphJson(null)),
+      "./",
+    ),
+  );
+  let sensitive = false;
+  try {
+    const settings = await buildDashboardConnectionSettings(req);
+    if (settings) {
+      indexFile = inlineDashboardConnectionSettings(indexFile, settings.script);
+      sensitive = settings.sensitive;
+    }
+  } catch (e) {
+    // the page keeps loading the settings as a script
+    console.warn("Dashboard connection settings could not be inlined:", e);
+  }
+  return { indexFile: indexFile, sensitive: sensitive };
+}
+
+// Security (SEC-HEADERS): send the dashboard page with its inline scripts
+// stamped with the per-request CSP nonce. A page carrying tokens is no-store.
+async function sendDashboardIndex(req, res, absoluteFilePath) {
+  let page = null;
+  try {
+    page = await buildDashboardIndexHtml(req, absoluteFilePath);
+  } catch (e) {
+    console.warn(
+      "Runtime injection failed for dashboard index, falling back to static delivery:",
+      e,
+    );
+    sendNonceIndex(res, req, absoluteFilePath);
+    return;
+  }
+  let indexFile = page.indexFile;
+  if (process.env.NODE_ENV === "development") {
+    try {
+      indexFile = injectLinkedDevDedupingFix(indexFile);
+      indexFile = injectLinkedDevImportMap(indexFile);
+      indexFile = injectDevReloadScript(indexFile, currentPort);
+    } catch (e) {
+      console.warn("Development injection failed for dashboard index:", e);
+    }
+  }
+  // last so it covers all injected inline scripts too
+  indexFile = injectNonce(indexFile, req.haxcmsCspNonce);
+  setUncachedResponseHeaders(res, req, { sensitive: page.sensitive });
+  res.send(indexFile);
+}
+
 function injectLinkedDevImportMap(indexFile = "") {
   let output = String(indexFile || "");
   if (!linkedDevImportMapMarkup) {
@@ -1758,32 +1847,9 @@ const appReady = systemStructureContext().then((site) => {
         // the dashboard pages are HTML, whatever their path looks like
         // (index.php, search, createSite-step-1)
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        if (process.env.NODE_ENV === "development") {
-          try {
-            let indexFile = fs.readFileSync(
-              path.join(publicDir, "index.html"),
-              "utf8",
-            );
-            indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
-            indexFile = injectLinkedDevDedupingFix(indexFile);
-            indexFile = injectLinkedDevImportMap(indexFile);
-            indexFile = injectDevReloadScript(indexFile, currentPort);
-            // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
-            // (last so it covers all injected inline scripts too).
-            indexFile = injectNonce(indexFile, req.haxcmsCspNonce);
-            setUncachedResponseHeaders(res, req);
-            res.send(indexFile);
-            return;
-          } catch (e) {
-            console.warn(
-              "Runtime injection failed for dashboard index, falling back to static delivery:",
-              e,
-            );
-          }
-        }
-        // Security (SEC-HEADERS): non-dev dashboard index. Read+nonce+send so inline
-        // scripts are authorized under the nonce CSP (no 'unsafe-inline').
-        sendNonceIndex(res, req, path.join(publicDir, "index.html"));
+        sendDashboardIndex(req, res, path.join(publicDir, "index.html")).catch(
+          next,
+        );
       }
     });
     if (process.env.NODE_ENV === "development") {
@@ -2370,32 +2436,11 @@ const appReady = systemStructureContext().then((site) => {
           res.status(404);
         }
         res.setHeader("Content-Type", "text/html; charset=utf-8");
-        if (process.env.NODE_ENV === "development") {
-          try {
-            let indexFile = fs.readFileSync(
-              path.join(__dirname, "public", "index.html"),
-              "utf8",
-            );
-            indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
-            indexFile = injectLinkedDevDedupingFix(indexFile);
-            indexFile = injectLinkedDevImportMap(indexFile);
-            indexFile = injectDevReloadScript(indexFile, currentPort);
-            // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
-            // (last so it covers all injected inline scripts too).
-            indexFile = injectNonce(indexFile, req.haxcmsCspNonce);
-            setUncachedResponseHeaders(res, req);
-            res.send(indexFile);
-            return;
-          } catch (e) {
-            console.warn(
-              "Runtime injection failed for catch-all index, falling back to static delivery:",
-              e,
-            );
-          }
-        }
-        // Security (SEC-HEADERS): non-dev catch-all fallback — read+nonce+send so inline
-        // scripts are authorized under the nonce CSP (no 'unsafe-inline').
-        sendNonceIndex(res, req, path.join(__dirname, "public", "index.html"));
+        sendDashboardIndex(
+          req,
+          res,
+          path.join(__dirname, "public", "index.html"),
+        ).catch(next);
       } else {
         next();
       }

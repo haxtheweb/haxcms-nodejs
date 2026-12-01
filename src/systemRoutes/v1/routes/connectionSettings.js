@@ -136,13 +136,15 @@ function resolveSystemOperationPath(
  *   )
  * )
  */
-async function connectionSettings(req, res) {
-  // D6: token/JWT-bearing JS — never cached. Start from no-store for every
-  // early return; the final answer is relaxed to `private, no-cache` only
-  // when it embeds no token or JWT and the request carried no credentials
-  // (issues#3244: no-store here kept every page out of the bfcache).
-  setUncachedResponseHeaders(res, req, { sensitive: true });
-  res.setHeader("Content-Type", "application/javascript");
+/**
+ * Build the connection settings script for a request.
+ * @param {object} req the request the settings are for
+ * @param {string} referer the page the settings are for: the Referer of a
+ *   script request, or the dashboard page's own URL when the dashboard puts
+ *   the settings in its page (lib/dashboardIndex.js)
+ * @returns {Promise<{script: string, sensitive: boolean, tokenReason: string}>}
+ */
+async function buildConnectionSettings(req, referer) {
   // System API base path is always absolute (root-level), mirroring PHP
   // (HAXCMS.php appJWTConnectionSettings forces a leading slash). System
   // routes are not site-scoped; both backends serve them at
@@ -177,14 +179,9 @@ async function connectionSettings(req, res) {
   const trustedProtocol = HAXCMS.resolveTrustedProtocol(req);
   const trustedHost = HAXCMS.resolveTrustedHost(req);
   let refererDetails = null;
-  if (
-    req &&
-    req.headers &&
-    typeof req.headers.referer === "string" &&
-    req.headers.referer !== ""
-  ) {
+  if (typeof referer === "string" && referer !== "") {
     try {
-      refererDetails = new url.URL(req.headers.referer);
+      refererDetails = new url.URL(referer);
     } catch {
       refererDetails = null;
     }
@@ -357,11 +354,28 @@ async function connectionSettings(req, res) {
   ) {
     after = `window.appSettings.jwt = "${HAXCMS.getJWT(HAXCMS.superUser.name)}"`;
   }
-  setUncachedResponseHeaders(res, req, {
+  return {
+    script: `window.MicroFrontendRegistryConfig = window.MicroFrontendRegistryConfig || {};
+window.appSettings =${returnData};${after}`,
     sensitive: siteToken !== "" || userToken !== "" || after !== "",
-  });
-  res.send(`window.MicroFrontendRegistryConfig = window.MicroFrontendRegistryConfig || {};
-window.appSettings =${returnData};${after}`);
+    tokenReason: tokenDecision.reason,
+  };
+}
+
+async function connectionSettings(req, res) {
+  // D6: token/JWT-bearing JS — never cached. Start from no-store for every
+  // early return; the final answer is relaxed to `private, no-cache` only
+  // when it embeds no token or JWT and the request carried no credentials
+  // (issues#3244: no-store here kept every page out of the bfcache).
+  setUncachedResponseHeaders(res, req, { sensitive: true });
+  res.setHeader("Content-Type", "application/javascript");
+  const settings = await buildConnectionSettings(
+    req,
+    req && req.headers ? req.headers.referer : "",
+  );
+  setUncachedResponseHeaders(res, req, { sensitive: settings.sensitive });
+  res.send(settings.script);
 }
 
 module.exports = connectionSettings;
+module.exports.buildConnectionSettings = buildConnectionSettings;
