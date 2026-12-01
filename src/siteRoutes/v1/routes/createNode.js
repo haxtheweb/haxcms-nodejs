@@ -13,6 +13,7 @@ const { sanitizeHTMLForStorage } = require("../../../lib/sanitizeContent.js");
 const {
   materializeInlineImages,
 } = require("../../../lib/materializeInlineImages.js");
+const { cutPageImages } = require("../../../lib/pageImageCuts.js");
 const {
   getRequestHeaderValue,
   assertSiteFeature,
@@ -369,6 +370,9 @@ async function createNode(req, res) {
           }
         }
       }
+      // the framing cuts and simple-img variants the content asks for, the
+      // same as saveNode makes (haxtheweb/issues#3439); best effort
+      await cutPageImages(site.siteDirectory, alternateContent);
       let createdPage = site.loadNode(item.id);
       if (createdPage) {
         site.writePageAlternateFormats(createdPage, alternateContent);
