@@ -5,8 +5,10 @@
 // - the home page (/) is the page the front end's router shows there:
 //   homePageId when it is set and published, else the first page in outline
 //   order; site.json's first entry can be a child page
-// - a page below the site root points its "./" preload hints at the root:
-//   the preload scanner fetches them before the script-written <base> exists
+// - a page below the site root writes its "./" preload hints by script after
+//   the script-written <base>: the preload scanner would fetch them against
+//   the page's folder, and no fixed relative href works for both the scanner
+//   and the parser once the site sits in a folder (/repo/, /sites/<name>/)
 // haxcms-php tests the same home page cases (OutlineUpkeepHomePageTest.php);
 // it writes a real <base> into the page on the server, so its hints already
 // resolve from the site root.
@@ -82,34 +84,70 @@ test("upToSiteRoot counts the folders between a page's address and the root", ()
   assert.equal(upToSiteRoot("menu/specials/index.html"), "../../");
 });
 
-test("rootPageHints moves only ./ preload and modulepreload hints", () => {
+test("rootPageHints writes a nested page's ./ hints by script after the <base>", () => {
   const head = [
+    "<script>document.write(\"<base href='/repo/' />\");</script>",
     '<link rel="preload" href="./build.js" as="script" />',
     '<link rel="modulepreload" href="./build/es6/x.js" crossorigin="anonymous" />',
     "<link rel='preload' href='./wc-registry.json' as='fetch' />",
     '<link rel="preload" href="https://cdn.hax.cloud/cdn/wc-registry.json" as="fetch" />',
     '<link rel="preload" href="../already.js" as="script" />',
+    '<link rel="preload" data-haxcms-cdn-href="./build.js" as="script" />',
     '<link rel="stylesheet" href="./styles.css" />',
-    '<link rel="llms" href="llms.txt" />',
     '<script src="./build.js"></script>',
     '<a href="./pages/x">x</a>',
   ].join("\n");
-  const out = rootPageHints(head, "../../").split("\n");
-  assert.equal(
-    out[0],
-    '<link rel="preload" href="../../build.js" as="script" />',
+  const out = rootPageHints(head, "../../");
+  // the scanner sees none of the ./ hints as tags in the markup...
+  const markup = out.replace(
+    /<script data-haxcms-page-hints>.*?<\/script>/,
+    "",
   );
-  assert.equal(
-    out[1],
-    '<link rel="modulepreload" href="../../build/es6/x.js" crossorigin="anonymous" />',
+  assert.equal(markup.indexOf(' href="./build.js"'), -1);
+  assert.equal(markup.indexOf("href='./wc-registry.json'"), -1);
+  // ...one script writes them, unchanged, after the <base> script
+  const m = out.match(
+    /<script data-haxcms-page-hints>document\.write\((".*?")\);<\/script>/,
   );
+  assert.ok(m, out);
+  assert.ok(out.indexOf(m[0]) > out.indexOf("<base"));
+  assert.equal(m[1].indexOf("<"), -1, "no raw < inside the script");
   assert.equal(
-    out[2],
-    "<link rel='preload' href='../../wc-registry.json' as='fetch' />",
+    JSON.parse(m[1]),
+    '<link rel="preload" href="./build.js" as="script" />' +
+      '<link rel="modulepreload" href="./build/es6/x.js" crossorigin="anonymous" />' +
+      "<link rel='preload' href='./wc-registry.json' as='fetch' />",
   );
-  // absolute, already relative, non-hint and non-link markup are left alone
-  for (let i = 3; i < out.length; i++) {
-    assert.equal(out[i], head.split("\n")[i]);
+  // absolute, already relative, deferred CDN, non-hint and non-link markup
+  // stay as they were
+  for (const kept of head.split("\n").slice(4)) {
+    assert.ok(out.indexOf(kept) !== -1, kept);
   }
+  // a root page, or a page with no script-written <base>, is unchanged
   assert.equal(rootPageHints(head, ""), head);
+  const realBase = head.replace(
+    /<script>document[^\n]*/,
+    '<base href="/repo/" />',
+  );
+  assert.equal(rootPageHints(realBase, "../"), realBase);
+});
+
+test("a written hint resolves against the <base> the page set, at any host prefix", () => {
+  // what the parser does with the written tag: read it once <base> exists
+  const out = rootPageHints(
+    '<script>document.write("<base href=\'/repo/\' />");</script>\n<link rel="preload" href="./build.js" />',
+    "../",
+  );
+  const written = JSON.parse(
+    out.match(/document\.write\((".*?")\);<\/script>$/)[1],
+  );
+  const href = written.match(/href="([^"]+)"/)[1];
+  for (const [page, base] of [
+    ["https://x.github.io/repo/menu/specials", "https://x.github.io/repo/"],
+    ["https://x.github.io/repo/menu/specials/", "https://x.github.io/repo/"],
+    ["http://localhost/sites/pizza/menu/", "http://localhost/sites/pizza/"],
+    ["https://pizza.example/menu/specials", "https://pizza.example/"],
+  ]) {
+    assert.equal(new URL(href, base).href, base + "build.js", page);
+  }
 });
