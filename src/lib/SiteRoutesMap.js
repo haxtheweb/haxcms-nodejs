@@ -82,6 +82,7 @@ const v1ViewsRoutes = require('../siteRoutes/v1/views.js');
 const v1BlocksRoutes = require('../siteRoutes/v1/blocks.js');
 const v1ThemesRoutes = require('../siteRoutes/v1/themes.js');
 const v1SiteRoutes = require('../siteRoutes/v1/site.js');
+const v1SiteDetailsRoutes = require('../siteRoutes/v1/siteDetails.js');
 const v1ContentRoutes = require('../siteRoutes/v1/content.js');
 const v1ContentBlockRoutes = require('../siteRoutes/v1/contentBlocks.js');
 const v1LinkCheckRoutes = require('../siteRoutes/v1/linkChecks.js');
@@ -210,6 +211,12 @@ addRouteHandler(
   'patch',
   'v1/site/seo',
   v1SiteRoutes.updateSiteSeo,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  'patch',
+  'v1/site/details',
+  v1SiteDetailsRoutes.updateSiteDetails,
 );
 addRouteHandler(
   SiteRoutesMap,
