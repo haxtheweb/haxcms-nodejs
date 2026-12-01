@@ -107,3 +107,73 @@ test("unknown or missing operations are refused", async () => {
     assert.equal(site.calls.save, 0);
   }
 });
+
+test("setImage changes only the banner, through the URL filter", async () => {
+  const site = fakeSite();
+  site.manifest.metadata.theme.variables.imageAlt = "Old alt";
+  const before = JSON.parse(JSON.stringify(site.manifest));
+  const r = await applySiteDetailOperation(site, {
+    operation: "setImage",
+    image: "  files/banner-2.jpg ",
+  });
+  const vars = site.manifest.metadata.theme.variables;
+  assert.equal(vars.image, "files/banner-2.jpg");
+  assert.equal(vars.imageAlt, "Old alt");
+  assert.equal(r.site.image, "files/banner-2.jpg");
+  // nothing else moved
+  const after = JSON.parse(JSON.stringify(site.manifest));
+  delete after.metadata.theme.variables.image;
+  delete before.metadata.theme.variables.image;
+  delete after.metadata.site.updated;
+  delete before.metadata.site.updated;
+  assert.deepEqual(after, before);
+  assert.deepEqual(site.calls.commit, ["Site operation: setImage"]);
+});
+
+test("setImage refuses script and data addresses instead of storing them", async () => {
+  for (const image of ["javascript:alert(1)", "data:text/html;base64,AA"]) {
+    const site = fakeSite();
+    await assert.rejects(
+      applySiteDetailOperation(site, { operation: "setImage", image }),
+      (e) => e.status === 400,
+    );
+    assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
+    assert.equal(site.calls.save, 0);
+  }
+  await assert.rejects(
+    applySiteDetailOperation(fakeSite(), { operation: "setImage" }),
+    (e) => e.status === 400,
+  );
+});
+
+test("an empty setImage removes the banner and its alt text", async () => {
+  const site = fakeSite();
+  site.manifest.metadata.theme.variables.imageAlt = "Old alt";
+  await applySiteDetailOperation(site, { operation: "setImage", image: "" });
+  const vars = site.manifest.metadata.theme.variables;
+  assert.equal("image" in vars, false);
+  assert.equal("imageAlt" in vars, false);
+  assert.equal(vars.icon, "av:album");
+});
+
+test("setImageAlt stores plain text and allows empty", async () => {
+  const site = fakeSite();
+  await applySiteDetailOperation(site, {
+    operation: "setImageAlt",
+    imageAlt: "  Sunset & <b>hills</b> ",
+  });
+  assert.equal(
+    site.manifest.metadata.theme.variables.imageAlt,
+    "Sunset & hills",
+  );
+  assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
+  await applySiteDetailOperation(site, {
+    operation: "setImageAlt",
+    imageAlt: "",
+  });
+  assert.equal(site.manifest.metadata.theme.variables.imageAlt, "");
+  await assert.rejects(
+    applySiteDetailOperation(site, { operation: "setImageAlt" }),
+    (e) => e.status === 400,
+  );
+});

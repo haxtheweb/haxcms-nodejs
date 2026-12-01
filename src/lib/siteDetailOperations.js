@@ -1,6 +1,9 @@
 const stripTagsImport = require("locutus/php/strings/strip_tags");
 const strip_tags = stripTagsImport.strip_tags || stripTagsImport;
-const { sanitizeMetadataValue } = require("./sanitizeContent.js");
+const {
+  sanitizeMetadataValue,
+  sanitizeURLValue,
+} = require("./sanitizeContent.js");
 const { createStatusError } = require("./nodeDetailOperations.js");
 
 /**
@@ -14,11 +17,18 @@ const { createStatusError } = require("./nodeDetailOperations.js");
  * - only the named field (and metadata.site.updated) changes
  * - the site title is trimmed and can never be blank
  * - an empty description is allowed; an empty icon removes the icon
+ * - the banner image (theme.variables.image) is tag-free and passes the
+ *   shared URL allow-list (no script or data addresses); an empty value
+ *   removes the banner and its alt text, and a value that does not pass is
+ *   refused, not stored as empty
+ * - banner alt text is plain text; it can be empty (a decorative banner)
  */
 const SITE_DETAIL_OPERATIONS = new Set([
   "setTitle",
   "setDescription",
   "setIcon",
+  "setImage",
+  "setImageAlt",
 ]);
 
 function ensureThemeVariables(site) {
@@ -48,6 +58,8 @@ function siteDetailsSummary(site) {
     title: site.manifest.title || "",
     description: site.manifest.description || "",
     icon: variables.icon || "",
+    image: variables.image || "",
+    imageAlt: variables.imageAlt || "",
     updated:
       site.manifest.metadata && site.manifest.metadata.site
         ? site.manifest.metadata.site.updated
@@ -98,6 +110,42 @@ async function applySiteDetailOperation(site, details = {}) {
       } else {
         delete variables.icon;
       }
+      break;
+    }
+    case "setImage": {
+      if (
+        !has("image") ||
+        (details.image !== null && typeof details.image !== "string")
+      ) {
+        throw createStatusError(400, "image is required for setImage");
+      }
+      const variables = ensureThemeVariables(site);
+      const raw = details.image === null ? "" : details.image.trim();
+      if (raw === "") {
+        delete variables.image;
+        delete variables.imageAlt;
+        break;
+      }
+      // strip_tags then the shared URL allow-list, the same steps as
+      // haxcms-php (the two full saves filter differently; this does not)
+      const image = sanitizeURLValue(strip_tags(raw).trim(), "");
+      if (!image) {
+        throw createStatusError(
+          400,
+          "image must be a file path or web address",
+        );
+      }
+      variables.image = image;
+      break;
+    }
+    case "setImageAlt": {
+      if (!has("imageAlt") || typeof details.imageAlt !== "string") {
+        throw createStatusError(400, "imageAlt is required for setImageAlt");
+      }
+      const variables = ensureThemeVariables(site);
+      // plain text like setDescription: tags stripped, not entity-encoded
+      // (the theme escapes it when it draws the alt attribute)
+      variables.imageAlt = strip_tags(details.imageAlt).trim();
       break;
     }
   }
