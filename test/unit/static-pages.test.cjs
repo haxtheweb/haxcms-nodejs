@@ -1559,6 +1559,43 @@ test("drawn pages keep the elements drawn inside the theme from starting", async
       ["connected", "drawn"],
       ["attr", "drawn", "defer-hydration", null],
     ]);
+    // an element the server drew clears that copy right before its first
+    // render, and Lit renders at the end of the emptied root
+    class Drawable {
+      createRenderRoot() {
+        this.renderOptions = { renderBefore: "server's first child" };
+        return this.shadowRoot;
+      }
+      update() {
+        calls.push(["update", this.name, this.renderOptions.renderBefore]);
+      }
+    }
+    class DrawnLit extends Drawable {}
+    const sandbox3 = {};
+    sandbox3.globalThis = sandbox3;
+    vm.runInNewContext(code, sandbox3);
+    sandbox3.litElementHydrateSupport({ LitElement: DrawnLit });
+    const cleared = [];
+    const drawnContent = new DrawnLit();
+    drawnContent.name = "content";
+    drawnContent.shadowRoot = {
+      replaceChildren: () => cleared.push("content"),
+    };
+    drawnContent.createRenderRoot();
+    drawnContent.update();
+    drawnContent.update();
+    assert.deepEqual(cleared, ["content"]);
+    assert.deepEqual(calls.slice(-2), [
+      ["update", "content", null],
+      ["update", "content", null],
+    ]);
+    // one with no shadow root yet (drawn in the browser) is left alone
+    const plain = new DrawnLit();
+    plain.name = "plain";
+    plain.shadowRoot = null;
+    plain.createRenderRoot();
+    plain.update();
+    assert.deepEqual(cleared, ["content"]);
     // a hook someone else set first is left alone
     const other = () => {};
     const sandbox2 = { litElementHydrateSupport: other };
@@ -1660,5 +1697,69 @@ test("a theme's sidebar query opens or closes its navigation before the first pa
     const team = byPath(pages, "about/team/index.html").html;
     assert.equal(team.indexOf("data-haxcms-ssr-size"), -1);
     assert.equal(team.indexOf("sidebar-open"), -1);
+  });
+});
+
+test("drawn page content replaces the page's markup; anything else keeps it", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item, content }) => {
+        if (item.id === "item-about") {
+          return {
+            shadow: SHADOW,
+            content:
+              '<x-drawn><template shadowrootmode="open"><p>d</p></template></x-drawn>' +
+              content,
+          };
+        }
+        if (item.id === "item-team") {
+          return { shadow: SHADOW, content: "<script>alert(1)</script>" };
+        }
+        return { shadow: SHADOW, content: 5 };
+      },
+    });
+    const about = byPath(pages, "about/index.html").html;
+    assert.ok(
+      about.indexOf(
+        '<x-drawn><template shadowrootmode="open"><p>d</p></template></x-drawn>',
+      ) !== -1,
+    );
+    assert.ok(about.indexOf("<h2>Who</h2>") !== -1);
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.equal(team.indexOf("alert(1)"), -1);
+  });
+});
+
+test("site chrome goes first in the body of drawn pages, then is marked read", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) =>
+        item.id === "item-team" ? null : SHADOW,
+      siteChrome: "<hax-network-bar data-haxcms-network></hax-network-bar>",
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const body = /<body[^>]*>/.exec(about);
+    const after = about.substring(body.index + body[0].length);
+    assert.ok(
+      after.startsWith(
+        "<hax-network-bar data-haxcms-network></hax-network-bar><script data-haxcms-ssr-chrome>",
+      ),
+    );
+    // a page without a drawn theme doesn't get it
+    assert.equal(
+      byPath(pages, "about/team/index.html").html.indexOf(
+        "data-haxcms-network",
+      ),
+      -1,
+    );
+    // markup with a script or document tags is left out
+    const unsafe = await renderStaticPages(site, {
+      renderShell: async () => SHADOW,
+      siteChrome: "<x-bar></x-bar><script>alert(1)</script>",
+    });
+    assert.equal(
+      byPath(unsafe, "about/index.html").html.indexOf("<x-bar>"),
+      -1,
+    );
   });
 });
