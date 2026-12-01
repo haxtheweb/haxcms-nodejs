@@ -40,6 +40,16 @@ test("installInertDom adds the browser surface Lit SSR's shim lacks", async () =
   assert.equal(target.document.querySelector(), "kept");
   assert.equal(target.document.body, undefined);
   assert.equal(new FakeElement().querySelector("a"), null);
+  // <html> is an element of the inert kind; one already there is kept
+  assert.ok(target.document.documentElement instanceof FakeElement);
+  assert.equal(target.document.documentElement.closest("x"), null);
+  const own = {};
+  const withHtml = {
+    HTMLElement: FakeElement,
+    document: { documentElement: own },
+  };
+  installInertDom(withHtml);
+  assert.equal(withHtml.document.documentElement, own);
 });
 
 test("installInertDom gives elements inert children, classes and styles", async () => {
