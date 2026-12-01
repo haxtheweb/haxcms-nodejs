@@ -524,6 +524,8 @@ function defaultIconPath(height, width) {
   return "assets/icon-" + height + "x" + width + ".png";
 }
 
+// the no-git-identity warning is printed once per process
+let gitFallbackIdentityWarned = false;
 class HAXCMSSite {
   constructor() {
     this.name;
@@ -1026,9 +1028,13 @@ class HAXCMSSite {
       previous[key] = process.env[key];
       process.env[key] = fallback[key];
     });
-    console.warn(
-      'HAXcms: no git identity configured; committing as "HAXcms <haxcms@localhost>". Set git config user.name and user.email to use your own.',
-    );
+    // said once per process: every commit uses this when there is no identity
+    if (!gitFallbackIdentityWarned) {
+      gitFallbackIdentityWarned = true;
+      console.warn(
+        'HAXcms: no git identity configured; committing as "HAXcms <haxcms@localhost>". Set git config user.name and user.email to use your own.',
+      );
+    }
     return () => {
       keys.forEach((key) => {
         if (previous[key] === undefined) {
@@ -1588,7 +1594,18 @@ class HAXCMSSite {
         await git.init();
       }
       await git.add();
-      await git.commit(safeMsg);
+      // a machine with no git identity (a fresh container, CI, a server
+      // account) gets the same placeholder site creation uses, for this
+      // commit only; without it every change after the first commit failed
+      // quietly and never reached the site's history
+      const restoreGitIdentity = await this.gitFallbackIdentity(
+        this.siteDirectory,
+      );
+      try {
+        await git.commit(safeMsg);
+      } finally {
+        restoreGitIdentity();
+      }
       // commit should execute the automatic push flag if it's on
       if (
         this.manifest.metadata.site.git.autoPush &&

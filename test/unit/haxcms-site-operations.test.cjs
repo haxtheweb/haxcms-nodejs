@@ -1068,6 +1068,70 @@ test("gitFallbackIdentity supplies and then restores a placeholder identity", as
   }
 });
 
+// every commit, not only site creation, works with no git identity: a CLI or
+// server change on a fresh container used to stay staged and never reach the
+// site's history (the error was swallowed)
+test("gitCommit commits as the placeholder identity when none is configured", async () => {
+  const keys = [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "EMAIL",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+  ];
+  const saved = {};
+  keys.forEach((key) => {
+    saved[key] = process.env[key];
+  });
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  const site = await HAXCMS.loadSite("unit-site");
+  try {
+    keys.forEach((key) => {
+      delete process.env[key];
+    });
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
+    process.env.GIT_CONFIG_GLOBAL = path.join(tempRoot, "empty-gitconfig");
+    // the repo's own config may carry an identity from site creation
+    await execFile("git", ["config", "--unset-all", "user.name"], {
+      cwd: site.siteDirectory,
+    }).catch(() => {});
+    await execFile("git", ["config", "--unset-all", "user.email"], {
+      cwd: site.siteDirectory,
+    }).catch(() => {});
+    fs.writeFileSync(
+      path.join(site.siteDirectory, "no-identity-marker.txt"),
+      "changed",
+    );
+    await site.gitCommit("No identity change");
+    const log = await execFile(
+      "git",
+      ["--no-pager", "log", "-1", "--format=%an <%ae>|%s"],
+      { cwd: site.siteDirectory },
+    );
+    const [author, subject] = log.stdout.trim().split("|");
+    assert.equal(author, "HAXcms <haxcms@localhost>");
+    assert.ok(subject.indexOf("No identity change") !== -1, subject);
+    const status = await execFile("git", ["status", "--porcelain"], {
+      cwd: site.siteDirectory,
+    });
+    assert.equal(status.stdout.trim(), "", "nothing left staged");
+    // the placeholder is never left in the environment
+    assert.equal(process.env.GIT_AUTHOR_EMAIL, undefined);
+  } finally {
+    console.warn = originalWarn;
+    keys.forEach((key) => {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    });
+  }
+});
+
 test("lunrSearchIndex and cleanSearchData build the search corpus", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const index = await site.lunrSearchIndex(site.manifest.items);

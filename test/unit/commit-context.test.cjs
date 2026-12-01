@@ -398,6 +398,7 @@ describe("HAXCMSSite.gitCommit()", () => {
       siteDirectory: dir,
       manifest: { metadata: { site: { git: {} } } },
       gitTest: async () => "git version test",
+      gitFallbackIdentity: HAXCMSSite.prototype.gitFallbackIdentity,
     };
   }
 

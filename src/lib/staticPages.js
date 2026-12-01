@@ -82,6 +82,8 @@ const {
 } = require("./indexMarkup.js");
 const { trimLeadingSlashes, trimTrailingSlashes } = require("./linearText.js");
 const { resolveContainedPath } = require("./pathConfinement.js");
+const { homePageItem } = require("./outlineUpkeep.js");
+const { upToSiteRoot, rootPageHints } = require("./pageFolderHints.js");
 const { getLicense } = require("./licenses.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
@@ -1135,7 +1137,8 @@ async function renderStaticPages(site, options = {}) {
   }
 
   const pages = [];
-  const home = site.manifest.items[0];
+  // the page the router shows at / (homePageId, else first in outline order)
+  const home = homePageItem(site.manifest);
   pages.push({
     path: "index.html",
     html: await renderPage(
@@ -1220,6 +1223,15 @@ async function renderStaticPages(site, options = {}) {
       path: "llms.txt",
       html: site.getLLMSTxt(domain, { staticHost: true }),
     });
+  }
+  // a page file below the site root (menu/specials/index.html served at
+  // /menu/specials/, menu/specials.html at /menu/specials) points its "./"
+  // preload hints at the site root: the preload scanner fetches them from
+  // the page's folder before the route script has set the <base>
+  for (let i = 0; i < pages.length; i++) {
+    if (/\.html$/.test(pages[i].path) && typeof pages[i].html === "string") {
+      pages[i].html = rootPageHints(pages[i].html, upToSiteRoot(pages[i].path));
+    }
   }
   return pages;
 }

@@ -254,6 +254,39 @@ function adoptChildren(items = [], deleted = null) {
   return children;
 }
 
+/**
+ * The page a site's home address (/) shows, by the rule the front end's
+ * router uses: the site's homePageId when that page exists and is published,
+ * otherwise the first page a reader sees in the outline (the top-level page
+ * with the lowest order). site.json lists pages in any order (an import
+ * writes children before parents), so its first entry is not the home page.
+ * With no top-level page at all, the first entry, as before. Mirrors
+ * haxcms-php OutlineUpkeep::homePageItem.
+ */
+function homePageItem(manifest) {
+  const items = manifest && Array.isArray(manifest.items) ? manifest.items : [];
+  if (items.length === 0) {
+    return null;
+  }
+  const site =
+    manifest.metadata && manifest.metadata.site ? manifest.metadata.site : {};
+  if (site.homePageId) {
+    const configured = items.find(
+      (item) => item && String(item.id) === String(site.homePageId),
+    );
+    if (
+      configured &&
+      !(configured.metadata && configured.metadata.published === false)
+    ) {
+      return configured;
+    }
+  }
+  const top = sortedSiblings(items, null).filter(
+    (item) => item.id !== undefined && item.id !== null,
+  );
+  return top.length > 0 ? top[0] : items[0];
+}
+
 function isLocked(page) {
   return !!(
     page &&
@@ -273,4 +306,5 @@ module.exports = {
   syncIndentToDepth,
   adoptChildren,
   isLocked,
+  homePageItem,
 };
