@@ -372,15 +372,23 @@ function fontPreloads(css, page) {
  * This runs while the page is read, before the theme's shadow root is
  * attached (so no paint shows it unsized), measures the builder the theme
  * fills, sets the same attributes the theme will, and removes itself.
+ * A theme whose navigation starts closed below a width (sidebarMediaQuery,
+ * a max-width in px) gets sidebar-open set the way its code will set it.
  * Without JavaScript nothing changes. Only numbers from the renderer go in.
- * @param {{sm, md, lg, xl, menu}} responsive the theme's breakpoints and
- *   whether it has the mobile menu
+ * @param {{sm, md, lg, xl, menu, sidebar}} responsive the theme's
+ *   breakpoints, whether it has the mobile menu, and its sidebar query
  * @returns {string} the script, or "" when there is nothing usable
  */
 function sizingScript(responsive) {
   if (!responsive || typeof responsive !== "object") {
     return "";
   }
+  // where the navigation starts closed: only "(max-width: <n>px)"
+  const sidebar =
+    typeof responsive.sidebar === "string" &&
+    /^\(max-width: \d{1,5}px\)$/.test(responsive.sidebar)
+      ? responsive.sidebar
+      : "";
   const points = ["sm", "md", "lg", "xl"].map((key) => responsive[key]);
   const usable = points.every(
     (value, i) =>
@@ -389,20 +397,30 @@ function sizingScript(responsive) {
       value < 100000 &&
       (i === 0 || value > points[i - 1]),
   );
-  if (!usable) {
+  if (!usable && !sidebar) {
     return "";
   }
-  const [sm, md, lg, xl] = points;
-  const menu = responsive.menu === true;
+  let code = "";
+  if (usable) {
+    const [sm, md, lg, xl] = points;
+    const menu = responsive.menu === true;
+    code +=
+      "var w=t.parentNode.getBoundingClientRect().width;" +
+      `var z=w<${sm}?"xs":w<${md}?"sm":w<${lg}?"md":w<${xl}?"lg":"xl";` +
+      't.setAttribute("responsive-width",String(Math.round(w)));' +
+      't.setAttribute("responsive-size",z);' +
+      (menu
+        ? 'if(z==="xs"||z==="sm"){t.removeAttribute("menu-open")}else{t.setAttribute("menu-open","")}'
+        : "");
+  }
+  if (sidebar) {
+    code +=
+      `if(globalThis.matchMedia&&globalThis.matchMedia("${sidebar}").matches){` +
+      't.removeAttribute("sidebar-open")}else{t.setAttribute("sidebar-open","")}';
+  }
   return (
     "<script data-haxcms-ssr-size>(function(s){var t=s.parentNode;try{" +
-    "var w=t.parentNode.getBoundingClientRect().width;" +
-    `var z=w<${sm}?"xs":w<${md}?"sm":w<${lg}?"md":w<${xl}?"lg":"xl";` +
-    't.setAttribute("responsive-width",String(Math.round(w)));' +
-    't.setAttribute("responsive-size",z);' +
-    (menu
-      ? 'if(z==="xs"||z==="sm"){t.removeAttribute("menu-open")}else{t.setAttribute("menu-open","")}'
-      : "") +
+    code +
     "}finally{s.remove()}})(document.currentScript)</script>"
   );
 }
@@ -1012,6 +1030,15 @@ async function renderStaticPages(site, options = {}) {
       attributes["data-palette"] = drawn.palette;
     }
     Object.assign(attributes, reflectedAttributes(drawn.reflected, attributes));
+    // a theme with a sidebar query draws its navigation open (as on a wide
+    // screen, and without JavaScript); the sizing script closes it below
+    // the query's width, before the first paint
+    if (
+      sizing.indexOf("sidebar-open") !== -1 &&
+      attributes["sidebar-open"] === undefined
+    ) {
+      attributes["sidebar-open"] = "";
+    }
     return {
       element: theme.element,
       attributes,

@@ -1514,3 +1514,56 @@ test("the attributes a drawn theme reflected go on its host, only plain ones", a
     }
   });
 });
+
+test("a theme's sidebar query opens or closes its navigation before the first paint", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async ({ item }) => ({
+        shadow: SHADOW,
+        responsive:
+          item.id === "item-team"
+            ? { sidebar: '(max-width: 1px)"); alert(1); ("' }
+            : { sidebar: "(max-width: 1024px)" },
+      }),
+    });
+    const about = byPath(pages, "about/index.html").html;
+    // open as drawn, for wide screens and without JavaScript
+    assert.ok(
+      about.indexOf(
+        '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready sidebar-open>',
+      ) !== -1,
+    );
+    const tag = '<script data-haxcms-ssr-size nonce="">';
+    const start = about.indexOf(tag);
+    const code = about.slice(
+      start + tag.length,
+      about.indexOf("</script>", start),
+    );
+    for (const [matches, open] of [
+      [true, false],
+      [false, true],
+    ]) {
+      const attrs = { "sidebar-open": "" };
+      const asked = [];
+      const theme = {
+        setAttribute: (n, v) => (attrs[n] = v),
+        removeAttribute: (n) => delete attrs[n],
+      };
+      vm.runInNewContext(code, {
+        document: { currentScript: { parentNode: theme, remove: () => {} } },
+        globalThis: {
+          matchMedia: (q) => {
+            asked.push(q);
+            return { matches };
+          },
+        },
+      });
+      assert.deepEqual(asked, ["(max-width: 1024px)"]);
+      assert.equal("sidebar-open" in attrs, open);
+    }
+    // anything but a plain max-width writes no script and no attribute
+    const team = byPath(pages, "about/team/index.html").html;
+    assert.equal(team.indexOf("data-haxcms-ssr-size"), -1);
+    assert.equal(team.indexOf("sidebar-open"), -1);
+  });
+});
