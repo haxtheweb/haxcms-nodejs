@@ -18,7 +18,7 @@
 // Writes go to a temp file and are renamed into place so a server process never
 // reads a half-written file the CLI is producing (and vice versa).
 //
-// Constraints honored: CommonJS, no optional chaining, no new dependencies.
+// Constraints honored: CommonJS, no new dependencies.
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
