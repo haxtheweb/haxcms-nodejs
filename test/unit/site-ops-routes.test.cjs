@@ -166,7 +166,8 @@ describe("downloadSite route", () => {
       "../../wc-registry.json",
       path.join(siteDirectory, "wc-registry.json"),
     );
-    // the babel targets sit outside this layout, so this one already dangles
+    // an older site's link to a retired legacy-browser shim (site-contract.json);
+    // its target sits outside this layout, so it dangles
     fs.symlinkSync(
       "../../../babel/babel-top.js",
       path.join(siteDirectory, "assets", "babel-top.js"),
