@@ -5659,8 +5659,9 @@ class HAXCMSClass {
         // write no .user, so a later start without runtime credentials seeds
         // an admin whose password is actually handed off. Embedded hosts
         // (haxcms-browser) start this way on every boot (haxtheweb/issues#3452).
-        this.superUser = { name: "admin", password: "" };
-        this.user = { name: "admin", password: "" };
+        // Applied here, so there is never a user without a password to sign
+        // in as; the call below applies the same credentials again.
+        this.applyRuntimeCredentialOverride();
       } else {
         this.seedDefaultUser();
       }
