@@ -1,5 +1,6 @@
 const sessionRoutes = require("../systemRoutes/v1/session.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
+const archivedSitesRoutes = require("../systemRoutes/v1/routes/archivedSites.js");
 const discoveryApiRoute = require("../systemRoutes/discovery/api.js");
 const discoveryOpenapiRoute = require("../systemRoutes/discovery/openapi.js");
 const settingsRoutes = require("../systemRoutes/v1/settings.js");
@@ -78,6 +79,18 @@ addRouteHandler(
   "post",
   "sites/:siteName/archive",
   lifecycleRoutes.archiveSite,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "archived-sites",
+  archivedSitesRoutes.listArchivedSites,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "archived-sites/:archivedName/restore",
+  archivedSitesRoutes.restoreArchivedSite,
 );
 addRouteHandler(
   SystemRoutesMap,
