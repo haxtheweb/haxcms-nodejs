@@ -10,7 +10,7 @@
 //
 // haxcms-php answers the same envelope (SiteRouteUtils::invokeRouteHandler).
 //
-// CommonJS, no optional chaining.
+// CommonJS.
 
 const ROUTE_HANDLER_ERROR_MESSAGE = "Server error";
 const LOG_LABEL_MAX = 120;
