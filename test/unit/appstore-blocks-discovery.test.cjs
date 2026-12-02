@@ -156,16 +156,19 @@ describe('HAXAppStoreService.loadBaseAppStore', () => {
   })
 })
 
-describe('HAXAppStoreService.loadBaseStax', () => {
-  test('returns the example lesson stax with h2, p, and video-player items', () => {
-    const stax = AppStoreService.loadBaseStax()
-    assert.equal(stax.length, 1)
-    assert.equal(stax[0].details.title, 'Example Lesson')
-    const tags = stax[0].stax.map((item) => item.tag)
-    assert.deepEqual(tags, ['h2', 'p', 'video-player'])
-    const video = stax[0].stax[2]
-    assert.ok(video.properties.source.indexOf('youtube.com') !== -1)
-    assert.equal(video.properties.iframed, true)
+describe('HAXAppStoreService built-in templates', () => {
+  test('ships no built-in stax templates', () => {
+    assert.equal(typeof AppStoreService.loadBaseStax, 'undefined')
+  })
+
+  test('the system setup boilerplate config ships an empty stax list', () => {
+    const config = JSON.parse(
+      require('fs').readFileSync(
+        require('path').join(__dirname, '../../src/boilerplate/systemsetup/config.json'),
+        'utf8',
+      ),
+    )
+    assert.deepEqual(config.appStore.stax, [])
   })
 })
 
@@ -269,9 +272,8 @@ describe('generateAppStore', () => {
     )
     // site token forwarded to the broker
     assert.equal(nasa.connection.headers['X-HAXCMS-Site-Token'], 'token')
-    // stax/autoloader fall back to base defaults
-    assert.equal(res.body.stax.length, 1)
-    assert.equal(res.body.stax[0].details.title, 'Example Lesson')
+    // no stax configured: no templates; autoloader falls back to base defaults
+    assert.deepEqual(res.body.stax, [])
     assert.deepEqual(res.body.autoloader, ['grid-plate'])
     // Local files app rides along with the site API endpoint
     const localFiles = appByTitle(res.body, 'Local files')
