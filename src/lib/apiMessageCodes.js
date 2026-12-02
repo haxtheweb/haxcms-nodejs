@@ -10,7 +10,7 @@
 // PHP backend and the front end use). A handler can also set `code` and
 // `params` itself; those are never overwritten.
 //
-// Constraints honored: CommonJS, no optional chaining.
+// Constraints honored: CommonJS.
 
 const catalog = require("./haxcmsApiCodes.json");
 // Feature-local contract additions remain separate from the generated shared

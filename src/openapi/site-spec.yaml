@@ -736,6 +736,50 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /x/api/v1/site/page-check:
+    post:
+      tags:
+        - reports
+      operationId: reportSitePageCheck
+      summary: Store page check results for pages of this site
+      description: >-
+        Page check runs in the browser; this stores what it found so the
+        workbench can show it (haxtheweb/issues#3455). The editor reports a
+        page after it saves (source "save") and a site Insights scan reports
+        every page it scanned (source "insights"). Each reported page's
+        counts replace what was stored for it. Ids that are not pages of this
+        site are ignored. The record is kept per site UUID in the private
+        config cascade, outside the site folder, so it is never cloned,
+        committed or published. Answers the site's rolled-up status.
+      security:
+        - bearerAuth: []
+          siteTokenHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PageCheckReport"
+      responses:
+        "200":
+          description: The site's page check status after the report
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ApiEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/PageCheckStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /x/api/v1/site/appearance:
     patch:
       tags:
@@ -911,7 +955,7 @@ paths:
       tags:
         - site
       operationId: updateSiteDetails
-      summary: Update one site field (title, description, icon, banner or author)
+      summary: Update one site field (title, description, icon, banner, logo, license or author)
       description: >-
         Single-field site update, the site-level counterpart of updateItem.
         The operation names the one field that changes; nothing else in the
@@ -925,6 +969,16 @@ paths:
         (metadata.author.image) through the same address checks as the
         banner; an empty value removes either. Both are refused (403) when
         the site's platform turns author settings off (authorManifest).
+        setLogo sets metadata.site.logo: a file in the site or a web address,
+        never a path with a `..` segment or an absolute path (400); empty
+        removes it; refused (403) when the platform turns SEO settings off
+        (seoManifest). setLicense sets manifest.license to a code on the
+        license list (anything else is 400). setAuthorEmail sets the author's
+        email (an address, or empty to remove it); setAuthorSocialLink and
+        setAuthorSocialLink2 set the author's social links through the same
+        address checks as the banner. The license, email and social links are
+        author settings (authorManifest). Changing the logo or license
+        rebuilds the site's generated files.
       security:
         - bearerAuth: []
           siteTokenHeader: []
@@ -949,6 +1003,11 @@ paths:
                     - setImageAlt
                     - setAuthorName
                     - setAuthorImage
+                    - setLogo
+                    - setLicense
+                    - setAuthorEmail
+                    - setAuthorSocialLink
+                    - setAuthorSocialLink2
                 title:
                   type: string
                 description:
@@ -967,11 +1026,26 @@ paths:
                 authorImage:
                   type: string
                   nullable: true
+                logo:
+                  type: string
+                  nullable: true
+                license:
+                  type: string
+                authorEmail:
+                  type: string
+                  nullable: true
+                authorSocialLink:
+                  type: string
+                  nullable: true
+                authorSocialLink2:
+                  type: string
+                  nullable: true
       responses:
         "200":
           description: >-
             The site's title, description, icon, banner image, banner alt
-            text, author name and author image after the update
+            text, logo, license and author name, image, email and social
+            links after the update
           content:
             application/json:
               schema:
@@ -4828,6 +4902,59 @@ components:
           type: object
           additionalProperties:
             type: string
+    PageCheckReport:
+      type: object
+      required:
+        - pages
+      properties:
+        source:
+          type: string
+          enum:
+            - save
+            - insights
+          default: save
+          description: What ran the page check.
+        pages:
+          type: object
+          description: Page check counts by page id.
+          additionalProperties:
+            type: object
+            properties:
+              fix:
+                type: integer
+                minimum: 0
+                description: Findings to fix.
+              check:
+                type: integer
+                minimum: 0
+                description: Findings to review.
+      additionalProperties: false
+    PageCheckStatus:
+      type: object
+      nullable: true
+      description: >-
+        A site's page check status, rolled up over the pages still in its
+        outline. Null when none of them has been checked. listSites returns
+        it as metadata.site.status.pageCheck.
+      properties:
+        state:
+          type: string
+          enum:
+            - fix
+            - check
+            - clear
+          description: The worst state over the checked pages.
+        fix:
+          type: integer
+        check:
+          type: integer
+        pagesChecked:
+          type: integer
+        pagesTotal:
+          type: integer
+        checked:
+          type: integer
+          description: Unix time of the newest report.
     LinkCheckRequest:
       type: object
       required:

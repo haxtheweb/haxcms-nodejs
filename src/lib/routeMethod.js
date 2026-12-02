@@ -3,7 +3,7 @@
 // "get". registryMethod maps it back so HEAD resolves to the same handler and
 // the same access policy as GET (haxtheweb/issues#3236).
 //
-// CommonJS, no optional chaining.
+// CommonJS.
 
 function registryMethod(method) {
   const lower = String(method || "").toLowerCase();

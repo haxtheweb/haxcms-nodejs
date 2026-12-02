@@ -6,6 +6,8 @@ const {
 } = require("./sanitizeContent.js");
 const { createStatusError } = require("./nodeDetailOperations.js");
 const { platformAllows } = require("./platformFeatures.js");
+const { isUnsafeRelativePath } = require("./pathConfinement.js");
+const { normalizeLicenseValue } = require("./licenses.js");
 
 /**
  * Single-field site operations: the site-level counterpart of the node
@@ -28,6 +30,17 @@ const { platformAllows } = require("./platformFeatures.js");
  *   banner; an empty value removes either, and an image that does not pass
  *   is refused. Both belong to the author settings, so a site whose platform
  *   turns those off (authorManifest: false) refuses them
+ * - the logo (metadata.site.logo) is tag-free, passes the URL allow-list and
+ *   is never a path that leaves the site (no `..` segment, not absolute):
+ *   it is read from disk to size the site's icons. An empty value removes
+ *   it. It belongs to the SEO settings (seoManifest)
+ * - the license (manifest.license) is a code on the license list
+ *   (licenses.js); anything else, empty included, is refused
+ * - the author's email is a plain address, and the author's two social
+ *   links pass the URL allow-list; an empty value removes either. Author
+ *   settings, like the name and image
+ * - the logo and license appear in the generated files, so changing either
+ *   rebuilds them, as the SEO settings save does
  */
 const SITE_DETAIL_OPERATIONS = new Set([
   "setTitle",
@@ -37,13 +50,59 @@ const SITE_DETAIL_OPERATIONS = new Set([
   "setImageAlt",
   "setAuthorName",
   "setAuthorImage",
+  "setLogo",
+  "setLicense",
+  "setAuthorEmail",
+  "setAuthorSocialLink",
+  "setAuthorSocialLink2",
 ]);
+
+// operations whose value appears in the generated files
+const REBUILDS_MANAGED_FILES = new Set(["setLogo", "setLicense"]);
+
+const EMAIL = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 
 // operations that change a settings form a platform can turn off
 const OPERATION_CAPABILITIES = {
   setAuthorName: "authorManifest",
   setAuthorImage: "authorManifest",
+  setLicense: "authorManifest",
+  setAuthorEmail: "authorManifest",
+  setAuthorSocialLink: "authorManifest",
+  setAuthorSocialLink2: "authorManifest",
+  setLogo: "seoManifest",
 };
+
+const CAPABILITY_REFUSED = {
+  authorManifest: "Author settings are disabled for this site",
+  seoManifest: "SEO settings are disabled for this site",
+};
+
+// the operation's value: a string, or null / "" to remove it; anything
+// else (or no value at all) is refused
+function optionalString(details, key) {
+  if (!Object.prototype.hasOwnProperty.call(details, key)) {
+    throw createStatusError(400, `${key} is required`);
+  }
+  const value = details[key];
+  if (value === null) {
+    return "";
+  }
+  if (typeof value !== "string") {
+    throw createStatusError(400, `${key} must be text`);
+  }
+  return value.trim();
+}
+
+function ensureSiteMetadata(site) {
+  if (
+    !site.manifest.metadata.site ||
+    typeof site.manifest.metadata.site !== "object"
+  ) {
+    site.manifest.metadata.site = {};
+  }
+  return site.manifest.metadata.site;
+}
 
 function ensureAuthor(site) {
   if (
@@ -92,6 +151,16 @@ function siteDetailsSummary(site) {
     imageAlt: variables.imageAlt || "",
     authorName: author.name || "",
     authorImage: author.image || "",
+    authorEmail: author.email || "",
+    authorSocialLink: author.socialLink || "",
+    authorSocialLink2: author.socialLink2 || "",
+    logo:
+      site.manifest.metadata &&
+      site.manifest.metadata.site &&
+      site.manifest.metadata.site.logo
+        ? site.manifest.metadata.site.logo
+        : "",
+    license: site.manifest.license || "",
     updated:
       site.manifest.metadata && site.manifest.metadata.site
         ? site.manifest.metadata.site.updated
@@ -112,7 +181,7 @@ async function applySiteDetailOperation(site, details = {}) {
   }
   const capability = OPERATION_CAPABILITIES[operation];
   if (capability && !platformAllows(site, capability)) {
-    throw createStatusError(403, "Author settings are disabled for this site");
+    throw createStatusError(403, CAPABILITY_REFUSED[capability]);
   }
   const has = (key) => Object.prototype.hasOwnProperty.call(details, key);
   switch (operation) {
@@ -234,6 +303,72 @@ async function applySiteDetailOperation(site, details = {}) {
       author.image = image;
       break;
     }
+    case "setLogo": {
+      const raw = optionalString(details, "logo");
+      ensureSiteMetadata(site);
+      if (raw === "") {
+        delete site.manifest.metadata.site.logo;
+        break;
+      }
+      const logo = sanitizeURLValue(strip_tags(raw).trim(), "");
+      // the logo is read from disk to size the site's icons: it never
+      // names a path outside the site
+      if (!logo || isUnsafeRelativePath(logo)) {
+        throw createStatusError(
+          400,
+          "logo must be a file in the site or a web address",
+        );
+      }
+      site.manifest.metadata.site.logo = logo;
+      break;
+    }
+    case "setLicense": {
+      const code = normalizeLicenseValue(
+        has("license") && typeof details.license === "string"
+          ? strip_tags(details.license)
+          : "",
+      );
+      if (!code) {
+        throw createStatusError(400, "license must be a license on the list");
+      }
+      site.manifest.license = code;
+      break;
+    }
+    case "setAuthorEmail": {
+      const raw = optionalString(details, "authorEmail");
+      const author = ensureAuthor(site);
+      const email = strip_tags(raw).trim();
+      if (email === "") {
+        delete author.email;
+        break;
+      }
+      if (email.length > 254 || !EMAIL.test(email)) {
+        throw createStatusError(400, "authorEmail must be an email address");
+      }
+      author.email = email;
+      break;
+    }
+    case "setAuthorSocialLink":
+    case "setAuthorSocialLink2": {
+      const key =
+        operation === "setAuthorSocialLink" ? "socialLink" : "socialLink2";
+      const field =
+        operation === "setAuthorSocialLink"
+          ? "authorSocialLink"
+          : "authorSocialLink2";
+      const raw = optionalString(details, field);
+      const author = ensureAuthor(site);
+      if (raw === "") {
+        delete author[key];
+        break;
+      }
+      const link = sanitizeURLValue(strip_tags(raw).trim(), "");
+      if (!link) {
+        throw createStatusError(400, `${field} must be a web address`);
+      }
+      author[key] = link;
+      break;
+    }
   }
   if (
     !site.manifest.metadata.site ||
@@ -243,6 +378,9 @@ async function applySiteDetailOperation(site, details = {}) {
   }
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   await site.manifest.save(false);
+  if (REBUILDS_MANAGED_FILES.has(operation)) {
+    await site.rebuildManagedFiles();
+  }
   await site.updateAlternateFormats();
   await site.gitCommit(`Site operation: ${operation}`);
   return { operation, site: siteDetailsSummary(site) };

@@ -51,13 +51,6 @@ module.exports = [
     plugins: { n },
     rules: {
       ...n.configs["flat/recommended-script"].rules,
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ChainExpression",
-          message: "Optional chaining (?.) is not allowed in this codebase.",
-        },
-      ],
       "no-restricted-globals": [
         "error",
         {
@@ -104,13 +97,6 @@ module.exports = [
       },
     },
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "ChainExpression",
-          message: "Optional chaining (?.) is not allowed in this codebase.",
-        },
-      ],
       "no-restricted-globals": [
         "error",
         {

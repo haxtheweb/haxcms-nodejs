@@ -648,18 +648,10 @@ class HAXCMSSite {
           directory + "/" + tmpname + "/node_modules",
         );
       }
-      // links babel files so that unification is easier
+      // the element registry the install's build/ was made with
       await fs.symlink(
         "../../wc-registry.json",
         directory + "/" + tmpname + "/wc-registry.json",
-      );
-      await fs.symlink(
-        "../../../babel/babel-top.js",
-        directory + "/" + tmpname + "/assets/babel-top.js",
-      );
-      await fs.symlink(
-        "../../../babel/babel-bottom.js",
-        directory + "/" + tmpname + "/assets/babel-bottom.js",
       );
       // default support is for gh-pages
       if (domain == null && gitDetails != null && gitDetails.user) {

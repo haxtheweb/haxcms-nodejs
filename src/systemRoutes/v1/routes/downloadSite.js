@@ -156,8 +156,8 @@ function escapeGlob(value) {
 
 /**
  * Zip a site folder. Symlinks are left out: a scaffolded site links build,
- * dist, wc-registry.json and the babel files to the multi-site root, and those
- * targets don't exist once the zip is unpacked anywhere else (a dangling link
+ * dist and wc-registry.json (and, on older sites, the retired babel shims) to
+ * the multi-site root, and those targets don't exist once the zip is unpacked anywhere else (a dangling link
  * that some unzip tools warn about). They are multi-site plumbing rather than
  * site content, so nothing is lost by leaving them out.
  * @param {String} sourceDir: /some/folder/to/compress

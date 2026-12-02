@@ -94,6 +94,7 @@ const v1SiteDetailsRoutes = require("../siteRoutes/v1/siteDetails.js");
 const v1ContentRoutes = require("../siteRoutes/v1/content.js");
 const v1ContentBlockRoutes = require("../siteRoutes/v1/contentBlocks.js");
 const v1LinkCheckRoutes = require("../siteRoutes/v1/linkChecks.js");
+const v1PageCheckRoutes = require("../siteRoutes/v1/pageCheck.js");
 
 const V1_ENTITY_ROUTE_DEFINITIONS = [
   { route: "site", file: "site", detailParam: "" },
@@ -276,6 +277,12 @@ addRouteHandler(
   "post",
   "v1/site/check-links",
   v1LinkCheckRoutes.checkSiteLinks,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/site/page-check",
+  v1PageCheckRoutes.reportSitePageCheck,
 );
 addRouteHandler(
   SiteRoutesMap,
