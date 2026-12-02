@@ -28,6 +28,9 @@ function fakeSite() {
     updateAlternateFormats: async () => {
       calls.alt++;
     },
+    rebuildManagedFiles: async () => {
+      calls.managed = (calls.managed || 0) + 1;
+    },
     gitCommit: async (msg) => {
       calls.commit.push(msg);
     },
@@ -253,5 +256,152 @@ test("author operations are refused where the platform turns author settings off
     // the other site fields are not author settings
     await applySiteDetailOperation(site, { operation: "setTitle", title: "T" });
     assert.equal(site.manifest.title, "T");
+  }
+});
+
+test("setLogo keeps a site file or web address, refuses paths out of the site, rebuilds the generated files", async () => {
+  const site = fakeSite();
+  const r = await applySiteDetailOperation(site, {
+    operation: "setLogo",
+    logo: " files/logo.png ",
+  });
+  assert.equal(site.manifest.metadata.site.logo, "files/logo.png");
+  assert.equal(r.site.logo, "files/logo.png");
+  assert.equal(site.calls.managed, 1);
+  assert.equal(site.manifest.title, "Old title");
+  for (const logo of [
+    "files/../../etc/passwd",
+    "../secret.png",
+    "/etc/passwd",
+    "javascript:alert(1)",
+    "data:image/png;base64,AA",
+  ]) {
+    const saves = site.calls.save;
+    await assert.rejects(
+      applySiteDetailOperation(site, { operation: "setLogo", logo }),
+      (e) => e.status === 400,
+      logo,
+    );
+    assert.equal(site.manifest.metadata.site.logo, "files/logo.png");
+    assert.equal(site.calls.save, saves);
+  }
+  await applySiteDetailOperation(site, { operation: "setLogo", logo: "" });
+  assert.equal("logo" in site.manifest.metadata.site, false);
+});
+
+test("setLicense takes only a code on the license list", async () => {
+  const site = fakeSite();
+  const r = await applySiteDetailOperation(site, {
+    operation: "setLicense",
+    license: "CC0",
+  });
+  assert.equal(site.manifest.license, "cc0");
+  assert.equal(r.site.license, "cc0");
+  assert.equal(site.calls.managed, 1);
+  for (const license of ["", "not-a-license", "<b>by</b>x", null]) {
+    await assert.rejects(
+      applySiteDetailOperation(site, { operation: "setLicense", license }),
+      (e) => e.status === 400,
+      String(license),
+    );
+  }
+  assert.equal(site.manifest.license, "cc0");
+});
+
+test("setAuthorEmail stores a plain address, refuses anything else, empty removes it", async () => {
+  const site = fakeSite();
+  const r = await applySiteDetailOperation(site, {
+    operation: "setAuthorEmail",
+    authorEmail: " jane@example.com ",
+  });
+  assert.equal(site.manifest.metadata.author.email, "jane@example.com");
+  assert.equal(r.site.authorEmail, "jane@example.com");
+  assert.equal(site.manifest.metadata.author.name, "Keep Me");
+  for (const authorEmail of ["jane", "jane@", "a b@c.d", '"x"@y.z', 7]) {
+    await assert.rejects(
+      applySiteDetailOperation(site, {
+        operation: "setAuthorEmail",
+        authorEmail,
+      }),
+      (e) => e.status === 400,
+      String(authorEmail),
+    );
+  }
+  await applySiteDetailOperation(site, {
+    operation: "setAuthorEmail",
+    authorEmail: "",
+  });
+  assert.equal("email" in site.manifest.metadata.author, false);
+});
+
+test("setAuthorSocialLink and setAuthorSocialLink2 pass the URL filter", async () => {
+  const site = fakeSite();
+  await applySiteDetailOperation(site, {
+    operation: "setAuthorSocialLink",
+    authorSocialLink: "https://example.social/@jane",
+  });
+  const r = await applySiteDetailOperation(site, {
+    operation: "setAuthorSocialLink2",
+    authorSocialLink2: "https://example.org/jane",
+  });
+  assert.equal(
+    site.manifest.metadata.author.socialLink,
+    "https://example.social/@jane",
+  );
+  assert.equal(r.site.authorSocialLink2, "https://example.org/jane");
+  await assert.rejects(
+    applySiteDetailOperation(site, {
+      operation: "setAuthorSocialLink",
+      authorSocialLink: "javascript:alert(1)",
+    }),
+    (e) => e.status === 400,
+  );
+  assert.equal(
+    site.manifest.metadata.author.socialLink,
+    "https://example.social/@jane",
+  );
+  await applySiteDetailOperation(site, {
+    operation: "setAuthorSocialLink",
+    authorSocialLink: null,
+  });
+  assert.equal("socialLink" in site.manifest.metadata.author, false);
+  assert.equal(
+    site.manifest.metadata.author.socialLink2,
+    "https://example.org/jane",
+  );
+});
+
+test("each new operation follows its settings' platform switch", async () => {
+  const cases = [
+    ["seoManifest", { operation: "setLogo", logo: "files/l.png" }],
+    ["authorManifest", { operation: "setLicense", license: "by" }],
+    ["authorManifest", { operation: "setAuthorEmail", authorEmail: "a@b.co" }],
+    [
+      "authorManifest",
+      { operation: "setAuthorSocialLink", authorSocialLink: "https://a.b" },
+    ],
+    [
+      "authorManifest",
+      { operation: "setAuthorSocialLink2", authorSocialLink2: "https://a.b" },
+    ],
+  ];
+  for (const [capability, details] of cases) {
+    const site = fakeSite();
+    site.manifest.metadata.platform = { features: { [capability]: false } };
+    await assert.rejects(
+      applySiteDetailOperation(site, details),
+      (e) => e.status === 403,
+      details.operation,
+    );
+    assert.equal(site.calls.save, 0);
+    // the other switch does not block it
+    const other = fakeSite();
+    other.manifest.metadata.platform = {
+      features: {
+        [capability === "seoManifest" ? "authorManifest" : "seoManifest"]:
+          false,
+      },
+    };
+    await applySiteDetailOperation(other, details);
   }
 });
