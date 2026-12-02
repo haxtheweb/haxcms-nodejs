@@ -95,6 +95,12 @@ addRouteHandler(
 addRouteHandler(
   SystemRoutesMap,
   "post",
+  "archived-sites/:archivedName/download",
+  archivedSitesRoutes.downloadArchivedSite,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
   "sites/:siteName/download",
   lifecycleRoutes.downloadSite,
 );
