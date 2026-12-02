@@ -177,3 +177,81 @@ test("setImageAlt stores plain text and allows empty", async () => {
     (e) => e.status === 400,
   );
 });
+
+test("setAuthorName stores plain text, keeps the rest of the author, and an empty name removes it", async () => {
+  const site = fakeSite();
+  site.manifest.metadata.author.email = "keep@example.com";
+  const r = await applySiteDetailOperation(site, {
+    operation: "setAuthorName",
+    authorName: "  Jane <b>Doe</b> ",
+  });
+  assert.equal(site.manifest.metadata.author.name, "Jane Doe");
+  assert.equal(site.manifest.metadata.author.email, "keep@example.com");
+  assert.equal(site.manifest.title, "Old title");
+  assert.equal(r.site.authorName, "Jane Doe");
+  assert.deepEqual(site.calls.commit, ["Site operation: setAuthorName"]);
+  await applySiteDetailOperation(site, {
+    operation: "setAuthorName",
+    authorName: "",
+  });
+  assert.equal("name" in site.manifest.metadata.author, false);
+  assert.equal(site.manifest.metadata.author.email, "keep@example.com");
+  await assert.rejects(
+    applySiteDetailOperation(site, { operation: "setAuthorName" }),
+    (e) => e.status === 400,
+  );
+});
+
+test("setAuthorImage passes the URL filter, refuses script and data addresses, and an empty value removes it", async () => {
+  const site = fakeSite();
+  delete site.manifest.metadata.author;
+  const r = await applySiteDetailOperation(site, {
+    operation: "setAuthorImage",
+    authorImage: " files/me.png ",
+  });
+  assert.equal(site.manifest.metadata.author.image, "files/me.png");
+  assert.equal(r.site.authorImage, "files/me.png");
+  assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
+  for (const authorImage of [
+    "javascript:alert(1)",
+    "data:text/html;base64,AA",
+  ]) {
+    const saves = site.calls.save;
+    await assert.rejects(
+      applySiteDetailOperation(site, {
+        operation: "setAuthorImage",
+        authorImage,
+      }),
+      (e) => e.status === 400,
+    );
+    assert.equal(site.manifest.metadata.author.image, "files/me.png");
+    assert.equal(site.calls.save, saves);
+  }
+  await applySiteDetailOperation(site, {
+    operation: "setAuthorImage",
+    authorImage: "",
+  });
+  assert.equal("image" in site.manifest.metadata.author, false);
+});
+
+test("author operations are refused where the platform turns author settings off", async () => {
+  for (const platform of [
+    { authorManifest: false },
+    { features: { authorManifest: false } },
+  ]) {
+    const site = fakeSite();
+    site.manifest.metadata.platform = platform;
+    await assert.rejects(
+      applySiteDetailOperation(site, {
+        operation: "setAuthorName",
+        authorName: "Someone",
+      }),
+      (e) => e.status === 403,
+    );
+    assert.equal(site.manifest.metadata.author.name, "Keep Me");
+    assert.equal(site.calls.save, 0);
+    // the other site fields are not author settings
+    await applySiteDetailOperation(site, { operation: "setTitle", title: "T" });
+    assert.equal(site.manifest.title, "T");
+  }
+});

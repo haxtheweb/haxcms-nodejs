@@ -5,6 +5,7 @@ const {
   sanitizeURLValue,
 } = require("./sanitizeContent.js");
 const { createStatusError } = require("./nodeDetailOperations.js");
+const { platformAllows } = require("./platformFeatures.js");
 
 /**
  * Single-field site operations: the site-level counterpart of the node
@@ -22,6 +23,11 @@ const { createStatusError } = require("./nodeDetailOperations.js");
  *   removes the banner and its alt text, and a value that does not pass is
  *   refused, not stored as empty
  * - banner alt text is plain text; it can be empty (a decorative banner)
+ * - the author's name (metadata.author.name) is plain text and the author's
+ *   image (metadata.author.image) passes the same URL allow-list as the
+ *   banner; an empty value removes either, and an image that does not pass
+ *   is refused. Both belong to the author settings, so a site whose platform
+ *   turns those off (authorManifest: false) refuses them
  */
 const SITE_DETAIL_OPERATIONS = new Set([
   "setTitle",
@@ -29,7 +35,25 @@ const SITE_DETAIL_OPERATIONS = new Set([
   "setIcon",
   "setImage",
   "setImageAlt",
+  "setAuthorName",
+  "setAuthorImage",
 ]);
+
+// operations that change a settings form a platform can turn off
+const OPERATION_CAPABILITIES = {
+  setAuthorName: "authorManifest",
+  setAuthorImage: "authorManifest",
+};
+
+function ensureAuthor(site) {
+  if (
+    !site.manifest.metadata.author ||
+    typeof site.manifest.metadata.author !== "object"
+  ) {
+    site.manifest.metadata.author = {};
+  }
+  return site.manifest.metadata.author;
+}
 
 function ensureThemeVariables(site) {
   if (
@@ -54,12 +78,20 @@ function siteDetailsSummary(site) {
     site.manifest.metadata.theme.variables
       ? site.manifest.metadata.theme.variables
       : {};
+  const author =
+    site.manifest.metadata &&
+    site.manifest.metadata.author &&
+    typeof site.manifest.metadata.author === "object"
+      ? site.manifest.metadata.author
+      : {};
   return {
     title: site.manifest.title || "",
     description: site.manifest.description || "",
     icon: variables.icon || "",
     image: variables.image || "",
     imageAlt: variables.imageAlt || "",
+    authorName: author.name || "",
+    authorImage: author.image || "",
     updated:
       site.manifest.metadata && site.manifest.metadata.site
         ? site.manifest.metadata.site.updated
@@ -77,6 +109,10 @@ async function applySiteDetailOperation(site, details = {}) {
       : "";
   if (!SITE_DETAIL_OPERATIONS.has(operation)) {
     throw createStatusError(400, `Unsupported site operation "${operation}"`);
+  }
+  const capability = OPERATION_CAPABILITIES[operation];
+  if (capability && !platformAllows(site, capability)) {
+    throw createStatusError(403, "Author settings are disabled for this site");
   }
   const has = (key) => Object.prototype.hasOwnProperty.call(details, key);
   switch (operation) {
@@ -146,6 +182,56 @@ async function applySiteDetailOperation(site, details = {}) {
       // plain text like setDescription: tags stripped, not entity-encoded
       // (the theme escapes it when it draws the alt attribute)
       variables.imageAlt = strip_tags(details.imageAlt).trim();
+      break;
+    }
+    case "setAuthorName": {
+      if (
+        !has("authorName") ||
+        (details.authorName !== null && typeof details.authorName !== "string")
+      ) {
+        throw createStatusError(
+          400,
+          "authorName is required for setAuthorName",
+        );
+      }
+      const author = ensureAuthor(site);
+      const name =
+        details.authorName === null
+          ? ""
+          : strip_tags(details.authorName).trim();
+      if (name === "") {
+        delete author.name;
+      } else {
+        author.name = name;
+      }
+      break;
+    }
+    case "setAuthorImage": {
+      if (
+        !has("authorImage") ||
+        (details.authorImage !== null &&
+          typeof details.authorImage !== "string")
+      ) {
+        throw createStatusError(
+          400,
+          "authorImage is required for setAuthorImage",
+        );
+      }
+      const author = ensureAuthor(site);
+      const raw =
+        details.authorImage === null ? "" : details.authorImage.trim();
+      if (raw === "") {
+        delete author.image;
+        break;
+      }
+      const image = sanitizeURLValue(strip_tags(raw).trim(), "");
+      if (!image) {
+        throw createStatusError(
+          400,
+          "authorImage must be a file path or web address",
+        );
+      }
+      author.image = image;
       break;
     }
   }
