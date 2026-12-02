@@ -3,7 +3,7 @@ const {
   sanitizeHTMLForStorage,
   escapeHTMLAttribute,
 } = require("./sanitizeContent.js");
-const HTMLtoDOCX = require("html-to-docx");
+// html-to-docx loads on first use, not at startup
 const { urlHostMatches } = require("./urlHost.js");
 const {
   resolveExportImages,
@@ -48,6 +48,7 @@ async function convertHtmlToDocxBuffer(html, imageOptions) {
   // html-to-docx, parsed with html-to-vdom's own htmlparser2 build.
   sanitized = finalizeExportHtml(sanitized, { consumer: "docx" });
 
+  const HTMLtoDOCX = require("html-to-docx");
   const options = {
     table: { row: { cantSplit: true } },
     footer: true,

@@ -1,6 +1,9 @@
 // security (DF1): vendored patched SheetJS 0.20.3 from https://cdn.sheetjs.com/
 // replaces xlsx@0.18.5 (npm) which has prototype pollution + ReDoS with NO npm fix
-const XLSX = require("../../../lib/vendor/xlsx/xlsx.js");
+// SheetJS loads on first use, not at startup
+function xlsx() {
+  return require("../../../lib/vendor/xlsx/xlsx.js");
+}
 const {
   readSpreadsheet,
   spreadsheetExtension,
@@ -92,7 +95,7 @@ async function importXlsx(req, res) {
     }
     const selectedSheet = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[selectedSheet];
-    const rows = XLSX.utils.sheet_to_json(worksheet, {
+    const rows = xlsx().utils.sheet_to_json(worksheet, {
       header: 1,
       raw: false,
       defval: "",

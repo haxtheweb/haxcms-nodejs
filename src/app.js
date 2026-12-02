@@ -31,7 +31,7 @@ const mime = require("mime");
 const path = require("path");
 const fs = require("fs-extra");
 const crypto = require("crypto");
-const YAML = require("yaml");
+const { readOpenApiSpec } = require("./lib/openapiSpecs.js");
 const sslServer = require("./lib/sslServer.js");
 // HAXCMS_EMBEDDED=1: another runtime hosts the app (e.g. haxcms-browser runs
 // it in a browser Worker, haxtheweb/issues#3331). The Express app and every
@@ -2973,9 +2973,7 @@ function readSiteApiAuthPoliciesFromOpenApiSpec() {
     return policies;
   }
   try {
-    const openApiSpec = YAML.parse(
-      fs.readFileSync(SITE_API_OPENAPI_SPEC_PATH, "utf8"),
-    );
+    const openApiSpec = readOpenApiSpec(SITE_API_OPENAPI_SPEC_PATH);
     if (
       !openApiSpec ||
       typeof openApiSpec !== "object" ||
@@ -3063,9 +3061,7 @@ function readSystemApiAuthPoliciesFromOpenApiSpec() {
     return policies;
   }
   try {
-    const openApiSpec = YAML.parse(
-      fs.readFileSync(SYSTEM_API_OPENAPI_SPEC_PATH, "utf8"),
-    );
+    const openApiSpec = readOpenApiSpec(SYSTEM_API_OPENAPI_SPEC_PATH);
     if (
       !openApiSpec ||
       typeof openApiSpec !== "object" ||

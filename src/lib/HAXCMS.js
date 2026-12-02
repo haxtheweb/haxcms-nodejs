@@ -4706,6 +4706,35 @@ class HAXCMSClass {
       password: runtimePassword,
     };
   }
+  /**
+   * No .user yet and no runtime credentials: seed an admin with a secure
+   * random password, store only its scrypt hash in .user and hand the
+   * plaintext off once (announceSeededCredentials).
+   */
+  seedDefaultUser() {
+    // create a default user with secure random password
+    const seededPassword = this.generateSecurePassword();
+    // Security (SEC-INSTALL): store a scrypt hash, never the plaintext. The
+    // plaintext is handed off once below (SEC-DEPLOY: 0600 file, stderr only
+    // on a TTY) so the admin can capture it; only the hash is persisted to
+    // .user. Mirrors PHP install.php:360.
+    const seededHash = this.hashPassword(seededPassword);
+    this.superUser = {
+      name: "admin",
+      password: seededHash,
+    };
+    this.user = {
+      name: "admin",
+      password: seededHash,
+    };
+    this.writeSecretFile(
+      path.join(this.configDirectory, ".user"),
+      JSON.stringify(this.user, null, 2),
+    );
+    if (!this.isCLI()) {
+      this.announceSeededCredentials(this.user.name, seededPassword);
+    }
+  }
   applyRuntimeCredentialOverride() {
     const runtimeCredentialOverride = this.getRuntimeCredentialOverride();
     if (!runtimeCredentialOverride) {
@@ -5623,36 +5652,18 @@ class HAXCMSClass {
       // plaintext-to-hash migration on next successful login.
       this.credentialsLoadedFromDisk = true;
     } catch {
-      // create a default user with secure random password
-      const seededPassword = this.generateSecurePassword();
-      // Security (SEC-INSTALL): store a scrypt hash, never the plaintext. The
-      // plaintext is handed off once below (SEC-DEPLOY: 0600 file, stderr only
-      // on a TTY) so the admin can capture it; only the hash is persisted to
-      // .user. Mirrors PHP install.php:360.
-      const seededHash = this.hashPassword(seededPassword);
-      this.superUser = {
-        name: "admin",
-        password: seededHash,
-      };
-      this.user = {
-        name: "admin",
-        password: seededHash,
-      };
-      this.writeSecretFile(
-        path.join(this.configDirectory, ".user"),
-        JSON.stringify(this.user, null, 2),
-      );
-      if (!this.isCLI()) {
-        if (this.getRuntimeCredentialOverride()) {
-          // Security (SEC-DEPLOY): runtime credentials replace the seeded
-          // user below, so the random password is never usable — do not
-          // write or print it.
-          console.error(
-            "HAXcms: no .user found; a random admin was seeded but HAXCMS_RUNTIME_* credentials are in effect.",
-          );
-        } else {
-          this.announceSeededCredentials(this.user.name, seededPassword);
-        }
+      if (this.getRuntimeCredentialOverride()) {
+        // Runtime credentials replace the user below
+        // (applyRuntimeCredentialOverride), so a seeded admin could never be
+        // signed in to: skip it rather than spend a password hash on it, and
+        // write no .user, so a later start without runtime credentials seeds
+        // an admin whose password is actually handed off. Embedded hosts
+        // (haxcms-browser) start this way on every boot (haxtheweb/issues#3452).
+        // Applied here, so there is never a user without a password to sign
+        // in as; the call below applies the same credentials again.
+        this.applyRuntimeCredentialOverride();
+      } else {
+        this.seedDefaultUser();
       }
     }
     // Security (SEC-INSTALL): tighten permissions on existing secret files to

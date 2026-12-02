@@ -1,4 +1,4 @@
-const { convertToHtml } = require("mammoth");
+// mammoth loads on first use, not at startup
 const { boundZipBuffer } = require("../../../lib/boundedZip.js");
 const {
   stripMSWord,
@@ -117,6 +117,7 @@ async function convertDocxToHtml(req, res) {
 
     let html = "";
     try {
+      const { convertToHtml } = require("mammoth");
       const result = await convertToHtml(
         { buffer: await boundZipBuffer(buffer, "docx") },
         mammothOptions,

@@ -69,7 +69,8 @@ echoed to the terminal when stderr is an interactive TTY, but never to piped
 or captured logs (Docker, systemd, CI). Log in, change the password, then
 delete `.initial-admin-password`. When `HAXCMS_RUNTIME_USERNAME` /
 `HAXCMS_RUNTIME_PASSWORD` are supplied (see below) those credentials are used
-instead and no password file is written.
+instead: no admin is created, and no `.user` or password file is written. A
+later start without them creates the admin then.
 
 ### Docker
 

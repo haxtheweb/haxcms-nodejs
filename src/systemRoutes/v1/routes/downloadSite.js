@@ -2,7 +2,7 @@ const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const fs = require("fs-extra");
 const path = require("path");
 const crypto = require("crypto");
-const archiverModule = require("archiver");
+// archiver loads on first use, not at startup
 // Security: published download archives get an unguessable name
 // (<site>-<32 hex>.zip) so a third party who knows a site name cannot fetch
 // its full export (pages, files, site.json) from the static _published/
@@ -12,6 +12,7 @@ function buildPublishedArchiveName(siteName = "") {
   return `${siteName}-${crypto.randomBytes(16).toString("hex")}.zip`;
 }
 function createArchiver(format, options = {}) {
+  const archiverModule = require("archiver");
   const normalizedFormat = String(format || "")
     .trim()
     .toLowerCase();

@@ -6,7 +6,10 @@
 // the zip limits. The zip formats are inflated under boundedZip's limits
 // before SheetJS sees them, and the workbook SheetJS reports must be the
 // named format. Same rule as haxcms-php lib/SpreadsheetUpload.php.
-const XLSX = require("./vendor/xlsx/xlsx.js");
+// SheetJS loads on first use, not at startup
+function xlsx() {
+  return require("./vendor/xlsx/xlsx.js");
+}
 const { boundZipBuffer, hasZipSignature } = require("./boundedZip.js");
 
 const FORMATS = ["xlsx", "xls", "ods"];
@@ -62,7 +65,7 @@ async function readSpreadsheet(buffer, ext, options = {}) {
     ext === "xlsx" || ext === "ods"
       ? await boundZipBuffer(buffer, ext)
       : buffer;
-  const workbook = XLSX.read(input, { ...options, type: "buffer" });
+  const workbook = xlsx().read(input, { ...options, type: "buffer" });
   // SheetJS names the zip format it parsed; an .ods that is really an .xlsx
   // (or the reverse) is refused, as PhpSpreadsheet's pinned reader does
   if (

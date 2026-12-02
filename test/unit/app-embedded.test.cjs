@@ -61,6 +61,9 @@ test("HAXCMS_EMBEDDED: routes are ready, no server is created and the process ex
       "a host-owned server can serve the app",
     );
     assert.equal(result.openapiIsJson, true);
+    // import/export libraries load when a route first needs them, not at
+    // startup (haxtheweb/issues#3452)
+    assert.deepEqual(result.startupModules, []);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
