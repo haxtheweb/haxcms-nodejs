@@ -708,65 +708,6 @@ class HAXAppStoreService {
   }
 
   /**
-   * Returns some example STAX definitions, which are
-   * predefined sets of items which can be broken apart
-   * after the fact. This is like a template in traditional WYSIWYGs.
-   * @return array           HAX stax specification
-   */
-  loadBaseStax() {
-    let jsonstring = `[{
-      "details": {
-        "title": "Example Lesson",
-        "author": "ELMS:LN",
-        "description": "An example of what HAX can do",
-        "status": "available",
-        "rating": "0",
-        "tags": ["example"]
-      },
-      "stax": [
-        {
-          "tag": "h2",
-          "properties": {},
-          "content": "Introduction to ELMS: Learning Network"
-        },
-        {
-          "tag": "p",
-          "properties": {},
-          "content": "What is ELMS: Learning Network? How is it fundamentally different from other learning technologies? Why is it your reading this when it's example text that you've just added to see how to make a really solid introduction to a new unit of instruction? Let's keep reading to find out!"
-        },
-        {
-          "tag": "video-player",
-          "properties": {
-            "style": "width: 75%; margin: 0px auto; display: block;",
-            "source": "https://www.youtube.com/watch?v=pKLPQ4ufo64",
-            "src": "https://www.youtube-nocookie.com/embed/pKLPQ4ufo64?showinfo=0&controls=1&rel=0",
-            "iframed": true,
-            "sandboxed": false,
-            "width": "560",
-            "height": "315",
-            "responsive": true,
-            "caption": "What is ELMS:LN? Why is it fundamentally different from any other educational technology that's ever existed? What is sustainable innovation? Why is this so ...",
-            "secondaryColor": "#fff9c4",
-            "textColor": "#000000",
-            "secondaryColorClass": "yellow lighten-4",
-            "textColorClass": "black-text",
-            "ytNocookie": true,
-            "ytSuggested": false,
-            "ytControls": true,
-            "ytTitle": false,
-            "vimeoTitle": false,
-            "vimeoByline": false,
-            "vimeoPortrait": false,
-            "videoColor": "FF031D"
-          },
-          "content": ""
-        }
-      ]
-    }]`;
-    return JSON.parse(jsonstring);
-  }
-
-  /**
    * Return an array of the base app keys we support. This
    * can reduce the time to integrate with other solutions.
    * @return array  service names keyed by their key name

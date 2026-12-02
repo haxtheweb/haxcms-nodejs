@@ -316,10 +316,11 @@ async function generateAppStore(req, res) {
     let tmp = HAXCMS.siteConnectionJSON(siteToken, siteName, req);
     appStore.push(tmp);
     let staxList, autoloaderList;
-    if (HAXCMS.config.appStore && HAXCMS.config.appStore.stax) {
+    // templates (stax) come from config only; HAX ships none built in
+    if (HAXCMS.config.appStore && Array.isArray(HAXCMS.config.appStore.stax)) {
       staxList = HAXCMS.config.appStore.stax;
     } else {
-      staxList = AppStoreService.loadBaseStax();
+      staxList = [];
     }
     if (HAXCMS.config.appStore && HAXCMS.config.appStore.autoloader) {
       autoloaderList = HAXCMS.config.appStore.autoloader;
