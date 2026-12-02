@@ -326,7 +326,12 @@ test(
     const siteManifest = await fetch(
       runtime.baseUrl + "/_sites/scope-one/site.json",
     ).then((response) => response.json());
-    await savedHome.waitForSelector(siteManifest.metadata.theme.element);
+    const homepageParagraph = `${siteManifest.metadata.theme.element}.haxcms-theme-element p`;
+    await savedHome.waitForSelector(homepageParagraph);
+    assert.equal(
+      await savedHome.evaluate(() => globalThis.name),
+      "haxcms-preview-frame",
+    );
     assert.equal(
       await savedHome.evaluate(() => {
         try {
@@ -376,6 +381,70 @@ test(
       source,
     );
     const replacement = "body { --site-replacement: 987; }";
+    await page.evaluate(async (code) => {
+      const el = document.querySelector("#real-custom-code-test");
+      await el.workspace._replaceDraft("css", code);
+    }, replacement);
+    await savedHome.waitForFunction(() => {
+      const style = getComputedStyle(document.body);
+      return (
+        style.getPropertyValue("--site-replacement").trim() === "987" &&
+        !style.getPropertyValue("--hax-account-test").trim()
+      );
+    });
+    const liveHome = await fetch(runtime.baseUrl + "/_sites/scope-one/");
+    const liveMarkup = await liveHome.text();
+    assert.ok(liveMarkup.includes("/global.css"));
+    assert.ok(!liveMarkup.includes("haxcms-draft-css-ready"));
+    assert.ok(!liveMarkup.includes("--site-replacement"));
+    const siteCSS = await page.waitForFunction(() => {
+      const editor = document
+        .querySelector("#real-custom-code-test")
+        .workspace.querySelector('code-editor[language="css"]');
+      return editor.ready && editor;
+    });
+    const siteEditorIframe = await siteCSS.evaluateHandle((editor) =>
+      editor.shadowRoot
+        .querySelector("#codeeditor")
+        .shadowRoot.querySelector("iframe"),
+    );
+    const siteEditor = await siteEditorIframe.asElement().contentFrame();
+    await siteEditor.click(".monaco-editor .view-lines");
+    const selectAll = process.platform === "darwin" ? "Meta" : "Control";
+    await page.keyboard.down(selectAll);
+    await page.keyboard.press("a");
+    await page.keyboard.up(selectAll);
+    await page.keyboard.type(
+      `${homepageParagraph} { --site-replacement: 654; }`,
+    );
+    // CSS updates reuse the loaded theme and homepage frame.
+    await savedHome.waitForFunction(
+      (selector) =>
+        getComputedStyle(document.querySelector(selector))
+          .getPropertyValue("--site-replacement")
+          .trim() === "654",
+      {},
+      homepageParagraph,
+    );
+    assert.equal(
+      await siteCSS.evaluate((editor) => {
+        const hint = editor.shadowRoot.querySelector("#tabhint");
+        return getComputedStyle(hint).position;
+      }),
+      "absolute",
+    );
+    await page.evaluate(() =>
+      document
+        .querySelector("#real-custom-code-test")
+        .workspace.discardDraft("css"),
+    );
+    await savedHome.waitForFunction(() => {
+      const style = getComputedStyle(document.body);
+      return (
+        !style.getPropertyValue("--site-replacement").trim() &&
+        style.getPropertyValue("--hax-account-test").trim() === "123"
+      );
+    });
     await page.evaluate(async (code) => {
       const el = document.querySelector("#real-custom-code-test");
       await el.workspace._replaceDraft("css", code);
@@ -497,6 +566,22 @@ test(
     await liveSite.goto(
       runtime.baseUrl + "/_sites/" + siteInfo.first.name + "/",
       { waitUntil: "domcontentloaded" },
+    );
+    await liveSite.waitForSelector(homepageParagraph);
+    assert.deepEqual(
+      await liveSite.evaluate(() => [
+        ...new Set(
+          performance
+            .getEntriesByType("resource")
+            .filter((entry) =>
+              entry.name.endsWith("/lib/core/haxcms-site-store.js"),
+            )
+            .map((entry) => new URL(entry.name).pathname),
+        ),
+      ]),
+      [
+        "/build/es6/node_modules/@haxtheweb/haxcms-elements/lib/core/haxcms-site-store.js",
+      ],
     );
     await liveSite.waitForFunction(
       () => globalThis.__haxSiteReplacement === 987,

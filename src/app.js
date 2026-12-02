@@ -238,6 +238,8 @@ function cspNonceMiddleware(req, res, next) {
   }
   const previewParent = customCodePreview.frameParent(req, HAXCMS);
   if (previewParent) {
+    // Capture this before the mounted site route strips the site prefix.
+    req.haxcmsCustomCodePreviewParent = previewParent;
     res.removeHeader("X-Frame-Options");
     directives.frameAncestors = [previewParent];
     directives.frameSrc = ["'self'"];
@@ -1103,6 +1105,15 @@ async function sendNonceIndex(res, req, absoluteFilePath) {
       // Ownership/storage failure omits custom code. Never restore a legacy
       // installation-wide snapshot through the static fallback.
     }
+    const draftCSSBridge = customCodePreview.draftCSSBridge(
+      req.haxcmsCustomCodePreviewParent,
+    );
+    if (draftCSSBridge) {
+      indexFile = indexFile.replace(
+        "</head>",
+        () => draftCSSBridge + "</head>",
+      );
+    }
   }
   indexFile = injectNonce(indexFile, req && req.haxcmsCspNonce);
   setUncachedResponseHeaders(res, req);
@@ -1189,13 +1200,26 @@ async function sendDashboardIndex(req, res, absoluteFilePath) {
   res.send(indexFile);
 }
 
-function injectLinkedDevImportMap(indexFile = "") {
+function injectLinkedDevImportMap(indexFile = "", multisitePage = false) {
   let output = String(indexFile || "");
   if (!linkedDevImportMapMarkup) {
     return output;
   }
   if (output.indexOf("data-haxcms-linked-dev-importmap") !== -1) {
     return output;
+  }
+  let importMapMarkup = linkedDevImportMapMarkup;
+  if (multisitePage) {
+    // The site boot scripts also import modules via the site's relative build
+    // path. Give those imports the same identity as the linked package imports
+    // so the builder, router and theme share one HAXcms store.
+    const importMap = extractImportMapJson(linkedDevImportMapMarkup);
+    importMap.imports["./build/es6/node_modules/"] = "/build/es6/node_modules/";
+    importMapMarkup = `<script type="importmap" data-haxcms-linked-dev-importmap>${JSON.stringify(importMap)}</script>`;
+    output = output.replace(
+      /(<link rel="modulepreload" href=")\.\/build\/es6\/node_modules\//g,
+      "$1/build/es6/node_modules/",
+    );
   }
   const firstImportMapScriptIndex = output.indexOf('<script type="importmap"');
   if (firstImportMapScriptIndex !== -1) {
@@ -1210,7 +1234,7 @@ function injectLinkedDevImportMap(indexFile = "") {
       );
       const mergedMarkup = mergeImportMapMarkup(
         existingImportMap,
-        linkedDevImportMapMarkup,
+        importMapMarkup,
       );
       if (mergedMarkup) {
         return (
@@ -1222,7 +1246,7 @@ function injectLinkedDevImportMap(indexFile = "") {
       // fallback: prepend linked dev import map before the existing one
       return (
         output.substring(0, firstImportMapScriptIndex) +
-        linkedDevImportMapMarkup +
+        importMapMarkup +
         "\n" +
         output.substring(firstImportMapScriptIndex)
       );
@@ -1240,14 +1264,14 @@ function injectLinkedDevImportMap(indexFile = "") {
     if (markerIndex !== -1) {
       const tagStart = output.lastIndexOf("<", markerIndex);
       if (tagStart !== -1) {
-        return `${output.substring(0, tagStart)}${linkedDevImportMapMarkup}\n${output.substring(tagStart)}`;
+        return `${output.substring(0, tagStart)}${importMapMarkup}\n${output.substring(tagStart)}`;
       }
     }
   }
   if (output.indexOf("</head>") !== -1) {
-    return output.replace("</head>", `${linkedDevImportMapMarkup}\n</head>`);
+    return output.replace("</head>", `${importMapMarkup}\n</head>`);
   }
-  return `${linkedDevImportMapMarkup}\n${output}`;
+  return `${importMapMarkup}\n${output}`;
 }
 // if in development, live reload
 // (needs the HTTP server for the reload websocket, so never when embedded)
@@ -2118,7 +2142,7 @@ const appReady = systemStructureContext().then((site) => {
                 siteSubPath,
               );
               indexFile = injectLinkedDevDedupingFix(indexFile);
-              indexFile = injectLinkedDevImportMap(indexFile);
+              indexFile = injectLinkedDevImportMap(indexFile, true);
               indexFile = injectDevReloadScript(indexFile, currentPort);
               // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
               // (last so it covers all injected inline scripts too).
@@ -4735,7 +4759,8 @@ async function renderDynamicSiteIndexResponse(
   );
   indexFile = replaceManagedHeadMarkup(
     indexFile,
-    pageMiss || noindex ? noindexRobotsMeta(metadata) : metadata,
+    (pageMiss || noindex ? noindexRobotsMeta(metadata) : metadata) +
+      customCodePreview.draftCSSBridge(req.haxcmsCustomCodePreviewParent),
     serviceWorkerScript,
   );
   let pageContent = "";

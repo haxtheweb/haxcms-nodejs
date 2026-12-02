@@ -221,7 +221,9 @@ backward compatible. Account requests accept omitted scope or `scope=user`.
   same-origin visitor `url`.
   On authenticated loopback Node development servers, multisite entries also
   include a `previewUrl` that embeds the saved homepage from the alternate
-  loopback origin. Unsaved drafts still run in the isolated sample preview.
+  loopback origin. Valid CSS edits are sent automatically over a browser message
+  channel to that homepage frame and replace its saved stylesheet in memory.
+  The draft is applied after page load. The isolated sample preview runs both drafts.
   `operations` contains the three site operation URLs derived from `site-spec.yaml`.
 - `GET /x/api/v1/configuration/custom-code` (`@site/getSiteCustomCode`) reads a target.
   Query: `scope=site&siteName=NAME&siteId=ID`. Its data includes the site's own

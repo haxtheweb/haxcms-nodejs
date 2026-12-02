@@ -1,4 +1,5 @@
 const path = require("node:path");
+const { MAX_CODE_BYTES } = require("./customCodeStore.js");
 
 const flag = "haxcms-custom-code-preview";
 
@@ -60,8 +61,49 @@ function wrapper(haxcms, req, res) {
   return res
     .type("html")
     .send(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><title>Saved site preview</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block}</style><iframe title="Saved site homepage" sandbox="allow-scripts allow-same-origin" credentialless src="${url.href}"></iframe></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><title>Saved site preview</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block}</style><iframe title="Saved site homepage" name="haxcms-preview-frame" sandbox="allow-scripts allow-same-origin" credentialless src="${url.href}"></iframe></html>`,
     );
 }
 
-module.exports = { available, frameParent, siteUrl, wrapper };
+// Runs only inside the alternate-origin homepage frame. The port belongs to
+// this document, so a later iframe navigation cannot receive its drafts.
+function receiveCSSDraft(editorOrigin, maxBytes) {
+  const { document, parent } = globalThis;
+  const editor = parent.parent;
+  if (editor === globalThis || editor === parent) return;
+  const script = document.currentScript;
+  const previous = script.previousElementSibling;
+  // Delivery puts its generated CSS link last in the managed head markup.
+  const savedCSS =
+    previous &&
+    previous.matches('link[rel="stylesheet"]') &&
+    /\/system\/custom-code\/(?:accounts\/[a-f0-9]{64}\/global|sites\/[^/]+\/[^/]+\/current)\.css$/.test(
+      previous.getAttribute("href"),
+    )
+      ? previous
+      : null;
+  const draft = document.createElement("style");
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = ({ data }) => {
+    if (data === null) {
+      draft.remove();
+      if (savedCSS) savedCSS.disabled = false;
+    } else if (
+      typeof data === "string" &&
+      data.length <= maxBytes &&
+      new TextEncoder().encode(data).byteLength <= maxBytes
+    ) {
+      draft.textContent = data;
+      if (!draft.isConnected) script.before(draft);
+      if (savedCSS) savedCSS.disabled = true;
+    }
+  };
+  editor.postMessage({ type: "haxcms-draft-css-ready" }, editorOrigin, [port2]);
+}
+
+function draftCSSBridge(editorOrigin) {
+  if (!editorOrigin) return "";
+  return `\n<script>(${receiveCSSDraft.toString()})(${JSON.stringify(editorOrigin)}, ${MAX_CODE_BYTES});</script>\n`;
+}
+
+module.exports = { available, draftCSSBridge, frameParent, siteUrl, wrapper };
