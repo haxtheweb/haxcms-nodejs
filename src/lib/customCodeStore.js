@@ -2,7 +2,10 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const lockfile = require("proper-lockfile");
-const { pathWithinBase } = require("./pathConfinement.js");
+const {
+  isUnsafeRelativePath,
+  pathWithinBase,
+} = require("./pathConfinement.js");
 
 const LANGUAGES = ["javascript", "css"];
 const MAX_CODE_BYTES = 256 * 1024;
@@ -43,6 +46,15 @@ async function privateDirectory(haxcms, segments, create) {
   const base = await fs.realpath(configuration(haxcms).base);
   let target = base;
   for (const segment of ["settings", "custom-code", ...segments]) {
+    if (
+      isUnsafeRelativePath(segment) ||
+      segment === "" ||
+      segment === "." ||
+      segment.includes("/") ||
+      segment.includes("\\")
+    ) {
+      throw failure("CUSTOM_CODE_UNAVAILABLE", "Invalid custom-code storage.");
+    }
     target = path.join(target, segment);
     try {
       const stat = await fs.lstat(target);
