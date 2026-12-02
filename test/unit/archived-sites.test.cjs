@@ -1,8 +1,10 @@
 "use strict";
 
 // Archived sites for the workbench (haxtheweb/issues#3455):
-// GET archived-sites and POST archived-sites/{archivedName}/restore
-// (src/systemRoutes/v1/routes/archivedSites.js). Restores go back under the
+// GET archived-sites, POST archived-sites/{archivedName}/restore and
+// POST archived-sites/{archivedName}/download
+// (src/systemRoutes/v1/routes/archivedSites.js). Downloads leave the archive
+// where it is. Restores go back under the
 // site's own name, never overwrite a live site, and a crafted name cannot
 // move anything outside the archive. Mirrors haxcms-php
 // tests/Unit/ArchivedSitesTest.php.
@@ -21,6 +23,7 @@ const pageCheckStatus = require("../../src/lib/pageCheckStatus.js");
 const {
   listArchivedSites,
   restoreArchivedSite,
+  downloadArchivedSite,
 } = require("../../src/systemRoutes/v1/routes/archivedSites.js");
 
 function stubRes() {
@@ -49,16 +52,19 @@ function useRoot(t) {
     root: HAXCMS.HAXCMS_ROOT,
     sites: HAXCMS.sitesDirectory,
     archived: HAXCMS.archivedDirectory,
+    published: HAXCMS.publishedDirectory,
     config: HAXCMS.configDirectory,
   };
   HAXCMS.HAXCMS_ROOT = root + "/";
   HAXCMS.sitesDirectory = "_sites";
   HAXCMS.archivedDirectory = "_archived";
+  HAXCMS.publishedDirectory = "_published";
   HAXCMS.configDirectory = path.join(root, "_config");
   t.after(() => {
     HAXCMS.HAXCMS_ROOT = prev.root;
     HAXCMS.sitesDirectory = prev.sites;
     HAXCMS.archivedDirectory = prev.archived;
+    HAXCMS.publishedDirectory = prev.published;
     HAXCMS.configDirectory = prev.config;
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -143,5 +149,36 @@ describe("archived sites", () => {
       assert.equal(res.statusCode, 404, name);
     }
     assert.ok(fs.existsSync(path.join(root, "_sites", "live", "site.json")));
+  });
+
+  test("downloads an archived site as a zip and leaves it archived", async (t) => {
+    const root = useRoot(t);
+    writeSite(path.join(root, "_archived", "old-1"), "old", "uuid-old");
+    const res = stubRes();
+    await downloadArchivedSite({ params: { archivedName: "old-1" } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.data.name, "old-1.zip");
+    assert.match(res.body.data.link, /_published\/old-1-[0-9a-f]{32}\.zip$/);
+    const zip = path.join(
+      root,
+      "_published",
+      path.basename(res.body.data.link),
+    );
+    assert.ok(fs.statSync(zip).size > 0);
+    assert.ok(
+      fs.existsSync(path.join(root, "_archived", "old-1", "site.json")),
+    );
+    assert.equal(fs.existsSync(path.join(root, "_sites", "old")), false);
+  });
+
+  test("download answers 404 for a name that is not an archived site", async (t) => {
+    const root = useRoot(t);
+    writeSite(path.join(root, "_sites", "live"), "live", "uuid-live");
+    for (const name of ["missing", "../_sites/live", "..", "%2e%2e", ""]) {
+      const res = stubRes();
+      await downloadArchivedSite({ params: { archivedName: name } }, res);
+      assert.equal(res.statusCode, 404, name);
+    }
+    assert.equal(fs.existsSync(path.join(root, "_published")), false);
   });
 });

@@ -3,17 +3,22 @@ const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
 const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
+const downloadSite = require("./downloadSite.js");
 
 /**
  * Archived sites for the workbench (haxtheweb/issues#3455): list what
- * archiveSite moved into <root>/_archived, and restore one.
+ * archiveSite moved into <root>/_archived, restore one, or download one as a
+ * zip without restoring it.
  *
  * Invariants:
- * - Only folders directly inside <root>/_archived are listed or restored,
+ * - Only folders directly inside <root>/_archived are listed, restored or
+ *   downloaded,
  *   and both ends of a restore are realpath-checked inside their roots
  *   (resolveContainedPath), so a crafted name cannot move anything else.
  * - A restore never overwrites: when a live site already has the archived
  *   site's name the request answers 409 and nothing moves.
+ * - A download leaves the archive where it is; the zip gets the same
+ *   unguessable published name downloadSite gives a live site's export.
  * - A site is restored under its own machine name (metadata.site.name), so
  *   an archive renamed name-1 on a collision comes back as name.
  * - Under HAXiam the roots are the signed-in user's own (HAXCMS_ROOT is
@@ -145,6 +150,31 @@ async function listArchivedSites(req, res) {
   return res.send({ status: 200, data: data });
 }
 
+// The archived folder a request names, with its manifest; null when there is none
+async function archivedFromRequest(req) {
+  const raw =
+    req && req.params && typeof req.params.archivedName === "string"
+      ? req.params.archivedName
+      : "";
+  const archivedName = folderName(raw);
+  const source =
+    archivedName === ""
+      ? false
+      : resolveContainedPath(archivedRoot(), archivedName);
+  const manifest =
+    source !== false && (await fs.pathExists(path.join(source, "site.json")))
+      ? readManifest(source)
+      : null;
+  return manifest ? { archivedName, source, manifest } : null;
+}
+
+function notFound(res) {
+  return res.status(404).json({
+    status: 404,
+    data: { message: "Site not found" },
+  });
+}
+
 /**
  * POST /system/api/v1/archived-sites/{archivedName}/restore
  */
@@ -152,24 +182,11 @@ async function restoreArchivedSite(req, res) {
   if (!rootBelongsToUser(req)) {
     return denied(res);
   }
-  const raw =
-    req && req.params && typeof req.params.archivedName === "string"
-      ? req.params.archivedName
-      : "";
-  const archivedName = folderName(raw);
-  const archived = archivedRoot();
-  const source =
-    archivedName === "" ? false : resolveContainedPath(archived, archivedName);
-  const manifest =
-    source !== false && (await fs.pathExists(path.join(source, "site.json")))
-      ? readManifest(source)
-      : null;
-  if (!manifest) {
-    return res.status(404).json({
-      status: 404,
-      data: { message: "Site not found" },
-    });
+  const found = await archivedFromRequest(req);
+  if (!found) {
+    return notFound(res);
   }
+  const { archivedName, source, manifest } = found;
   let name = folderName(
     manifest.metadata &&
       manifest.metadata.site &&
@@ -206,4 +223,46 @@ async function restoreArchivedSite(req, res) {
   });
 }
 
-module.exports = { listArchivedSites, restoreArchivedSite };
+/**
+ * POST /system/api/v1/archived-sites/{archivedName}/download
+ * Zips the archived site, as downloadSite does for a live one, and answers
+ * the same { link, name }. The archive itself does not move.
+ */
+async function downloadArchivedSite(req, res) {
+  if (!rootBelongsToUser(req)) {
+    return denied(res);
+  }
+  const found = await archivedFromRequest(req);
+  if (!found) {
+    return notFound(res);
+  }
+  const { archivedName, source } = found;
+  const published = `${HAXCMS.HAXCMS_ROOT}${HAXCMS.publishedDirectory}`;
+  try {
+    await fs.ensureDir(published);
+    const archiveFileName =
+      downloadSite.buildPublishedArchiveName(archivedName);
+    await downloadSite.zipDirectory(
+      await fs.realpath(source),
+      path.join(published, archiveFileName),
+    );
+    return res.send({
+      status: 200,
+      data: {
+        link: `${HAXCMS.basePath}${HAXCMS.publishedDirectory}/${archiveFileName}`,
+        name: `${archivedName}.zip`,
+      },
+    });
+  } catch {
+    return res.status(500).json({
+      status: 500,
+      data: { message: "Unable to download site" },
+    });
+  }
+}
+
+module.exports = {
+  listArchivedSites,
+  restoreArchivedSite,
+  downloadArchivedSite,
+};
