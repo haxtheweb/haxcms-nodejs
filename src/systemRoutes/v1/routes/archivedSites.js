@@ -1,0 +1,209 @@
+const fs = require("fs-extra");
+const path = require("path");
+const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
+const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
+
+/**
+ * Archived sites for the workbench (haxtheweb/issues#3455): list what
+ * archiveSite moved into <root>/_archived, and restore one.
+ *
+ * Invariants:
+ * - Only folders directly inside <root>/_archived are listed or restored,
+ *   and both ends of a restore are realpath-checked inside their roots
+ *   (resolveContainedPath), so a crafted name cannot move anything else.
+ * - A restore never overwrites: when a live site already has the archived
+ *   site's name the request answers 409 and nothing moves.
+ * - A site is restored under its own machine name (metadata.site.name), so
+ *   an archive renamed name-1 on a collision comes back as name.
+ * - Under HAXiam the roots are the signed-in user's own (HAXCMS_ROOT is
+ *   scoped to them); a root that is not answers 403.
+ * Mirrors haxcms-php lib/systemRoutes/v1/archivedSites.php.
+ */
+
+function archivedRoot() {
+  return `${HAXCMS.HAXCMS_ROOT}${HAXCMS.archivedDirectory}`;
+}
+function sitesRoot() {
+  return `${HAXCMS.HAXCMS_ROOT}${HAXCMS.sitesDirectory}`;
+}
+
+// Security (SEC-PATH): one path segment, normalized the way loadSite does
+function folderName(rawName = "") {
+  let name = String(rawName || "");
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    return "";
+  }
+  name = HAXCMS.cleanTitle(name, false);
+  if (
+    typeof name !== "string" ||
+    name === "" ||
+    name === "." ||
+    name === ".." ||
+    name.indexOf("/") !== -1 ||
+    name.indexOf("\\") !== -1
+  ) {
+    return "";
+  }
+  return name;
+}
+
+// Security (SEC-ROUTE): under HAXiam only the signed-in user's own root
+function rootBelongsToUser(req) {
+  if (typeof HAXCMS.isIAMEnabled !== "function" || !HAXCMS.isIAMEnabled()) {
+    return true;
+  }
+  const rawUser =
+    typeof HAXCMS.getRequestAuthenticatedUserName === "function"
+      ? HAXCMS.getRequestAuthenticatedUserName(req)
+      : "";
+  const user = rawUser ? HAXCMS.generateMachineName(rawUser) : "";
+  if (user === "") {
+    return false;
+  }
+  const root = String(HAXCMS.HAXCMS_ROOT || "").replace(/\\/g, "/");
+  const escaped = user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("/users/" + escaped + "(/|$)").test(root);
+}
+
+function readManifest(folder) {
+  try {
+    const site = JSON.parse(
+      fs.readFileSync(path.join(folder, "site.json"), "utf8"),
+    );
+    return site && typeof site === "object" ? site : null;
+  } catch {
+    return null;
+  }
+}
+
+function denied(res) {
+  return res.status(403).json({
+    status: 403,
+    data: { message: "Access denied to site" },
+  });
+}
+
+/**
+ * GET /system/api/v1/archived-sites
+ * Same shape as listSites; each item carries archivedName (its folder) and
+ * metadata.site.status.archived = true.
+ */
+async function listArchivedSites(req, res) {
+  if (!rootBelongsToUser(req)) {
+    return denied(res);
+  }
+  const data = {
+    id: "archived-sites",
+    title: "Archived sites",
+    author: "me",
+    description: "Sites you archived; restore one to work on it again",
+    license: "by-sa",
+    metadata: { pageCount: 0 },
+    items: [],
+  };
+  const root = archivedRoot();
+  if (await fs.pathExists(root)) {
+    const names = (await fs.readdir(root)).sort();
+    for (const name of names) {
+      const folder = resolveContainedPath(root, name);
+      if (folder === false || name.indexOf(".") === 0) {
+        continue;
+      }
+      let stat = null;
+      try {
+        stat = fs.statSync(folder);
+      } catch {
+        stat = null;
+      }
+      const site = stat && stat.isDirectory() ? readManifest(folder) : null;
+      if (!site || !site.metadata || typeof site.metadata !== "object") {
+        continue;
+      }
+      site.archivedName = name;
+      site.metadata.pageCount = Array.isArray(site.items)
+        ? site.items.length
+        : 0;
+      if (!site.metadata.site || typeof site.metadata.site !== "object") {
+        site.metadata.site = {};
+      }
+      const status = { archived: true };
+      const pageCheck = pageCheckStatus.summarize(
+        pageCheckStatus.readRecord(HAXCMS.configDirectory, site.id),
+        site.items,
+      );
+      if (pageCheck) {
+        status.pageCheck = pageCheck;
+      }
+      site.metadata.site.status = status;
+      delete site.items;
+      data.items.push(site);
+    }
+  }
+  return res.send({ status: 200, data: data });
+}
+
+/**
+ * POST /system/api/v1/archived-sites/{archivedName}/restore
+ */
+async function restoreArchivedSite(req, res) {
+  if (!rootBelongsToUser(req)) {
+    return denied(res);
+  }
+  const raw =
+    req && req.params && typeof req.params.archivedName === "string"
+      ? req.params.archivedName
+      : "";
+  const archivedName = folderName(raw);
+  const archived = archivedRoot();
+  const source =
+    archivedName === "" ? false : resolveContainedPath(archived, archivedName);
+  const manifest =
+    source !== false && (await fs.pathExists(path.join(source, "site.json")))
+      ? readManifest(source)
+      : null;
+  if (!manifest) {
+    return res.status(404).json({
+      status: 404,
+      data: { message: "Site not found" },
+    });
+  }
+  let name = folderName(
+    manifest.metadata &&
+      manifest.metadata.site &&
+      typeof manifest.metadata.site.name === "string"
+      ? manifest.metadata.site.name
+      : "",
+  );
+  if (name === "") {
+    name = archivedName;
+  }
+  const live = sitesRoot();
+  await fs.ensureDir(live);
+  if (await fs.pathExists(path.join(live, name))) {
+    return res.status(409).json({
+      status: 409,
+      data: { message: `A site named "${name}" already exists` },
+    });
+  }
+  const destination = resolveContainedPath(live, name);
+  if (destination === false) {
+    return res.status(500).json({
+      status: 500,
+      data: { message: "Unable to restore site" },
+    });
+  }
+  await fs.rename(source, destination);
+  return res.send({
+    status: 200,
+    data: {
+      name: name,
+      archivedName: archivedName,
+      detail: "Site restored",
+    },
+  });
+}
+
+module.exports = { listArchivedSites, restoreArchivedSite };
