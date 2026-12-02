@@ -1,6 +1,9 @@
 // security (DF1): vendored patched SheetJS 0.20.3 from https://cdn.sheetjs.com/
 // replaces xlsx@0.18.5 (npm) which has prototype pollution + ReDoS with NO npm fix
-const XLSX = require("../../../lib/vendor/xlsx/xlsx.js");
+// SheetJS loads on first use, not at startup
+function xlsx() {
+  return require("../../../lib/vendor/xlsx/xlsx.js");
+}
 const {
   readSpreadsheet,
   spreadsheetExtension,
@@ -71,7 +74,7 @@ function worksheetToCsv(worksheet, includeHeaders) {
   if (!ref) {
     return "";
   }
-  const range = XLSX.utils.decode_range(ref);
+  const range = xlsx().utils.decode_range(ref);
   const rows = [];
   for (let rowNumber = range.s.r; rowNumber <= range.e.r; rowNumber++) {
     const serializedRow = [];
@@ -82,7 +85,7 @@ function worksheetToCsv(worksheet, includeHeaders) {
       columnNumber++
     ) {
       const cell =
-        worksheet[XLSX.utils.encode_cell({ r: rowNumber, c: columnNumber })];
+        worksheet[xlsx().utils.encode_cell({ r: rowNumber, c: columnNumber })];
       let cellText = "";
       if (cell) {
         cellText =

@@ -1,5 +1,3 @@
-const createDOMPurify = require("dompurify");
-const { JSDOM } = require("jsdom");
 // Storage policy shared with haxcms-php (haxtheweb/issues#3273): which tags
 // stay, which go with their content, attribute rules. Both backends run the
 // same walk over it and must store the same HTML.
@@ -174,6 +172,9 @@ function getDOMPurify() {
     return domPurifyInstance;
   }
 
+  // jsdom and DOMPurify load on first use, not at startup
+  const createDOMPurify = require("dompurify");
+  const { JSDOM } = require("jsdom");
   const jsdom = new JSDOM("<!doctype html><html><body></body></html>");
   domPurifyInstance = createDOMPurify(jsdom.window);
 
@@ -390,6 +391,7 @@ function isURLLikeAttribute(attributeName) {
 let scratchWindow = null;
 function newScratchDocument() {
   if (scratchWindow === null) {
+    const { JSDOM } = require("jsdom");
     scratchWindow = new JSDOM("<!doctype html><html><body></body></html>")
       .window;
   }

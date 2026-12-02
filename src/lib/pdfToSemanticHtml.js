@@ -1,4 +1,4 @@
-const { getResolvedPDFJS, extractImages } = require("unpdf");
+// unpdf (pdf.js) loads on first use, not at startup
 const sharp = require("sharp");
 const crypto = require("crypto");
 
@@ -21,6 +21,7 @@ const MAX_DISPLAY_WIDTH = 800;
 const MAX_DISPLAY_HEIGHT = 600;
 
 async function convertPdfBufferToHtml(buffer) {
+  const { getResolvedPDFJS } = require("unpdf");
   let loadingTask = null;
   try {
     const pdfjs = await getResolvedPDFJS();
@@ -139,6 +140,7 @@ async function getPageImageTops(page, OPS) {
 }
 
 async function extractPageImages(pdf, pageIndex, seenImages, imageTops) {
+  const { extractImages } = require("unpdf");
   const extracted = [];
   try {
     const images = await extractImages(pdf, pageIndex);

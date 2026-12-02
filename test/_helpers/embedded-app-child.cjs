@@ -40,8 +40,35 @@ function get(port, url) {
   });
 }
 
+// packages only some routes use; startup must not load them
+// (haxtheweb/issues#3452)
+const ON_FIRST_USE = [
+  "jsdom",
+  "dompurify",
+  "unpdf",
+  "mammoth",
+  "html-to-docx",
+  "archiver",
+];
+function loadedAtStartup() {
+  const loaded = [];
+  const files = Object.keys(require.cache);
+  for (let i = 0; i < ON_FIRST_USE.length; i++) {
+    const marker =
+      path.sep + "node_modules" + path.sep + ON_FIRST_USE[i] + path.sep;
+    if (files.some((file) => file.indexOf(marker) !== -1)) {
+      loaded.push(ON_FIRST_USE[i]);
+    }
+  }
+  if (files.some((file) => file.indexOf(path.join("vendor", "xlsx")) !== -1)) {
+    loaded.push("xlsx");
+  }
+  return loaded;
+}
+
 appModule.appReady
   .then(async function () {
+    const startupModules = loadedAtStartup();
     const host = http.createServer(appModule.app);
     await new Promise(function (resolve) {
       host.listen(0, "127.0.0.1", resolve);
@@ -65,6 +92,7 @@ appModule.appReady
           serverReadyResolved: serverReadyResolved,
           openapiStatus: openapi.status,
           openapiIsJson: openapiIsJson,
+          startupModules: startupModules,
         }) +
         "\n",
     );

@@ -26,9 +26,8 @@
  */
 const { AsyncLocalStorage } = require("node:async_hooks");
 const crypto = require("node:crypto");
-const fs = require("fs");
 const path = require("path");
-const YAML = require("yaml");
+const { readOpenApiSpec } = require("./openapiSpecs.js");
 
 const commitContextStorage = new AsyncLocalStorage();
 
@@ -256,7 +255,7 @@ function buildOperationIdIndex(specDirectory) {
     const source = SPEC_SOURCES[s];
     let spec = null;
     try {
-      spec = YAML.parse(fs.readFileSync(path.join(dir, source.file), "utf8"));
+      spec = readOpenApiSpec(path.join(dir, source.file));
     } catch {
       spec = null;
     }

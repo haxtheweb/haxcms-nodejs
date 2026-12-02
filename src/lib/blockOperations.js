@@ -40,7 +40,7 @@
  * codes; test/fixtures/block-operations-vectors.json runs in both.
  */
 
-const { JSDOM } = require("jsdom");
+// jsdom loads on first use, not at startup
 const ALLOWLIST = require("./haxcmsBlockAttributes.json");
 
 const MAX_OPS = 200;
@@ -765,6 +765,7 @@ function applyBlockOps(html, ops, allowlist) {
 let scratchWindow = null;
 function parseBody(html) {
   if (scratchWindow === null) {
+    const { JSDOM } = require("jsdom");
     scratchWindow = new JSDOM(
       "<!doctype html><html><head></head><body></body></html>",
     ).window;
@@ -1065,6 +1066,7 @@ function runBlockOperations(html, ops, o) {
 }
 
 function decodeAttributes(tag, startTag) {
+  const { JSDOM } = require("jsdom");
   const fragment = JSDOM.fragment(
     VOID.has(tag) ? startTag : `${startTag}</${tag}>`,
   );
