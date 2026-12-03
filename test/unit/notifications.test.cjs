@@ -15,6 +15,8 @@ const path = require("node:path");
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 const pageCheckStatus = require("../../src/lib/pageCheckStatus.js");
 const notifications = require("../../src/lib/notifications.js");
+const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+const YAML = require("yaml");
 const routes = require("../../src/systemRoutes/v1/routes/notifications.js");
 
 function stubRes() {
@@ -110,7 +112,9 @@ function useRoot(
     return fs.existsSync(file) ? file : null;
   };
   HAXCMS.getHAXCMSVersion = async () => version;
+  pluginSystem.rescan();
   t.after(() => {
+    pluginSystem.rescan();
     HAXCMS.HAXCMS_ROOT = prev.root;
     HAXCMS.sitesDirectory = prev.sites;
     HAXCMS.configDirectory = prev.config;
@@ -120,6 +124,41 @@ function useRoot(
     fs.rmSync(root, { recursive: true, force: true });
   });
   return root;
+}
+
+/**
+ * An enabled plugin in the root's system contrib tier whose Node entry is
+ * `hooks` (handed over the way an embedding runtime does)
+ */
+function addPlugin(root, id, hooks, manifest = {}) {
+  const dir = path.join(root, "_plugins", id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "plugin.yaml"),
+    YAML.stringify({
+      specVersion: "0.1.0",
+      id,
+      uuid: "2ce035c0-be67-49e5-8718-eb581dcf031d",
+      title: id,
+      description: `The ${id} test plugin`,
+      version: "0.0.1",
+      runtimes: ["nodejs"],
+      entry: { nodejs: "src/nodejs/index.js" },
+      hooks: Object.keys(hooks).map((name) => ({ name })),
+      ...manifest,
+    }),
+  );
+  const file = path.join(root, "_config", "plugins", "plugins.yaml");
+  const reg = fs.existsSync(file)
+    ? YAML.parse(fs.readFileSync(file, "utf8"))
+    : {};
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    YAML.stringify({ enabled: [...(reg.enabled || []), id] }),
+  );
+  pluginSystem.provideModule(id, { hooks });
+  pluginSystem.rescan();
 }
 
 function writeSite(root, name, id, report) {
@@ -217,45 +256,73 @@ describe("notification items", () => {
   });
 });
 
-describe("notification sources", () => {
-  test("a plugin adds items through the hook; core ids are reserved", async (t) => {
-    useRoot(t, { whatsNew: false, tips: false });
-    notifications.registerNotificationSource("log", () => [
-      {
-        id: "errors",
-        severity: "warning",
-        title: "100 errors in the last 24 hours",
-        action: { type: "link", href: "/x/admin/log" },
-      },
+describe("the local build", () => {
+  test("the system HAXCMS finds What's New in its root's build (it has no localBuildFile of its own)", async (t) => {
+    useRoot(t);
+    // the real system object: only sites have localBuildFile
+    delete HAXCMS.localBuildFile;
+    const content = await notifications.loadContent(ctx());
+    // the core tips from the build, then this backend's own
+    assert.deepEqual(content.tips.map((e) => e.uuid).slice(0, 2), [
+      "t-1",
+      "t-2",
     ]);
-    t.after(() => notifications.unregisterNotificationSource("log"));
-    assert.throws(() =>
-      notifications.registerNotificationSource("core.page-check", () => []),
-    );
+    assert.equal(content.releases[0].uuid, RELEASE);
+  });
+});
+
+describe("notification sources", () => {
+  test("a plugin adds items through notifications.after.read, namespaced by its id", async (t) => {
+    const root = useRoot(t, { whatsNew: false, tips: false });
+    addPlugin(root, "log", {
+      "notifications.after.read": (c) => ({
+        items: [
+          ...c.subject.items,
+          {
+            id: "errors",
+            severity: "warning",
+            title: "100 errors in the last 24 hours",
+            action: { type: "link", href: "/x/admin/log" },
+          },
+          // it can't pass itself off as core: new ids are always its own
+          { id: "core.page-check", title: "Forged" },
+          {
+            id: "bad",
+            title: "Script",
+            action: { type: "link", href: "javascript:x" },
+          },
+        ],
+      }),
+    });
     const items = await notifications.collectNotifications(ctx());
     assert.deepEqual(
-      items.map((i) => i.id),
-      ["log/errors"],
+      items.map((i) => [i.id, i.source]),
+      [
+        ["log/errors", "log"],
+        ["log/core.page-check", "log"],
+        ["log/bad", "log"],
+      ],
     );
+    // the unsafe link is dropped, the item stays
+    assert.equal(items[2].action, null);
   });
 
-  test("a broken source costs only its own items", async (t) => {
-    useRoot(t, { whatsNew: false, tips: false });
-    notifications.registerNotificationSource("broken", () => {
-      throw new Error("boom");
+  test("a plugin can leave out a core source, and a broken one changes nothing", async (t) => {
+    const root = useRoot(t);
+    writeSite(root, "fix", "uuid-fix", { fix: 3, check: 0 });
+    addPlugin(root, "quiet", {
+      "notifications.before.read": (c) => ({
+        sources: c.subject.sources.filter((s) => s !== "core.page-check"),
+      }),
     });
-    notifications.registerNotificationSource("fine", () => [
-      { id: "ok", title: "Still here" },
-    ]);
-    t.after(() => {
-      notifications.unregisterNotificationSource("broken");
-      notifications.unregisterNotificationSource("fine");
+    addPlugin(root, "broken", {
+      "notifications.after.read": () => {
+        throw new Error("boom");
+      },
     });
     const items = await notifications.collectNotifications(ctx());
-    assert.deepEqual(
-      items.map((i) => i.id),
-      ["fine/ok"],
-    );
+    assert.ok(items.length > 0);
+    assert.ok(items.every((i) => i.source !== "core.page-check"));
   });
 
   test("page check findings, the welcome and today's tip, worst first", async (t) => {
@@ -441,28 +508,33 @@ describe("What's New and tips layers", () => {
     );
   });
 
-  test("an alter drops and adds entries, and its additions are checked", async (t) => {
-    useRoot(t);
-    notifications.registerNotificationAlter("browser", (content) => {
-      content.tips = content.tips.filter((e) => e.uuid !== "t-1");
-      content.tips.push(
-        {
-          ...tip("b-1", "Save your sites to a folder"),
-          visual: {
-            mode: "screenshot",
-            src: "/tips/folder.webp",
-            alt: "Folder",
+  test("a plugin drops and adds entries, and its additions are checked", async (t) => {
+    const root = useRoot(t);
+    addPlugin(root, "browser", {
+      "announcements.after.read": ({ subject: content }) => {
+        content.tips = content.tips.filter((e) => e.uuid !== "t-1");
+        content.tips.push(
+          {
+            ...tip("b-1", "Save your sites to a folder"),
+            visual: {
+              mode: "screenshot",
+              src: "/tips/folder.webp",
+              alt: "Folder",
+            },
           },
-        },
-        {
-          ...tip("b-2", "Sneaky"),
-          visual: { mode: "screenshot", src: "javascript:alert(1)", alt: "x" },
-        },
-        { ...tip("b-3", "Unknown type"), type: "nope" },
-      );
-      return content;
+          {
+            ...tip("b-2", "Sneaky"),
+            visual: {
+              mode: "screenshot",
+              src: "javascript:alert(1)",
+              alt: "x",
+            },
+          },
+          { ...tip("b-3", "Unknown type"), type: "nope" },
+        );
+        return content;
+      },
     });
-    t.after(() => notifications.unregisterNotificationAlter("browser"));
     const content = await notifications.loadContent(lctx(layerDir(t, {})));
     assert.deepEqual(
       content.tips.map((e) => e.uuid),
@@ -477,13 +549,27 @@ describe("What's New and tips layers", () => {
     assert.equal(content.tips[2].visual, undefined);
   });
 
-  test("a broken alter changes nothing", async (t) => {
-    useRoot(t);
-    notifications.registerNotificationAlter("broken", () => {
-      throw new Error("boom");
+  test("a broken plugin changes nothing, and a plugin can leave out a layer", async (t) => {
+    const root = useRoot(t);
+    addPlugin(root, "broken", {
+      "announcements.after.read": () => {
+        throw new Error("boom");
+      },
     });
-    t.after(() => notifications.unregisterNotificationAlter("broken"));
-    const content = await notifications.loadContent(lctx(layerDir(t, {})));
+    const platformDir = layerDir(t, {
+      "tips.json": { tips: [tip("p-1", "Every page keeps its history")] },
+    });
+    let content = await notifications.loadContent(lctx(platformDir));
+    assert.deepEqual(
+      content.tips.map((e) => e.uuid),
+      ["t-1", "t-2", "p-1"],
+    );
+    addPlugin(root, "no-platform", {
+      "announcements.before.read": (c) => ({
+        layers: c.subject.layers.filter((l) => l !== "platform"),
+      }),
+    });
+    content = await notifications.loadContent(lctx(platformDir));
     assert.deepEqual(
       content.tips.map((e) => e.uuid),
       ["t-1", "t-2"],

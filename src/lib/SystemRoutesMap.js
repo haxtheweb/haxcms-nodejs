@@ -2,6 +2,7 @@ const sessionRoutes = require("../systemRoutes/v1/session.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
 const archivedSitesRoutes = require("../systemRoutes/v1/routes/archivedSites.js");
 const notificationsRoutes = require("../systemRoutes/v1/routes/notifications.js");
+const pluginsRoutes = require("../systemRoutes/v1/routes/plugins.js");
 const discoveryApiRoute = require("../systemRoutes/discovery/api.js");
 const discoveryOpenapiRoute = require("../systemRoutes/discovery/openapi.js");
 const settingsRoutes = require("../systemRoutes/v1/settings.js");
@@ -105,6 +106,7 @@ addRouteHandler(
   "notifications/tips",
   notificationsRoutes.tips,
 );
+addRouteHandler(SystemRoutesMap, "get", "plugins", pluginsRoutes.listPlugins);
 addRouteHandler(
   SystemRoutesMap,
   "post",

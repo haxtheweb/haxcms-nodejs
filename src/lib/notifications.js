@@ -1,12 +1,13 @@
 /**
  * Notifications for the workbench bell (haxtheweb/issues#3172).
  *
- * One list, many sources. Core registers its own sources here (page check
- * status of your sites, the release welcome, today's tip) and anything
- * else adds to the same list with registerNotificationSource: the logging
- * plugin ("100 errors in the last 24 hours"), long-running jobs
- * (haxtheweb/issues#3460), and plugins in general once the plugin platform
- * maps its notification contract onto this hook.
+ * One list, many sources. Core has its own sources (page check status of
+ * your sites, the release welcome, today's tip); plugins add to the same
+ * list through the plugin platform's hooks (lib/plugins/pluginSystem.js):
+ * notifications.before.read may drop a core source and
+ * notifications.after.read may add or remove items (the logging plugin's
+ * "100 errors in the last 24 hours", long-running jobs,
+ * haxtheweb/issues#3460).
  *
  * Invariants:
  * - A source only says what to show. Every item is checked and normalized
@@ -23,9 +24,10 @@
  * - What's New and tips merge from layers of plain JSON, later layers
  *   replacing earlier ones by uuid: core (app-hax's lib/whats-new in the
  *   local build), this backend's own (coreConfig/entities/notifications),
- *   this install's (_config/entities/notifications), then alters
- *   (registerNotificationAlter) that drop or add entries where a runtime
- *   differs, as the browser runtime does. Entries from every layer get the
+ *   this install's (_config/entities/notifications), then plugins through
+ *   announcements.before.read (which layers) and announcements.after.read
+ *   (drop or add entries where a runtime differs, as haxcms-browser's
+ *   plugin does). Entries from every layer, and from every plugin, get the
  *   same checks. None of these carry a version; the release welcome adds
  *   the running version only in this authenticated response.
  *
@@ -34,13 +36,13 @@
 const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
+const pluginSystem = require("./plugins/pluginSystem.js");
 
 const KINDS = ["status", "announcement", "tip", "job"];
 const SEVERITIES = ["error", "warning", "info"];
 const DISMISS = ["snooze", "forever", "never"];
 const JOB_STATES = ["working", "done", "failed"];
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
-const SOURCE_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const ICON = /^[a-z0-9-]+:[a-z0-9-]+$/;
 const PROGRAM = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
 const I18N_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
@@ -52,32 +54,6 @@ const SOURCE_TIMEOUT_MS = 2000;
 /** whats-new data in the local build, relative to build/es6/node_modules */
 const WHATS_NEW_FILE = "@haxtheweb/app-hax/lib/whats-new/whats-new.json";
 const TIPS_FILE = "@haxtheweb/app-hax/lib/whats-new/tips.json";
-
-const sources = new Map();
-
-/**
- * Add a source of notifications. `fn(ctx)` returns (or resolves to) an
- * array of items: { id, kind, severity, title, description, icon,
- * fingerprint, dismiss, counts, toast, action, i18n, job }. i18n is
- * { title?, description?, params }: client string keys shown in place of
- * the English title or description, filled with params. ctx is
- * { HAXCMS, user, now }. Registering an id again replaces that source.
- * @param {string} id lowercase, dotted: core.pageCheck, log, waypoint
- * @param {Function} fn
- */
-function registerNotificationSource(id, fn) {
-  if (!SOURCE_ID.test(String(id || "")) || typeof fn !== "function") {
-    throw new Error("registerNotificationSource needs an id and a function");
-  }
-  if (id === "core" || id.startsWith("core.")) {
-    throw new Error("core.* notification sources are reserved");
-  }
-  sources.set(id, fn);
-}
-
-function unregisterNotificationSource(id) {
-  sources.delete(id);
-}
 
 function text(value, max) {
   if (typeof value !== "string" && typeof value !== "number") {
@@ -232,10 +208,29 @@ const SEVERITY_RANK = { error: 0, warning: 1, info: 2 };
  * @param {{HAXCMS: object, user?: string, now?: Date}} ctx
  */
 async function collectNotifications(ctx) {
-  registerCoreSources();
+  const core = coreSources();
+  // a plugin may leave out a core source (notifications.before.read)
+  const asked = await pluginSystem.fire(
+    "notifications.before.read",
+    { sources: [...core.keys()] },
+    {
+      HAXCMS: ctx.HAXCMS,
+      user: ctx.user ? { name: ctx.user } : null,
+      now: ctx.now,
+      check: (next, pluginId, previous) =>
+        next && Array.isArray(next.sources)
+          ? {
+              sources: previous.sources.filter((id) =>
+                next.sources.includes(id),
+              ),
+            }
+          : previous,
+    },
+  );
   const out = [];
   const seen = new Set();
-  for (const [source, fn] of sources) {
+  for (const source of asked.sources) {
+    const fn = core.get(source);
     let raw;
     try {
       raw = await withTimeout(Promise.resolve(fn(ctx)), SOURCE_TIMEOUT_MS);
@@ -255,7 +250,19 @@ async function collectNotifications(ctx) {
       }
     }
   }
-  return out
+  // plugins add or remove items (notifications.after.read); what they add
+  // is checked like any source's and namespaced by the plugin's id
+  const after = await pluginSystem.fire(
+    "notifications.after.read",
+    { items: out },
+    {
+      HAXCMS: ctx.HAXCMS,
+      user: ctx.user ? { name: ctx.user } : null,
+      now: ctx.now,
+      check: checkPluginItems,
+    },
+  );
+  return after.items
     .map((item, i) => ({ item, i }))
     .sort(
       (a, b) =>
@@ -265,13 +272,61 @@ async function collectNotifications(ctx) {
     .map(({ item }) => item);
 }
 
+/**
+ * What a notifications.after.read subscriber returned, made safe: items
+ * core already had stay exactly as they were (matched by id), anything new
+ * is normalized as the plugin's own (id "<plugin>/<id>"), at most
+ * MAX_ITEMS_PER_SOURCE of them; anything else keeps the previous list
+ */
+function checkPluginItems(next, pluginId, previous) {
+  if (!next || !Array.isArray(next.items)) {
+    return previous;
+  }
+  const had = new Map(previous.items.map((i) => [i.id, i]));
+  const items = [];
+  const seen = new Set();
+  let added = 0;
+  for (const raw of next.items) {
+    let item = raw && had.has(raw.id) ? had.get(raw.id) : null;
+    if (!item) {
+      if (added >= MAX_ITEMS_PER_SOURCE) {
+        continue;
+      }
+      item = normalizeItem(pluginId, raw);
+      added++;
+    }
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      items.push(item);
+    }
+  }
+  return { items };
+}
+
 /** a JSON file from the local build, or null */
 function readBuildJson(HAXCMS, rel) {
-  const file =
-    HAXCMS && typeof HAXCMS.localBuildFile === "function"
-      ? HAXCMS.localBuildFile(rel)
-      : null;
+  const file = buildFile(HAXCMS, rel);
   return file ? readJson(file) : null;
+}
+
+/**
+ * A file in the local build: the HAXcms root's build, its src/public build,
+ * then this package's own public build (the places HAXCMSSite.localBuildFile
+ * looks, without a site). The system HAXCMS has no localBuildFile of its
+ * own; one that does (a test) is asked instead. Mirrors haxcms-php
+ * Notifications::buildFile.
+ */
+function buildFile(HAXCMS, rel) {
+  if (HAXCMS && typeof HAXCMS.localBuildFile === "function") {
+    return HAXCMS.localBuildFile(rel);
+  }
+  const buildRel = path.join("build/es6/node_modules", rel);
+  const root = HAXCMS && HAXCMS.HAXCMS_ROOT ? String(HAXCMS.HAXCMS_ROOT) : "";
+  const candidates = root
+    ? [path.join(root, buildRel), path.join(root, "src/public", buildRel)]
+    : [];
+  candidates.push(path.join(__dirname, "..", "public", buildRel));
+  return candidates.find((file) => fs.existsSync(file)) || null;
 }
 
 function readJson(file) {
@@ -435,71 +490,62 @@ const PLATFORM_DIR = path.join(
   "notifications",
 );
 
-const alters = new Map();
-
-/**
- * Change What's New and tips after every layer is merged: drop what doesn't
- * apply where you run, add your own. `fn(content, ctx)` gets
- * { types, releases: [{ uuid, items }], tips } and returns it (changed in
- * place or a new one). The browser runtime uses this to drop git tips and
- * add its own. Registering an id again replaces that alter.
- * @param {string} id
- * @param {Function} fn
- */
-function registerNotificationAlter(id, fn) {
-  if (!SOURCE_ID.test(String(id || "")) || typeof fn !== "function") {
-    throw new Error("registerNotificationAlter needs an id and a function");
-  }
-  alters.set(id, fn);
-}
-
-function unregisterNotificationAlter(id) {
-  alters.delete(id);
-}
-
 /**
  * What's New and tips from every layer, in order: core (app-hax's
  * lib/whats-new in the local build), this backend's own
  * (coreConfig/entities/notifications/*.json), this install's
- * (_config/entities/notifications/*.json), then each alter.
+ * (_config/entities/notifications/*.json), then plugins
+ * (announcements.before.read picks the layers, announcements.after.read
+ * changes the result).
  * @param {{HAXCMS: object, now?: Date}} ctx
  */
 async function loadContent(ctx) {
   const HAXCMS = ctx.HAXCMS;
+  const hookOpts = { HAXCMS, now: ctx.now };
+  const LAYERS = ["core", "platform", "install"];
+  const { layers } = await pluginSystem.fire(
+    "announcements.before.read",
+    { layers: LAYERS },
+    {
+      ...hookOpts,
+      check: (next, pluginId, previous) =>
+        next && Array.isArray(next.layers)
+          ? { layers: previous.layers.filter((l) => next.layers.includes(l)) }
+          : previous,
+    },
+  );
   const content = { types: [], releases: [], tips: [] };
-  for (const rel of [WHATS_NEW_FILE, TIPS_FILE]) {
-    const layer = readBuildJson(HAXCMS, rel);
-    if (layer) {
-      mergeLayer(content, layer, true);
+  if (layers.includes("core")) {
+    for (const rel of [WHATS_NEW_FILE, TIPS_FILE]) {
+      const layer = readBuildJson(HAXCMS, rel);
+      if (layer) {
+        mergeLayer(content, layer, true);
+      }
     }
   }
-  // ctx.platformDir lets tests point at their own folder
-  for (const layer of readLayerDir(ctx.platformDir || PLATFORM_DIR)) {
-    mergeLayer(content, layer, false);
+  if (layers.includes("platform")) {
+    // ctx.platformDir lets tests point at their own folder
+    for (const layer of readLayerDir(ctx.platformDir || PLATFORM_DIR)) {
+      mergeLayer(content, layer, false);
+    }
   }
   const installDir =
     HAXCMS && HAXCMS.configDirectory
       ? path.join(HAXCMS.configDirectory, "entities", "notifications")
       : null;
-  for (const layer of readLayerDir(installDir)) {
-    mergeLayer(content, layer, false);
-  }
-  let out = content;
-  for (const [id, fn] of alters) {
-    try {
-      const next = await withTimeout(
-        Promise.resolve(fn(out, ctx)),
-        SOURCE_TIMEOUT_MS,
-      );
-      if (next && typeof next === "object") {
-        out = next;
-      }
-    } catch (e) {
-      // a broken alter changes nothing
-      console.warn(`notifications: alter ${id} failed: ${e.message}`);
+  if (layers.includes("install")) {
+    for (const layer of readLayerDir(installDir)) {
+      mergeLayer(content, layer, false);
     }
   }
-  // an alter's additions get the same checks as any layer's
+  const out = await pluginSystem.fire("announcements.after.read", content, {
+    ...hookOpts,
+    check: (next, pluginId, previous) =>
+      next && typeof next === "object" && !Array.isArray(next)
+        ? next
+        : previous,
+  });
+  // a plugin's additions get the same checks as any layer's
   const checked = { types: [], releases: [], tips: [] };
   mergeLayer(
     checked,
@@ -670,30 +716,16 @@ async function tipSource(ctx) {
   ];
 }
 
-let coreRegistered = false;
-function registerCoreSources() {
-  if (coreRegistered) {
-    return;
-  }
-  coreRegistered = true;
-  // registered first, so a plugin can't take a core id
-  const plugins = [...sources];
-  sources.clear();
-  sources.set("core.page-check", pageCheckSource);
-  sources.set("core.release", releaseSource);
-  sources.set("core.tips", tipSource);
-  for (const [id, fn] of plugins) {
-    if (!sources.has(id)) {
-      sources.set(id, fn);
-    }
-  }
+/** core's own sources, in the order the bell lists them */
+function coreSources() {
+  return new Map([
+    ["core.page-check", pageCheckSource],
+    ["core.release", releaseSource],
+    ["core.tips", tipSource],
+  ]);
 }
 
 module.exports = {
-  registerNotificationSource,
-  unregisterNotificationSource,
-  registerNotificationAlter,
-  unregisterNotificationAlter,
   loadContent,
   PLATFORM_DIR,
   collectNotifications,
