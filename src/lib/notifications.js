@@ -20,9 +20,14 @@
  *   user-scaffold (haxtheweb/issues#3459), keyed by id and fingerprint, so a
  *   source changes `fingerprint` when an item should come back after being
  *   dismissed (a site that needed review now needs a fix).
- * - What's New and tips are read from app-hax's lib/whats-new in the local
- *   build; those files never carry a version. The release welcome adds the
- *   running version only in this authenticated response.
+ * - What's New and tips merge from layers of plain JSON, later layers
+ *   replacing earlier ones by uuid: core (app-hax's lib/whats-new in the
+ *   local build), this backend's own (coreConfig/entities/notifications),
+ *   this install's (_config/entities/notifications), then alters
+ *   (registerNotificationAlter) that drop or add entries where a runtime
+ *   differs, as the browser runtime does. Entries from every layer get the
+ *   same checks. None of these carry a version; the release welcome adds
+ *   the running version only in this authenticated response.
  *
  * Mirrors haxcms-php lib/Notifications.php.
  */
@@ -266,42 +271,272 @@ function readBuildJson(HAXCMS, rel) {
     HAXCMS && typeof HAXCMS.localBuildFile === "function"
       ? HAXCMS.localBuildFile(rel)
       : null;
-  if (!file) {
-    return null;
-  }
+  return file ? readJson(file) : null;
+}
+
+function readJson(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    return data && typeof data === "object" ? data : null;
   } catch {
     return null;
   }
 }
 
-/** the newest release's What's New entries, or null */
-function latestRelease(HAXCMS) {
-  const data = readBuildJson(HAXCMS, WHATS_NEW_FILE);
-  if (!data || !Array.isArray(data.releases) || !data.releases.length) {
+/** every *.json in a folder, by file name; [] when there is none */
+function readLayerDir(dir) {
+  if (!dir || !fs.existsSync(dir)) {
+    return [];
+  }
+  let names = [];
+  try {
+    names = fs
+      .readdirSync(dir)
+      .filter((n) => /^[A-Za-z0-9._-]+\.json$/.test(n));
+  } catch {
+    return [];
+  }
+  return names
+    .sort()
+    .map((n) => readJson(path.join(dir, n)))
+    .filter(Boolean);
+}
+
+/** a What's New or tip entry another layer may add: checked, never trusted */
+function normalizeEntry(e, core) {
+  if (
+    !e ||
+    typeof e !== "object" ||
+    typeof e.uuid !== "string" ||
+    !ID.test(e.uuid) ||
+    typeof e.type !== "string" ||
+    !text(e.label, MAX_TITLE)
+  ) {
     return null;
   }
-  const release = data.releases[0];
-  if (!release || !Array.isArray(release.items) || !release.items.length) {
-    return null;
-  }
-  return {
-    types: Array.isArray(data.types) ? data.types : [],
-    release: { uuid: String(release.uuid || ""), items: release.items },
+  const out = {
+    uuid: e.uuid,
+    slug: typeof e.slug === "string" ? text(e.slug, 100) : e.uuid,
+    kind: e.kind === "tip" ? "tip" : "update",
+    type: e.type,
+    label: text(e.label, MAX_TITLE),
+    description: text(e.description, MAX_DESCRIPTION),
   };
+  const v = e.visual;
+  if (v && typeof v === "object" && v.mode === "screenshot") {
+    const visual = { mode: "screenshot", alt: text(v.alt, 300) };
+    // a file in app-hax's lib/whats-new/visuals, or (outside core) a URL
+    if (
+      typeof v.file === "string" &&
+      /^[a-z0-9][a-z0-9-]*\.(webp|png|jpg|svg)$/.test(v.file)
+    ) {
+      visual.file = v.file;
+    }
+    const src = core ? null : safeHref(v.src);
+    if (src) {
+      visual.src = src;
+    }
+    if (visual.file || visual.src) {
+      out.visual = visual;
+    }
+  } else if (v && typeof v === "object" && v.mode === "element") {
+    if (
+      typeof v.tag === "string" &&
+      /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(v.tag)
+    ) {
+      out.visual = { mode: "element", tag: v.tag };
+    }
+  }
+  if (Array.isArray(e.links)) {
+    const links = e.links
+      .map((l) =>
+        l && typeof l === "object" && /^https:\/\/\S+$/.test(String(l.url))
+          ? { title: text(l.title, MAX_TITLE), url: String(l.url) }
+          : null,
+      )
+      .filter((l) => l && l.title);
+    if (links.length) {
+      out.links = links;
+    }
+  }
+  return out;
+}
+
+/** merge one layer into the content: later layers replace by uuid */
+function mergeLayer(content, layer, core) {
+  const byUuid = (list, item) => {
+    const at = list.findIndex((x) => x.uuid === item.uuid);
+    if (at === -1) {
+      list.push(item);
+    } else {
+      list[at] = item;
+    }
+  };
+  if (Array.isArray(layer.types)) {
+    for (const t of layer.types) {
+      if (
+        t &&
+        typeof t === "object" &&
+        typeof t.uuid === "string" &&
+        ID.test(t.uuid)
+      ) {
+        byUuid(content.types, {
+          uuid: t.uuid,
+          key: text(t.key, 64),
+          label: text(t.label, 64),
+          description: text(t.description, MAX_DESCRIPTION),
+          icon: typeof t.icon === "string" && ICON.test(t.icon) ? t.icon : "",
+          color: /^--ddd-primary-\d+$/.test(String(t.color))
+            ? t.color
+            : "--ddd-primary-8",
+          ink: t.ink === "white" ? "white" : "black",
+        });
+      }
+    }
+  }
+  if (Array.isArray(layer.releases)) {
+    for (const r of layer.releases) {
+      if (!r || typeof r.uuid !== "string" || !ID.test(r.uuid)) {
+        continue;
+      }
+      let release = content.releases.find((x) => x.uuid === r.uuid);
+      if (!release) {
+        release = { uuid: r.uuid, items: [] };
+        content.releases.push(release);
+      }
+      for (const e of Array.isArray(r.items) ? r.items : []) {
+        const entry = normalizeEntry(e, core);
+        if (entry && entry.kind === "update") {
+          byUuid(release.items, entry);
+        }
+      }
+    }
+  }
+  // core's tips.json names them items; other layers say tips
+  const tips = Array.isArray(layer.tips)
+    ? layer.tips
+    : core && Array.isArray(layer.items)
+      ? layer.items
+      : [];
+  for (const e of tips) {
+    const entry = normalizeEntry(e, core);
+    if (entry && entry.kind === "tip") {
+      byUuid(content.tips, entry);
+    }
+  }
+}
+
+/** where this backend's own entries live (in the repo, next to coreConfig) */
+const PLATFORM_DIR = path.join(
+  __dirname,
+  "..",
+  "coreConfig",
+  "entities",
+  "notifications",
+);
+
+const alters = new Map();
+
+/**
+ * Change What's New and tips after every layer is merged: drop what doesn't
+ * apply where you run, add your own. `fn(content, ctx)` gets
+ * { types, releases: [{ uuid, items }], tips } and returns it (changed in
+ * place or a new one). The browser runtime uses this to drop git tips and
+ * add its own. Registering an id again replaces that alter.
+ * @param {string} id
+ * @param {Function} fn
+ */
+function registerNotificationAlter(id, fn) {
+  if (!SOURCE_ID.test(String(id || "")) || typeof fn !== "function") {
+    throw new Error("registerNotificationAlter needs an id and a function");
+  }
+  alters.set(id, fn);
+}
+
+function unregisterNotificationAlter(id) {
+  alters.delete(id);
+}
+
+/**
+ * What's New and tips from every layer, in order: core (app-hax's
+ * lib/whats-new in the local build), this backend's own
+ * (coreConfig/entities/notifications/*.json), this install's
+ * (_config/entities/notifications/*.json), then each alter.
+ * @param {{HAXCMS: object, now?: Date}} ctx
+ */
+async function loadContent(ctx) {
+  const HAXCMS = ctx.HAXCMS;
+  const content = { types: [], releases: [], tips: [] };
+  for (const rel of [WHATS_NEW_FILE, TIPS_FILE]) {
+    const layer = readBuildJson(HAXCMS, rel);
+    if (layer) {
+      mergeLayer(content, layer, true);
+    }
+  }
+  // ctx.platformDir lets tests point at their own folder
+  for (const layer of readLayerDir(ctx.platformDir || PLATFORM_DIR)) {
+    mergeLayer(content, layer, false);
+  }
+  const installDir =
+    HAXCMS && HAXCMS.configDirectory
+      ? path.join(HAXCMS.configDirectory, "entities", "notifications")
+      : null;
+  for (const layer of readLayerDir(installDir)) {
+    mergeLayer(content, layer, false);
+  }
+  let out = content;
+  for (const [id, fn] of alters) {
+    try {
+      const next = await withTimeout(
+        Promise.resolve(fn(out, ctx)),
+        SOURCE_TIMEOUT_MS,
+      );
+      if (next && typeof next === "object") {
+        out = next;
+      }
+    } catch (e) {
+      // a broken alter changes nothing
+      console.warn(`notifications: alter ${id} failed: ${e.message}`);
+    }
+  }
+  // an alter's additions get the same checks as any layer's
+  const checked = { types: [], releases: [], tips: [] };
+  mergeLayer(
+    checked,
+    {
+      types: Array.isArray(out.types) ? out.types : [],
+      releases: Array.isArray(out.releases) ? out.releases : [],
+      tips: Array.isArray(out.tips) ? out.tips : [],
+    },
+    false,
+  );
+  // core screenshots by file stay files; only non-core may carry src
+  const known = new Set(checked.types.map((t) => t.uuid));
+  const keep = (e) => known.has(e.type);
+  checked.releases = checked.releases
+    .map((r) => ({ uuid: r.uuid, items: r.items.filter(keep) }))
+    .filter((r) => r.items.length);
+  checked.tips = checked.tips.filter(keep);
+  return checked;
+}
+
+/** the newest release's What's New entries, or null */
+async function latestRelease(ctx) {
+  const content = await loadContent(ctx);
+  const release = content.releases[0];
+  if (!release) {
+    return null;
+  }
+  return { types: content.types, release };
 }
 
 /** the tip pool, or null */
-function tipPool(HAXCMS) {
-  const data = readBuildJson(HAXCMS, TIPS_FILE);
-  if (!data || !Array.isArray(data.items) || !data.items.length) {
+async function tipPool(ctx) {
+  const content = await loadContent(ctx);
+  if (!content.tips.length) {
     return null;
   }
-  return {
-    types: Array.isArray(data.types) ? data.types : [],
-    items: data.items,
-  };
+  return { types: content.types, items: content.tips };
 }
 
 /**
@@ -378,7 +613,7 @@ function pageCheckSource(ctx) {
 
 /** core: "Welcome to HAX <version>", until you dismiss it */
 async function releaseSource(ctx) {
-  const latest = latestRelease(ctx.HAXCMS);
+  const latest = await latestRelease(ctx);
   if (!latest || !latest.release.uuid) {
     return [];
   }
@@ -409,8 +644,8 @@ async function releaseSource(ctx) {
 }
 
 /** core: today's tip, always there and never counted */
-function tipSource(ctx) {
-  const pool = tipPool(ctx.HAXCMS);
+async function tipSource(ctx) {
+  const pool = await tipPool(ctx);
   const tip = pool ? tipOfTheDay(pool.items, ctx.now || new Date()) : null;
   if (!tip || !tip.label) {
     return [];
@@ -457,6 +692,10 @@ function registerCoreSources() {
 module.exports = {
   registerNotificationSource,
   unregisterNotificationSource,
+  registerNotificationAlter,
+  unregisterNotificationAlter,
+  loadContent,
+  PLATFORM_DIR,
   collectNotifications,
   normalizeItem,
   latestRelease,

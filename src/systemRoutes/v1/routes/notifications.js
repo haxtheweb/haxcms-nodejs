@@ -30,7 +30,7 @@ async function listNotifications(req, res) {
 }
 
 async function whatsNew(req, res) {
-  const latest = notifications.latestRelease(HAXCMS);
+  const latest = await notifications.latestRelease({ HAXCMS, now: new Date() });
   let version = null;
   try {
     version = await HAXCMS.getHAXCMSVersion();
@@ -48,7 +48,7 @@ async function whatsNew(req, res) {
 }
 
 async function tips(req, res) {
-  const pool = notifications.tipPool(HAXCMS);
+  const pool = await notifications.tipPool({ HAXCMS, now: new Date() });
   const today = pool ? notifications.tipOfTheDay(pool.items, new Date()) : null;
   res.send({
     status: 200,

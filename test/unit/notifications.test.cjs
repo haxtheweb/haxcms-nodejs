@@ -352,8 +352,14 @@ describe("notifications routes", () => {
     useRoot(t);
     const res = stubRes();
     await routes.tips({ headers: {} }, res);
-    assert.equal(res.body.data.items.length, 2);
-    assert.ok(["t-1", "t-2"].includes(res.body.data.today));
+    // core's two, then this backend's own (coreConfig/entities/notifications)
+    assert.deepEqual(
+      res.body.data.items.map((i) => i.uuid),
+      ["t-1", "t-2", "4c7d2a9e-8b61-4f0a-9d3e-2f5b6c1a7e84"],
+    );
+    assert.ok(
+      res.body.data.items.map((i) => i.uuid).includes(res.body.data.today),
+    );
   });
 
   test("an older build without the files answers empty, not an error", async (t) => {
@@ -365,5 +371,170 @@ describe("notifications routes", () => {
     await routes.tips({ headers: {} }, b);
     assert.deepEqual(b.body.data.items, []);
     assert.equal(b.body.data.today, "");
+  });
+});
+
+describe("What's New and tips layers", () => {
+  /** a folder of layer files */
+  function layerDir(t, files) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "haxcms-layer-"));
+    for (const [name, data] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(data));
+    }
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  }
+  const lctx = (platformDir) => ({ ...ctx(), platformDir });
+
+  test("this backend's file adds tips and joins the current release", async (t) => {
+    useRoot(t);
+    const platformDir = layerDir(t, {
+      "tips.json": {
+        tips: [tip("p-1", "Every page keeps its history")],
+        releases: [
+          {
+            uuid: RELEASE,
+            items: [
+              {
+                uuid: "p-update",
+                kind: "update",
+                type: TYPE.uuid,
+                label: "Server only",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const content = await notifications.loadContent(lctx(platformDir));
+    assert.deepEqual(
+      content.tips.map((e) => e.uuid),
+      ["t-1", "t-2", "p-1"],
+    );
+    assert.deepEqual(
+      content.releases[0].items.map((e) => e.uuid),
+      ["8d80b1ee-82b8-4a37-9912-e0c430195761", "p-update"],
+    );
+  });
+
+  test("an install's _config/entities/notifications replaces by uuid", async (t) => {
+    const root = useRoot(t);
+    const dir = path.join(root, "_config", "entities", "notifications");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "campus.json"),
+      JSON.stringify({
+        tips: [
+          tip("t-2", "Ask the help desk"),
+          tip("i-1", "Log in with Penn State"),
+        ],
+      }),
+    );
+    const content = await notifications.loadContent(lctx(layerDir(t, {})));
+    assert.deepEqual(
+      content.tips.map((e) => [e.uuid, e.label]),
+      [
+        ["t-1", "Say Ok Future"],
+        ["t-2", "Ask the help desk"],
+        ["i-1", "Log in with Penn State"],
+      ],
+    );
+  });
+
+  test("an alter drops and adds entries, and its additions are checked", async (t) => {
+    useRoot(t);
+    notifications.registerNotificationAlter("browser", (content) => {
+      content.tips = content.tips.filter((e) => e.uuid !== "t-1");
+      content.tips.push(
+        {
+          ...tip("b-1", "Save your sites to a folder"),
+          visual: {
+            mode: "screenshot",
+            src: "/tips/folder.webp",
+            alt: "Folder",
+          },
+        },
+        {
+          ...tip("b-2", "Sneaky"),
+          visual: { mode: "screenshot", src: "javascript:alert(1)", alt: "x" },
+        },
+        { ...tip("b-3", "Unknown type"), type: "nope" },
+      );
+      return content;
+    });
+    t.after(() => notifications.unregisterNotificationAlter("browser"));
+    const content = await notifications.loadContent(lctx(layerDir(t, {})));
+    assert.deepEqual(
+      content.tips.map((e) => e.uuid),
+      ["t-2", "b-1", "b-2"],
+    );
+    assert.deepEqual(content.tips[1].visual, {
+      mode: "screenshot",
+      alt: "Folder",
+      src: "/tips/folder.webp",
+    });
+    // a script URL is dropped, so that tip has no picture
+    assert.equal(content.tips[2].visual, undefined);
+  });
+
+  test("a broken alter changes nothing", async (t) => {
+    useRoot(t);
+    notifications.registerNotificationAlter("broken", () => {
+      throw new Error("boom");
+    });
+    t.after(() => notifications.unregisterNotificationAlter("broken"));
+    const content = await notifications.loadContent(lctx(layerDir(t, {})));
+    assert.deepEqual(
+      content.tips.map((e) => e.uuid),
+      ["t-1", "t-2"],
+    );
+  });
+
+  test("core screenshots can't be swapped for a URL", async (t) => {
+    const root = useRoot(t);
+    const lib = path.join(
+      root,
+      "build/es6/node_modules/@haxtheweb/app-hax/lib/whats-new",
+    );
+    fs.writeFileSync(
+      path.join(lib, "tips.json"),
+      JSON.stringify({
+        types: [TYPE],
+        items: [
+          {
+            ...tip("t-1", "A"),
+            visual: {
+              mode: "screenshot",
+              file: "a.webp",
+              src: "https://x.example/a.webp",
+              alt: "A",
+            },
+          },
+        ],
+      }),
+    );
+    const content = await notifications.loadContent(lctx(layerDir(t, {})));
+    assert.deepEqual(content.tips[0].visual, {
+      mode: "screenshot",
+      alt: "A",
+      file: "a.webp",
+    });
+  });
+
+  test("this backend's shipped layer parses, and every tip has a picture", () => {
+    const dir = notifications.PLATFORM_DIR;
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+      const data = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+      for (const e of data.tips || []) {
+        assert.ok(e.uuid && e.label && e.type, `${name}: ${e.uuid}`);
+        assert.ok(
+          e.visual &&
+            e.visual.mode === "screenshot" &&
+            e.visual.file &&
+            e.visual.alt,
+          `${name}: ${e.uuid} needs a screenshot`,
+        );
+      }
+    }
   });
 });
