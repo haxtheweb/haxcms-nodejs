@@ -617,7 +617,56 @@ const platformTail = [
   html,
   expect: sanitizeHTMLForStorage(html),
 }));
-const all = out.concat(pageCases, tail, platformTail);
+// a script scheme packed after a list, JSON or key=value delimiter: elements
+// split these values and render each part as a link (vocab-term links,
+// video-player sources), so the scheme check looks past the first character
+const embeddedTail = [
+  [
+    "title,url list",
+    '<vocab-term links="Docs,javascript:alert(document.domain)">term</vocab-term>',
+  ],
+  [
+    "space after the comma",
+    '<vocab-term links="Docs, javascript:alert(1)">term</vocab-term>',
+  ],
+  [
+    "entity-encoded colon",
+    '<vocab-term links="Docs,javascript&#58;alert(1)">term</vocab-term>',
+  ],
+  [
+    "json array in a url attribute",
+    `<video-player sources='[{"src":"javascript:alert(1)"}]'></video-player>`,
+  ],
+  [
+    "json object in another attribute",
+    `<some-element config='{"href":"vbscript:x"}'></some-element>`,
+  ],
+  [
+    "key=value",
+    '<some-element data-link="next=javascript:alert(1)"></some-element>',
+  ],
+  [
+    "safe list is kept",
+    '<vocab-term links="Docs,https://ok.example/docs,Spec,https://ok.example/spec">term</vocab-term>',
+  ],
+  [
+    "safe json is kept",
+    `<video-player sources='[{"src":"https://ok.example/v.mp4","type":"video/mp4"}]'></video-player>`,
+  ],
+  [
+    "prose naming javascript is kept",
+    '<some-element heading="Intro to JavaScript: part 1"></some-element>',
+  ],
+  [
+    "text attributes are not checked",
+    '<img alt="Docs, javascript: the good parts" src="https://ok.example/a.png">',
+  ],
+].map(([name, html]) => ({
+  name: `embedded script scheme: ${name}`,
+  html,
+  expect: sanitizeHTMLForStorage(html),
+}));
+const all = out.concat(pageCases, tail, platformTail, embeddedTail);
 
 if (phpDir) {
   // run haxcms-php on every case to mark where PHP 8.3 differs

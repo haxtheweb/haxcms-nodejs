@@ -441,6 +441,22 @@ test("a missing single-site page renders the page-miss shell at 404", async () =
   assert.equal(explicit.bodyText, "Not found");
 });
 
+test("a query string never routes a page request to the static file branch", async () => {
+  const baseUrl = await baseUrlPromise;
+  // the static branch would answer 404 (no /about file on disk); the page
+  // branch renders the page by its slug
+  const result = await request("GET", baseUrl + "/about?x=/files/", {
+    headers: { accept: "text/html" },
+  });
+  assert.equal(result.status, 200);
+  assert.ok(result.bodyText.indexOf("nonce=") !== -1);
+  const build = await request("GET", baseUrl + "/about?x=/build.js", {
+    headers: { accept: "text/html" },
+  });
+  assert.equal(build.status, 200);
+  assert.ok(build.bodyText.indexOf("nonce=") !== -1);
+});
+
 test("single-site static files serve with managed charset headers", async () => {
   const baseUrl = await baseUrlPromise;
   const manifest = await request("GET", baseUrl + "/site.json", {});
