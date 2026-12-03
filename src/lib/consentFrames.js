@@ -31,6 +31,33 @@ const TAG_NAME = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/;
 const SPACE = " \t\n\r\f";
 
 /**
+ * Where a comment that starts just before `start` (after its "<!--") ends,
+ * the way browsers end it: "<!-->" and "<!--->" are whole (empty) comments,
+ * and "--!>" closes one as well as "-->". Ending it anywhere later would
+ * treat a live <iframe> after it as comment text.
+ * @param {string} text
+ * @param {number} start index just past "<!--"
+ * @returns {number} index just past the comment, or text.length
+ */
+function commentEnd(text, start) {
+  if (text[start] === ">") {
+    return start + 1;
+  }
+  if (text.startsWith("->", start)) {
+    return start + 2;
+  }
+  const dashes = text.indexOf("-->", start);
+  const bang = text.indexOf("--!>", start);
+  if (dashes === -1 && bang === -1) {
+    return text.length;
+  }
+  if (bang === -1 || (dashes !== -1 && dashes < bang)) {
+    return dashes + 3;
+  }
+  return bang + 4;
+}
+
+/**
  * The attributes of an opening tag, read one character at a time:
  * [{ name, start, end, value }] where start/end cover the whole attribute
  * (name, "=" and value) and value is its text without quotes ("" for none).
@@ -209,8 +236,7 @@ function holdBackFrames(html) {
     }
     out += text.slice(i, lt);
     if (lower.startsWith("<!--", lt)) {
-      const end = text.indexOf("-->", lt + 4);
-      const stop = end === -1 ? text.length : end + 3;
+      const stop = commentEnd(text, lt + 4);
       out += text.slice(lt, stop);
       i = stop;
       continue;
