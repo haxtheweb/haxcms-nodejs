@@ -429,6 +429,11 @@ describe("system-scope routes run on the system engine", () => {
     const list = await call("/system/api/v1/plugins");
     assert.ok(Array.isArray(list.body.data), JSON.stringify(list.body));
     assert.ok(list.body.data.length > 0, "core plugins are listed");
+    // each entry carries the manifest's description and its suggests, for the Plugins screen (spec/03)
+    list.body.data.forEach((entry) => {
+      assert.ok("description" in entry, `${entry.id} has a description field`);
+      assert.ok(Array.isArray(entry.suggests), `${entry.id} lists suggests`);
+    });
     const dash = await call("/system/api/v1/plugins/contributions");
     assert.ok(
       dash.body.data.contributions.every(

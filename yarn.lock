@@ -1004,9 +1004,9 @@
     "@eslint/core" "^0.17.0"
     levn "^0.4.1"
 
-"@haxtheweb/haxcms-plugin-spec@github:haxtheweb/haxcms-plugins#426451f90aef977bba86abb190d3e84b7b73dc10":
+"@haxtheweb/haxcms-plugin-spec@github:haxtheweb/haxcms-plugins#30a3f9b1aed33d2f90e21245a0b7ed68ccdd490e":
   version "0.1.0"
-  resolved "https://codeload.github.com/haxtheweb/haxcms-plugins/tar.gz/426451f90aef977bba86abb190d3e84b7b73dc10"
+  resolved "https://codeload.github.com/haxtheweb/haxcms-plugins/tar.gz/30a3f9b1aed33d2f90e21245a0b7ed68ccdd490e"
   dependencies:
     ajv "8.20.0"
     ajv-formats "3.0.1"
