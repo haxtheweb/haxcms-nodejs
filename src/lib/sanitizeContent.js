@@ -89,6 +89,16 @@ const DATA_IMAGE_URL_ATTRIBUTE_NAMES = new Set([
   "tracks",
 ]);
 const SCHEME_PREFIX_RE = /^([a-z][a-z0-9+.-]*):/;
+// Security (SEC-SANITIZE): a script-capable scheme that starts a value
+// packed inside the attribute: a "title,url" list (vocab-term links), a JSON
+// array or object (video-player sources), a key=value pair. Elements split
+// these and render each part as a link, so the scheme check has to look past
+// the first character. The delimiter is required so ordinary prose such as
+// heading="Intro to JavaScript: part 1" is not matched. Applied to the
+// normalised value. Parity contract with PHP
+// SanitizeContent::EMBEDDED_SCRIPT_SCHEME_RE.
+const EMBEDDED_SCRIPT_SCHEME_RE =
+  /[,;|"'`([{=][\u0000-\u0020]*(javascript|vbscript|livescript|mocha):/;
 // browsers' URL parser removes TAB/LF/CR anywhere and C0/space at the start
 const SCHEME_TAB_NEWLINE_RE = /[\t\n\r]+/g;
 const SCHEME_LEADING_RE = /^[\u0000-\u0020]+/;
@@ -267,6 +277,11 @@ function hasScriptCapableScheme(value) {
   return SCRIPT_CAPABLE_SCHEMES.has(getNormalizedScheme(value));
 }
 
+// a script-capable scheme after a list, JSON or key=value delimiter
+function hasEmbeddedScriptScheme(value) {
+  return EMBEDDED_SCRIPT_SCHEME_RE.test(normalizeSchemeValue(value));
+}
+
 // data: URI with an explicit media type that is not a safe raster image
 // (data:text/html, data:image/svg+xml, ...). "Data: 2024 results" and
 // data:image/png survive.
@@ -295,7 +310,9 @@ function isTextAttribute(attributeName) {
 //  - text attributes (alt, title, label, caption, placeholder, summary,
 //    aria-*): kept as-is.
 //  - everything else: removed when the scheme is javascript/vbscript/
-//    livescript/mocha or a data: URI with a non-raster media type.
+//    livescript/mocha or a data: URI with a non-raster media type, or when
+//    one of those script schemes starts a value packed after a delimiter
+//    (comma, semicolon, pipe, quote, bracket, brace, parenthesis or =).
 function sanitizeAttributeValue(attributeName, value) {
   let safeValue = value === null || value === undefined ? "" : String(value);
   if (isURLLikeAttribute(attributeName)) {
@@ -313,7 +330,11 @@ function sanitizeAttributeValue(attributeName, value) {
   } else if (isTextAttribute(attributeName)) {
     return safeValue;
   }
-  if (hasScriptCapableScheme(safeValue) || hasUnsafeDataMediaType(safeValue)) {
+  if (
+    hasScriptCapableScheme(safeValue) ||
+    hasUnsafeDataMediaType(safeValue) ||
+    hasEmbeddedScriptScheme(safeValue)
+  ) {
     return null;
   }
   return safeValue;

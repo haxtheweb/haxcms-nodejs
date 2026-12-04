@@ -20,7 +20,7 @@
       "type": "skill-md",
       "description": "Know which HAXcms files are generated (rebuild, never hand-edit) versus authored. Load before editing a managed file or running a build: no ubiquity script, no top-level monorepo build, local hax CLI instead of npx.",
       "url": "hax-managed-files/SKILL.md",
-      "digest": "sha256:2336d607631f7cbfc32e30c2181326c4e332703ff2bf7802a8483d57b29ef0fb"
+      "digest": "sha256:34b0b139c1e6ac4b4d62a894f17b4442c9ff22c3f3c8c216703a1ff3107403fd"
     },
     {
       "name": "hax-design-system",
