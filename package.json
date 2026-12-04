@@ -43,7 +43,8 @@
     "format:check": "prettier --check .",
     "precheck": "node scripts/precheck.mjs",
     "precheck:fix": "node scripts/precheck.mjs --fix",
-    "prepare": "husky install"
+    "prepare": "husky install",
+    "test:plugins": "node test/plugins/run-all.mjs"
   },
   "repository": {
     "type": "git",
@@ -114,7 +115,8 @@
     "uuid": "11.1.1",
     "ws": "^8.21.0",
     "xml2js": "^0.6.2",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "@haxtheweb/haxcms-plugin-spec": "github:haxtheweb/haxcms-plugins#30a3f9b1aed33d2f90e21245a0b7ed68ccdd490e"
   },
   "devDependencies": {
     "@babel/cli": "7.28.6",
