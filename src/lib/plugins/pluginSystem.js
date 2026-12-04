@@ -954,6 +954,8 @@ async function fire(name, subject, opts = {}) {
 }
 
 module.exports = {
+  // where the system plugins.yaml lives for a HAXcms root (an embedding runtime writes its deployment config there)
+  registryFile: (root) => registryFile(haxRootOf(root)),
   configure,
   rescan,
   provideModule,

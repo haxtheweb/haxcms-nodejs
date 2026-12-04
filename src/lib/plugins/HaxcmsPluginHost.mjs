@@ -28,17 +28,19 @@ import {
   existsSync,
   rmSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import process from "node:process";
 import { Buffer } from "node:buffer";
 import { setTimeout, clearTimeout } from "node:timers";
 
-const require = createRequire(import.meta.url);
-const JSONOutlineSchemaItem = require("../JSONOutlineSchemaItem.js");
-const JSONOutlineSchema = require("../JSONOutlineSchema.js");
-const { safeFetch } = require("../safeFetch.js");
+// static imports (no createRequire(import.meta.url)): haxcms-browser bundles this module into its Worker, where
+// import.meta.url is empty
+import JSONOutlineSchemaItem from "../JSONOutlineSchemaItem.js";
+import JSONOutlineSchema from "../JSONOutlineSchema.js";
+import safeFetchModule from "../safeFetch.js";
+import CORE_CONTRACTS_FILE from "@haxtheweb/haxcms-plugin-spec/schema/core-contracts.json" with { type: "json" };
+const { safeFetch } = safeFetchModule;
 
 const clone = (v) =>
   v === undefined ? undefined : JSON.parse(JSON.stringify(v));
@@ -71,13 +73,7 @@ const slugify = (t) =>
 let chosenNames = null;
 const chosenContracts = () => {
   if (!chosenNames) {
-    const YAML = require("yaml");
-    const file = join(
-      dirname(require.resolve("@haxtheweb/haxcms-plugin-spec/package.json")),
-      "schema",
-      "core-contracts.yaml",
-    );
-    const all = YAML.parse(readFileSync(file, "utf8")).contracts || {};
+    const all = CORE_CONTRACTS_FILE.contracts || {};
     chosenNames = Object.keys(all).filter((n) => all[n].dispatch === "chosen");
   }
   return chosenNames;
