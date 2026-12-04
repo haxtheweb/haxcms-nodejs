@@ -1,601 +1,993 @@
-/**
- * The plugin platform's first landing: browser first (haxtheweb/issues#3172,
- * spec: https://github.com/haxtheweb/haxcms-plugins spec/10 "Browser first").
- *
- * What it does:
- * - discovers plugins in system core (src/plugins/<id>/, empty: HAXcms ships
- *   no plugins yet) and system contrib (<HAXCMS_ROOT>/_plugins/<id>/);
- * - reads and checks each plugin.yaml (required keys, unknown keys,
- *   specVersion, runtimes, targets, hook names);
- * - applies the registry (<config>/plugins/plugins.yaml: enabled, locked,
- *   blocked) and the deployment target (HAXCMS_TARGET: server, desktop, cli,
- *   browser; server when unset);
- * - loads an active plugin's Node entry on first use (or takes the module an
- *   embedding runtime provided, spec/13 section 3) and fires the hooks this
- *   landing fires, in priority then cascade order.
- *
- * Invariants:
- * - Nothing loads unless a plugin is installed and enabled. With no plugins
- *   on disk (every server today) every hook fires into an empty list and
- *   the subject comes back unchanged.
- * - One bad plugin never breaks a request: a manifest that fails its checks
- *   is refused, an entry that will not load is failed, a hook that throws
- *   or runs past its timeout is logged and skipped, each with its reason in
- *   the registry.
- * - Core checks what a hook returns (opts.check) before the next
- *   subscriber or core sees it.
- * - A plugin using a manifest key this landing does not load (routes,
- *   stores, contracts, ...) is inactive, never half running.
- *
- * Mirrors haxcms-php lib/plugins/PluginSystem.php.
- */
-const fs = require("fs");
+// The plugin platform (https://github.com/haxtheweb/haxcms-plugins, spec/13). No plugin ships with this backend:
+// with none installed, every hook fires into an empty list and core goes on exactly as before.
+//
+// Finds plugins, keeps one engine (HaxcmsPluginHost) per site, keeps the plugin registry, and gives core code:
+//   before(site, type, record, previous) / after(...)  fire the entity hooks (and their page.* / manifest.* aliases)
+//                                                       around core's own saves and deletes
+//   rebuild(site, reason)                              rebuild.before / rebuild.after after core rewrote managed files
+//   host(site, { user })                               the engine as one request sees it, for routes and anything else
+//   systemHost({ user })                               the system engine (no site), for system routes
+//   registry(site, opts) / enable(...) / disable(...)  what is installed and what is on (spec/03, The plugin registry)
+// Core never names a plugin here: everything comes from the plugin folders and the registry files.
+//
+// Where plugins come from (spec/03 tiers, spec/13 section 1):
+//   - core plugins shipped with HAXcms: the spec package's core-plugins/ folder (none in its base today)
+//   - system contrib: <HAXCMS_ROOT>/_plugins/<id>/
+//   - site:           <site>/_plugins/<id>/
+//   - development and tests: HAXCMS_PLUGIN_DIRS (path list); these are on without being listed
+// What is on: <HAXCMS_ROOT>/_config/plugins/plugins.yaml for the system and <site>/_config/plugins/plugins.yaml for
+// one site, each { version: 1, enabled: [ids], plugins: {...} }; the system file also carries locked and blocked.
+// A plugin that is installed and not enabled is "available": the engine reads its manifest and loads none of its code.
+//
+// One engine serves every request for its site, so nothing about a request lives on it: host() returns a view made
+// by forUser(user) that shares the engine's state and has its own user and transaction (spec/13 section 8c).
 const path = require("path");
+const fs = require("fs");
 const YAML = require("yaml");
-const SPEC = require("./plugin-spec.json");
-
-const RUNTIME = "nodejs";
-const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-const HOOK_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*(\.[a-z][a-zA-Z]*)+$/;
-const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_TIMEOUT_MS = 5000;
-const MAX_TIMEOUT_MS = 30000;
-/** the hooks core fires in this landing (spec/10) */
-const FIRED_HOOKS = [
-  "notifications.before.read",
-  "notifications.after.read",
-  "announcements.before.read",
-  "announcements.after.read",
-];
-/** manifest keys this landing does not load yet: a plugin using one stays inactive */
-const NOT_LOADED_YET = [
-  "openapi",
-  "entities",
-  "contracts",
-  "datastores",
-  "admin",
-  "implements",
-  "hookDefinitions",
-  "registries",
-  "assets",
-  "schedules",
-  "legacy",
-  "dependencies",
-  "managedFiles",
-];
-const KNOWN_HOOKS = new Set(SPEC.hooks.map((h) => h.name));
-const CORE_DIR = path.join(__dirname, "..", "..", "plugins");
 
 const state = {
-  /** set by configure() or worked out from HAXCMS on first use */
+  hosts: new Map(),
+  engine: null,
+  version: null,
   root: null,
-  configured: false,
-  configDir: null,
-  version: "",
-  scanned: null,
-  modules: new Map(),
   provided: new Map(),
-  running: new Set(),
 };
+const TARGETS = ["server", "desktop", "cli", "browser"];
+const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
-/** where this backend runs (spec/14) */
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+/** Where this backend runs (spec/14). haxcms-desktop and haxcms-browser set HAXCMS_TARGET; anything else is a server. */
 function target() {
   const t = String(process.env.HAXCMS_TARGET || "server");
-  return SPEC.targets.includes(t) ? t : "server";
+  return TARGETS.includes(t) ? t : "server";
 }
 
-function readText(file) {
+function listPluginDirs(dir) {
+  if (!dir || !fs.existsSync(dir)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dir)
+    .sort()
+    .map((n) => path.join(dir, n))
+    .filter((d) => fs.existsSync(path.join(d, "plugin.yaml")));
+}
+
+function specRoot() {
   try {
-    return fs.readFileSync(file, "utf8");
+    return path.dirname(
+      require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
+    );
   } catch {
     return null;
   }
 }
 
-function readYaml(file) {
-  const text = readText(file);
-  if (text === null) {
-    return null;
-  }
+/** The plugin spec version this backend implements, from the spec package it runs. */
+function specVersion() {
+  const spec = specRoot();
+  return spec
+    ? readJson(path.join(spec, "package.json"), {}).version || ""
+    : "";
+}
+
+function haxRootOf(root) {
+  return root || state.root || process.env.HAXCMS_ROOT || process.cwd();
+}
+
+// ---- the registry files (spec/03) ----
+function registryFile(scopeRoot) {
+  return path.join(scopeRoot, "_config", "plugins", "plugins.yaml");
+}
+
+const idList = (v) =>
+  Array.isArray(v) ? v.filter((x) => typeof x === "string" && ID.test(x)) : [];
+
+/** One scope's registry file, with every list present. A missing or unreadable file is an empty registry. */
+function readRegistryFile(scopeRoot) {
+  let doc = null;
   try {
-    return YAML.parse(text);
+    doc = YAML.parse(fs.readFileSync(registryFile(scopeRoot), "utf8"));
   } catch {
-    return undefined;
+    doc = null;
   }
-}
-
-function isObject(v) {
-  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
-}
-
-/** pre-1.0 a newer minor is refused, after that a newer major (spec/02) */
-function specSupported(v) {
-  const [maj, min] = String(v).split(".").map(Number);
-  const [smaj, smin] = SPEC.specVersion.split(".").map(Number);
-  return smaj === 0 ? maj === 0 && min <= smin : maj <= smaj;
-}
-
-/**
- * Point the platform at a HAXcms root (and its _config folder). Worked out
- * from HAXCMS on first use; tests and embedding runtimes may set it, and
- * `pinned` keeps it through rescan().
- * @param {{root: string, configDir?: string, version?: string, pinned?: boolean}} opts
- */
-function configure(opts) {
-  state.configured = Boolean(opts.pinned);
-  state.root = opts.root;
-  state.configDir = opts.configDir || path.join(opts.root, "_config");
-  state.version = opts.version ? String(opts.version) : "";
-  state.scanned = null;
-}
-
-function ensureConfigured(HAXCMS) {
-  if (state.root) {
-    return;
-  }
-  const H = HAXCMS || require("../HAXCMS.js").HAXCMS;
-  const root = H && H.HAXCMS_ROOT ? String(H.HAXCMS_ROOT) : process.cwd();
-  // the same files HAXCMS.getHAXCMSVersion reads
-  let version = "";
-  for (const file of [
-    path.join(__dirname, "..", "..", ".version"),
-    path.join(__dirname, "..", "..", "public", "VERSION.txt"),
-  ]) {
-    const text = readText(file);
-    if (text && text.trim()) {
-      version = text.trim();
-      break;
-    }
-  }
-  configure({
-    root,
-    configDir:
-      H && H.configDirectory
-        ? String(H.configDirectory)
-        : path.join(root, "_config"),
-    version,
-  });
-}
-
-/** the deployment's registry: what is enabled, locked and blocked */
-function readRegistry() {
-  const doc = readYaml(path.join(state.configDir, "plugins", "plugins.yaml"));
-  const ids = (v) =>
-    Array.isArray(v)
-      ? v.filter((x) => typeof x === "string" && ID.test(x))
-      : [];
-  const d = isObject(doc) ? doc : {};
+  const d = doc && typeof doc === "object" ? doc : {};
   return {
-    enabled: ids(d.enabled),
-    locked: ids(d.locked),
-    blocked: ids(d.blocked),
+    version: 1,
+    enabled: idList(d.enabled),
+    locked: idList(d.locked),
+    blocked: idList(d.blocked),
+    plugins:
+      d.plugins && typeof d.plugins === "object" && !Array.isArray(d.plugins)
+        ? d.plugins
+        : {},
   };
 }
 
-function pluginFolders() {
-  const out = [];
-  const tiers = [
-    ["system-core", CORE_DIR],
-    ["system-contrib", path.join(state.root, "_plugins")],
-  ];
-  for (const [tier, dir] of tiers) {
-    let names = [];
-    try {
-      names = fs.readdirSync(dir).sort();
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      if (ID.test(name) && fs.existsSync(path.join(dir, name, "plugin.yaml"))) {
-        out.push({ tier, id: name, dir: path.join(dir, name) });
-      }
-    }
+/** Written whole to a temp file and renamed, so a reader never sees half a registry. */
+function writeRegistryFile(scopeRoot, reg) {
+  const file = registryFile(scopeRoot);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const out = { version: 1, enabled: reg.enabled.slice().sort() };
+  if (reg.locked.length) {
+    out.locked = reg.locked;
   }
-  return out;
+  if (reg.blocked.length) {
+    out.blocked = reg.blocked;
+  }
+  out.plugins = reg.plugins;
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, YAML.stringify(out));
+  fs.renameSync(tmp, file);
 }
 
-/** the reasons a manifest is refused; [] when it can load */
-function manifestProblems(m, id) {
-  if (!isObject(m)) {
-    return ["plugin.yaml could not be read"];
-  }
-  const out = [];
-  for (const key of SPEC.requiredKeys) {
-    if (m[key] === undefined || m[key] === null || m[key] === "") {
-      out.push(`plugin.yaml needs ${key}`);
-    }
-  }
-  for (const key of Object.keys(m)) {
-    if (!SPEC.manifestKeys.includes(key)) {
-      out.push(`unknown key ${key}`);
-    }
-  }
-  if (m.id !== id) {
-    out.push(`id ${m.id} does not match its folder ${id}`);
-  }
-  if (m.uuid && !UUID.test(String(m.uuid))) {
-    out.push("uuid is not a uuid");
-  }
-  if (m.version && !VERSION.test(String(m.version))) {
-    out.push("version is not a version");
-  }
-  if (m.specVersion && !specSupported(m.specVersion)) {
-    out.push(
-      `needs plugin spec ${m.specVersion}; this backend supports ${SPEC.specVersion}`,
-    );
-  }
-  const kind = m.kind || "plugin";
-  if (!["plugin", "pack"].includes(kind)) {
-    out.push("kind must be plugin or pack");
-  }
-  if (m.targets !== undefined) {
-    if (
-      !Array.isArray(m.targets) ||
-      !m.targets.length ||
-      m.targets.some((t) => !SPEC.targets.includes(t))
-    ) {
-      out.push(`targets must list some of ${SPEC.targets.join(", ")}`);
-    }
-  }
-  if (m.hooks !== undefined) {
-    if (!Array.isArray(m.hooks)) {
-      out.push("hooks must be a list");
-    } else {
-      for (const h of m.hooks) {
-        if (!isObject(h) || !HOOK_NAME.test(String(h.name || ""))) {
-          out.push("a hook subscription needs a well-formed name");
-        }
-      }
-    }
-  }
-  if (kind === "plugin" && m.entry !== undefined && !isObject(m.entry)) {
-    out.push("entry must name a file per runtime");
-  }
-  return out;
+/** What the deployment decided for every site: the system registry (enabled, locked, blocked). */
+function deploymentConfig(root) {
+  return readRegistryFile(haxRootOf(root));
 }
 
 /**
- * Every installed plugin with its status, worked out once and kept until
- * rescan(): available, active, inactive, disabled, refused or failed
+ * The plugin folders for a site, highest tier last (site copies override system copies, which override core),
+ * and the ids that are on without being listed: plugins from HAXCMS_PLUGIN_DIRS.
  */
-function scan() {
-  if (state.scanned) {
-    return state.scanned;
+function pluginDirsFor(site, root) {
+  const out = [];
+  const dev = [];
+  const spec = specRoot();
+  if (spec) {
+    for (const d of listPluginDirs(path.join(spec, "core-plugins"))) {
+      out.push({ path: d, tier: "system-core" });
+    }
   }
-  const registry = readRegistry();
-  const t = target();
-  const byId = new Map();
-  for (const folder of pluginFolders()) {
-    // a higher tier wins a name collision (spec/03)
-    byId.set(folder.id, folder);
+  for (const d of listPluginDirs(path.join(root, "_plugins"))) {
+    out.push({ path: d, tier: "system-contrib" });
   }
-  const plugins = [];
-  for (const folder of byId.values()) {
-    const manifest = readYaml(path.join(folder.dir, "plugin.yaml"));
-    const p = {
-      id: folder.id,
-      dir: folder.dir,
-      tier: folder.tier,
-      manifest: isObject(manifest) ? manifest : {},
-      status: "available",
-      reason: "",
-      enabled: false,
-      required: false,
-      limited: [],
-      unmet: [],
-    };
-    plugins.push(p);
-    const problems = manifestProblems(manifest, folder.id);
-    if (problems.length) {
-      p.status = "refused";
-      p.reason = problems.join("; ");
-      continue;
+  for (const d of String(process.env.HAXCMS_PLUGIN_DIRS || "")
+    .split(path.delimiter)
+    .filter(Boolean)) {
+    const found = fs.existsSync(path.join(d, "plugin.yaml"))
+      ? [d]
+      : listPluginDirs(d);
+    for (const x of found) {
+      out.push({ path: x, tier: "system-contrib" });
+      dev.push(path.basename(x));
     }
-    const m = p.manifest;
-    const kind = m.kind || "plugin";
-    const runtimes = Array.isArray(m.runtimes) ? m.runtimes : [];
-    if (kind === "plugin" && m.entry && !runtimes.includes(RUNTIME)) {
-      p.status = "refused";
-      p.reason = `no ${RUNTIME} implementation: this plugin ships ${runtimes.join(", ") || "no runtime"} only`;
-      continue;
+  }
+  if (site && site.siteDirectory) {
+    for (const d of listPluginDirs(path.join(site.siteDirectory, "_plugins"))) {
+      out.push({ path: d, tier: "site" });
     }
-    if (registry.blocked.includes(p.id)) {
-      p.status = "refused";
-      p.reason = "blocked by this deployment";
-      continue;
-    }
-    p.required = Boolean(m.core && m.required && p.tier === "system-core");
-    p.enabled =
-      p.required ||
-      registry.locked.includes(p.id) ||
-      registry.enabled.includes(p.id);
-    if (!p.enabled) {
-      continue;
-    }
-    if (Array.isArray(m.targets) && !m.targets.includes(t)) {
-      p.unmet.push(
-        `runs on ${m.targets.join(", ")} only; this backend is ${t}`,
+  }
+  return { dirs: out, dev };
+}
+
+/** The ids enabled for a scope: the system's list, that site's own list, locked ones and development folders. */
+function enabledFor(site, root, dev) {
+  const system = readRegistryFile(root);
+  const own =
+    site && site.siteDirectory
+      ? readRegistryFile(site.siteDirectory).enabled
+      : [];
+  const ids = new Set([...system.enabled, ...system.locked, ...own, ...dev]);
+  return {
+    enabled: [...ids].filter((id) => !system.blocked.includes(id)),
+    locked: system.locked,
+    blocked: system.blocked,
+    system: system.enabled,
+    own,
+  };
+}
+
+async function engine() {
+  if (!state.engine) {
+    state.engine = await (state.loadEngine
+      ? state.loadEngine()
+      : import("./HaxcmsPluginHost.mjs"));
+  }
+  return state.engine;
+}
+
+/**
+ * Whether the plugin engine can be loaded here at all. Where it cannot (a build of haxcms-nodejs that leaves the
+ * engine out, such as a browser bundle that does not carry it yet), the plugin system is off: core's save points
+ * go on as if no plugin were installed instead of failing every save. Said once in the log.
+ */
+async function engineAvailable() {
+  if (state.engineMissing === undefined) {
+    try {
+      await engine();
+      state.engineMissing = false;
+    } catch (e) {
+      state.engineMissing = true;
+      console.error(
+        "HAXcms plugins: the plugin engine could not be loaded, so plugins are off: " +
+          (e && e.message ? e.message : String(e)),
       );
     }
-    for (const key of NOT_LOADED_YET) {
-      if (m[key] !== undefined) {
-        p.unmet.push(`${key} is not loaded by this backend yet`);
-      }
-    }
-    if (kind === "plugin" && m.entry && !m.entry[RUNTIME]) {
-      p.unmet.push(`no ${RUNTIME} entry`);
-    }
-    for (const h of m.hooks || []) {
-      if (!FIRED_HOOKS.includes(h.name)) {
-        p.limited.push(
-          KNOWN_HOOKS.has(h.name)
-            ? `hook ${h.name} is not fired by this backend yet`
-            : `hook ${h.name} is not a core hook this backend knows`,
-        );
-      }
-    }
-    p.status = p.unmet.length ? "inactive" : "active";
-    p.reason = p.unmet.join("; ");
   }
-  // the loading cascade: tier low to high, then id (spec/06 Ordering)
-  const tierRank = { "system-core": 0, "system-contrib": 1 };
-  plugins.sort(
-    (a, b) => tierRank[a.tier] - tierRank[b.tier] || a.id.localeCompare(b.id),
-  );
-  state.scanned = plugins;
-  return plugins;
+  return !state.engineMissing;
+}
+
+function haxcmsVersion() {
+  if (!state.version) {
+    state.version =
+      readJson(path.join(__dirname, "..", "..", "..", "package.json"), {})
+        .version || "0.0.0";
+  }
+  return state.version;
 }
 
 /**
- * Forget what was found, so the next call looks again (spec/03 rescan);
- * the HAXcms root is worked out again too, unless configure() set it
+ * Saved plugin settings (spec/13 section 7): schema defaults (the engine adds those), then
+ * <HAXCMS_ROOT>/_config/plugins/config/<id>.json, then <site>/_config/plugins/config/<id>.json (site wins), then
+ * the secret fields from <HAXCMS_ROOT>/_config/plugins/secrets/<id>.json and, for a site,
+ * <HAXCMS_ROOT>/_config/siteData/<site uuid>/plugins/<id>.secrets.json. Secrets never sit in a site folder.
  */
-function rescan() {
-  if (!state.configured) {
-    state.root = null;
+function pluginSettings(dirs, site, root) {
+  const out = {};
+  for (const d of dirs) {
+    const id = path.basename(d.path);
+    if (!ID.test(id)) {
+      continue;
+    }
+    const system = readJson(
+      path.join(root, "_config", "plugins", "config", `${id}.json`),
+      {},
+    );
+    const local =
+      site && site.siteDirectory
+        ? readJson(
+            path.join(
+              site.siteDirectory,
+              "_config",
+              "plugins",
+              "config",
+              `${id}.json`,
+            ),
+            {},
+          )
+        : {};
+    const secrets = readJson(
+      path.join(root, "_config", "plugins", "secrets", `${id}.json`),
+      {},
+    );
+    const siteSecrets =
+      site && site.manifest && site.manifest.id
+        ? readJson(
+            path.join(
+              root,
+              "_config",
+              "siteData",
+              String(site.manifest.id),
+              "plugins",
+              `${id}.secrets.json`,
+            ),
+            {},
+          )
+        : {};
+    const all = { ...system, ...local, ...secrets, ...siteSecrets };
+    if (Object.keys(all).length) {
+      out[id] = all;
+    }
   }
-  state.scanned = null;
-  state.modules.clear();
+  return out;
+}
+
+/** The engine itself for a site or (site null) the system, cached. Requests never work on this directly. */
+async function rootHost(site, root) {
+  const haxRoot = haxRootOf(root);
+  const key = site ? site.siteDirectory : `\0system:${haxRoot}`;
+  let h = state.hosts.get(key);
+  if (!h) {
+    const { HaxcmsPluginHost } = await engine();
+    h = new HaxcmsPluginHost({
+      site: site || null,
+      root: haxRoot,
+      version: haxcmsVersion(),
+      liveNetwork: true,
+      liveExec: true,
+      target: target(),
+      hydrate: false,
+    });
+    h.providedModules = state.provided;
+    const { dirs, dev } = pluginDirsFor(site, haxRoot);
+    const on = enabledFor(site, haxRoot, dev);
+    await h.load(dirs, {
+      enabled: on.enabled,
+      blocked: on.blocked,
+      required: on.locked,
+      settings: pluginSettings(dirs, site, haxRoot),
+    });
+    state.hosts.set(key, h);
+  }
+  return h;
 }
 
 /**
- * An embedding runtime (haxcms-browser) hands over a plugin's entry module
- * it bundled, used instead of importing entry.nodejs (spec/13 section 3)
+ * The plugin engine for a site as one request sees it. `user` is the caller (null for a visitor). The site's records
+ * are read only when a plugin is active: with none, nothing listens and nothing is read.
+ */
+async function host(site, { root, user = null } = {}) {
+  if (!site || !site.manifest) {
+    return null;
+  }
+  const h = await rootHost(site, root);
+  // core reloads the site per request; keep the engine's view of site.json and pages current
+  h.haxSite = site;
+  if (h.hasActive()) {
+    h.hydrate();
+  }
+  return h.forUser(user);
+}
+
+/**
+ * The system engine as one request sees it: HAXcms-wide plugins with no site, for system-scope operations, the
+ * registry and dashboard contributions (spec/13 section 8b). Site-tier plugins are not part of it.
+ */
+async function systemHost({ root, user = null } = {}) {
+  const h = await rootHost(null, root);
+  return h.forUser(user);
+}
+
+/** Forget cached engines (after plugins are installed, enabled or disabled). */
+function reset() {
+  state.hosts.clear();
+}
+
+/** Whether any plugin is active for the site, without reading a page. */
+async function listening(site, opts = {}) {
+  if (!site || !site.manifest || !(await engineAvailable())) {
+    return false;
+  }
+  return (await rootHost(site, opts.root)).hasActive();
+}
+
+// how many log entries an engine keeps in memory; older ones have already gone to the log sinks
+const LOG_KEEP = 1000;
+
+/**
+ * After core has fired hooks or run an operation: hand what was logged since last time to the plugins that
+ * implement log.sink (spec/13), and keep the engine's in-memory log bounded, since an engine lives as long as the
+ * process. Never fails the operation.
+ */
+async function settle(h) {
+  if (!h) {
+    return;
+  }
+  try {
+    await h.flushLog();
+  } catch {
+    // a log sink failing never fails what was logged about
+  }
+  if (h.log.length > LOG_KEEP) {
+    const drop = h.log.length - LOG_KEEP;
+    h.log.splice(0, drop);
+    h.flushed = Math.max(0, (h.flushed || 0) - drop);
+  }
+}
+
+/**
+ * Write an entry to the log from core: a failure path, a sign-in, anything worth keeping. It reaches whichever
+ * plugin implements log.sink, when one is on; with none, nothing happens and nothing is kept. `site` null writes
+ * to the system log. Returns whether a plugin was there to receive it.
+ */
+async function log(site, level, message, extra = {}) {
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await engineAvailable())) {
+    return false;
+  }
+  try {
+    const root = await rootHost(
+      site && site.manifest ? site : null,
+      extra.root,
+    );
+    if (!root.hasActive()) {
+      return false;
+    }
+    const entry = {
+      level: String(level || "info"),
+      plugin: "core",
+      message: String(message),
+    };
+    if (extra.scope) {
+      entry.scope = extra.scope;
+    }
+    root.log.push(entry);
+    await settle(root);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fire the before hooks for a save core is about to make. Returns { record, veto, warnings }: when `veto` is set,
+ * core must not write; otherwise it writes `record` (plugins may have changed it).
+ */
+async function before(site, type, record, previous, opts = {}) {
+  if (!(await listening(site, opts))) {
+    return { record, veto: null, warnings: [] };
+  }
+  const h = await host(site, opts);
+  const op = opts.delete ? "delete" : previous ? "update" : "create";
+  const r = await h.fire(`entity.before.${op}`, record, {
+    entity: type,
+    previous,
+  });
+  // fields under metadata.plugins.<id> must be declared by that plugin (spec/04); others are dropped with a warning
+  const warnings = [
+    ...(r.warnings || []),
+    ...(!r.veto && !opts.delete ? h.checkPluginMetadata(type, r.subject) : []),
+  ];
+  await settle(h);
+  return {
+    record: opts.delete ? record : r.subject,
+    veto: r.veto || null,
+    warnings,
+  };
+}
+
+/** Fire the after hooks once core has written (or deleted) the record. */
+async function after(site, type, record, previous, opts = {}) {
+  if (!(await listening(site, opts))) {
+    return { warnings: [] };
+  }
+  const h = await host(site, opts);
+  const op = opts.delete ? "delete" : previous ? "update" : "create";
+  const r = await h.fire(`entity.after.${op}`, record, {
+    entity: type,
+    previous,
+  });
+  await settle(h);
+  return { warnings: r.warnings || [] };
+}
+
+/**
+ * An event that is not a record save (spec/06): a site about to be created, duplicated, archived or exported, a
+ * sign-in or sign-out, a git commit. With `site` the site's engine answers (system plugins and that site's own);
+ * with null the system engine does. Returns { veto, warnings }: when `veto` is set on a before hook, core must not
+ * go on. What a hook returns is not applied. With no active plugin nothing runs, and a failure in the engine never
+ * fails the operation.
+ */
+async function event(site, hook, subject, opts = {}) {
+  const none = { veto: null, warnings: [] };
+  if (process.env.HAXCMS_PLUGINS === "off") {
+    return none;
+  }
+  try {
+    if (!(await engineAvailable())) {
+      return none;
+    }
+    const root = await rootHost(site && site.manifest ? site : null, opts.root);
+    if (!root.hasActive()) {
+      return none;
+    }
+    const h =
+      site && site.manifest ? await host(site, opts) : await systemHost(opts);
+    const r = await h.fire(hook, subject, opts.extra || {});
+    await settle(h);
+    return { veto: r.veto || null, warnings: r.warnings || [] };
+  } catch {
+    return none;
+  }
+}
+
+/** The signed-in user as plugins see it (limited fields; spec/08), or null for a visitor. */
+function userRecord(name) {
+  return name
+    ? { id: name, name, displayName: name, roles: ["admin"], avatar: null }
+    : null;
+}
+
+/** The site summary the site lifecycle hooks carry: { id, name, title, path, theme, owner }. */
+function siteSummary(site, extra = {}) {
+  const m = (site && site.manifest) || {};
+  const meta = m.metadata || {};
+  return {
+    id: m.id || null,
+    name: (meta.site && meta.site.name) || (site && site.name) || null,
+    title: m.title || null,
+    path: (site && site.siteDirectory) || null,
+    theme: (meta.theme && meta.theme.element) || null,
+    owner: (meta.author && meta.author.name) || m.author || null,
+    ...extra,
+  };
+}
+
+/**
+ * For a core operation other than the page save that is about to write one page (a block edit, a restored
+ * revision, a change to a page's details): the page before hooks. Returns { veto, after }: on a veto core must not
+ * write; otherwise it writes and then awaits after(stored). What the hooks return is not applied.
+ */
+async function pageSave(site, record, previous, opts = {}) {
+  const idle = { veto: null, after: async () => {} };
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await listening(site, opts))) {
+    return idle;
+  }
+  const plain = (v) => (v ? JSON.parse(JSON.stringify(v)) : v);
+  const was = plain(previous);
+  const pre = await before(site, "page", plain(record), was, opts);
+  if (pre.veto) {
+    return { veto: pre.veto, after: idle.after };
+  }
+  return {
+    veto: null,
+    after: async (stored) => {
+      try {
+        await after(site, "page", plain(stored || record), was, opts);
+      } catch {
+        // the page is written; a plugin failing afterwards never undoes it
+      }
+    },
+  };
+}
+
+/** Answer a request that a plugin refused. */
+function refuse(res, veto) {
+  const status = veto.status || 409;
+  return res
+    .status(status)
+    .json({ status, data: { message: veto.message, plugin: veto.plugin } });
+}
+
+/** The site record the manifest hooks carry: what site.json says about the site itself, without its pages. */
+function siteRecord(site) {
+  const m = (site && site.manifest) || {};
+  return {
+    id: m.id,
+    title: m.title,
+    description: m.description,
+    metadata: JSON.parse(JSON.stringify(m.metadata || {})),
+  };
+}
+
+/**
+ * For a core operation that has changed site.manifest in memory and is about to write site.json (a settings
+ * screen, a slug clean-up): the manifest before hooks, with the stored site as ctx.previous, so a theme change
+ * made anywhere fires theme.before.change. `opts.stored` is a function that loads the site as it is on disk; it is
+ * called only when a plugin is listening. Returns { veto, after }: on a veto core must not write; otherwise it
+ * writes and then awaits after(). As in saveManifest, the only thing taken from what the hooks return is the
+ * plugins' own metadata.plugins fields.
+ */
+async function siteSave(site, opts = {}) {
+  const idle = { veto: null, after: async () => {} };
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await listening(site, opts))) {
+    return idle;
+  }
+  const stored = typeof opts.stored === "function" ? await opts.stored() : null;
+  const previous = stored && stored.manifest ? siteRecord(stored) : null;
+  const pre = await before(site, "site", siteRecord(site), previous, opts);
+  if (pre.veto) {
+    return { veto: pre.veto, after: idle.after };
+  }
+  if (pre.record && pre.record.metadata && pre.record.metadata.plugins) {
+    site.manifest.metadata.plugins = pre.record.metadata.plugins;
+  }
+  return {
+    veto: null,
+    after: async () => {
+      try {
+        await after(site, "site", pre.record, previous, opts);
+      } catch {
+        // site.json is written; a plugin failing afterwards never undoes it
+      }
+    },
+  };
+}
+
+/**
+ * Several records changed by one core operation (the outline save, a bulk page create): the before hooks for all of
+ * them, in one bulk transaction whose origin names the operation, so a plugin sees one transaction and can tell
+ * which operation it is (transaction.before.start, ctx.transaction.origin). `changes` is a list of
+ * { op: "create" | "update" | "delete", record, previous }. Returns { veto, warnings }: the first veto stops the
+ * rest, and core must then write nothing. What the hooks return is not applied: these operations change structure,
+ * and a plugin that changes a page does it on that page's own save.
+ */
+async function beforeMany(site, type, changes, opts = {}) {
+  if (!changes.length || !(await listening(site, opts))) {
+    return { veto: null, warnings: [] };
+  }
+  const h = await host(site, opts);
+  let veto = null;
+  const warnings = [];
+  await h.transaction(
+    async () => {
+      for (const c of changes) {
+        const r = await h.fire(`entity.before.${c.op}`, c.record, {
+          entity: type,
+          previous: c.previous || undefined,
+        });
+        warnings.push(...(r.warnings || []));
+        if (r.veto) {
+          veto = r.veto;
+          return;
+        }
+      }
+    },
+    { bulk: true, origin: opts.origin || "core" },
+  );
+  await settle(h);
+  return { veto, warnings };
+}
+
+/** The after hooks for the same changes, once core has written all of them, again as one bulk transaction. */
+async function afterMany(site, type, changes, opts = {}) {
+  if (!changes.length || !(await listening(site, opts))) {
+    return { warnings: [] };
+  }
+  const h = await host(site, opts);
+  const warnings = [];
+  await h.transaction(
+    async () => {
+      for (const c of changes) {
+        const r = await h.fire(`entity.after.${c.op}`, c.record, {
+          entity: type,
+          previous: c.previous || undefined,
+        });
+        warnings.push(...(r.warnings || []));
+      }
+    },
+    { bulk: true, origin: opts.origin || "core" },
+  );
+  await settle(h);
+  return { warnings };
+}
+
+/**
+ * What an outline save is about to do to each page, from the stored items and the submitted ones: a submitted item
+ * marked delete whose page exists is a delete, one whose id is stored is an update, any other is a create.
+ */
+function outlineChanges(stored, submitted) {
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  const byId = new Map();
+  for (const it of stored || []) {
+    if (it && it.id !== undefined && it.id !== null) {
+      byId.set(String(it.id), it);
+    }
+  }
+  const out = [];
+  for (const raw of submitted || []) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
+    const before = byId.get(String(raw.id));
+    const gone = raw.delete === true || raw.delete === "true";
+    if (gone) {
+      if (before) {
+        out.push({ op: "delete", record: plain(before), previous: null });
+      }
+      continue;
+    }
+    const record = plain(raw);
+    delete record.delete;
+    delete record.content;
+    delete record.contents;
+    out.push(
+      before
+        ? {
+            op: "update",
+            record: { ...plain(before), ...record },
+            previous: plain(before),
+          }
+        : { op: "create", record, previous: null },
+    );
+  }
+  return out;
+}
+
+/** rebuild.before / rebuild.after around core's managed-file rewrite (updateAlternateFormats). */
+async function rebuild(site, reason = "save", opts = {}) {
+  if (!(await listening(site, opts))) {
+    return null;
+  }
+  const h = await host(site, opts);
+  const result = await h.rebuild(reason);
+  await settle(h);
+  return result;
+}
+
+// ---- the registry (spec/03) ----
+/** Sites that enabled a plugin themselves: { pluginId: [site folder names] }, from each site's registry file. */
+function sitesUsing(root, sitesDirectory) {
+  const out = {};
+  const base = path.join(root, sitesDirectory || "_sites");
+  if (!fs.existsSync(base)) {
+    return out;
+  }
+  for (const name of fs.readdirSync(base).sort()) {
+    const dir = path.join(base, name);
+    if (!fs.existsSync(registryFile(dir))) {
+      continue;
+    }
+    for (const id of readRegistryFile(dir).enabled) {
+      out[id] = out[id] || [];
+      out[id].push(name);
+    }
+  }
+  return out;
+}
+
+/**
+ * The registry for the system (site null) or for one site: one entry per installed plugin with its status, what it
+ * needs from a backend, how it fits each target and what is limited here (spec/03, spec/14).
+ */
+async function registry(site, opts = {}) {
+  const root = haxRootOf(opts.root);
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  if (!h) {
+    return [];
+  }
+  const system = readRegistryFile(root);
+  const own =
+    site && site.siteDirectory
+      ? readRegistryFile(site.siteDirectory).enabled
+      : [];
+  const using = site ? {} : sitesUsing(root, opts.sitesDirectory);
+  return h.registry().map((e) => {
+    const entry = {
+      ...e,
+      locked: system.locked.includes(e.id),
+      blocked: system.blocked.includes(e.id),
+      scope: system.enabled.includes(e.id)
+        ? "system"
+        : own.includes(e.id)
+          ? "site"
+          : null,
+    };
+    if (!site) {
+      entry.sites = using[e.id] || [];
+    }
+    return entry;
+  });
+}
+
+async function entryOf(site, id, opts) {
+  return (await registry(site, opts)).find((e) => e.id === id) || null;
+}
+
+/**
+ * Enable a plugin for the system (site null) or for one site. Runs the engine's enable (install hooks on a first
+ * enable, plugin.before.enable, requirements) and writes the registry file only when that succeeded.
+ * Returns { status, body }.
+ */
+async function enable(site, id, opts = {}) {
+  const root = haxRootOf(opts.root);
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  if (!ID.test(String(id))) {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  const system = readRegistryFile(root);
+  if (system.blocked.includes(id)) {
+    return { status: 409, body: { error: refusals.blocked } };
+  }
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  const p = h && h.get(id);
+  if (!p) {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  if (site) {
+    // install and enable hooks may read the site's records, which are not read while nothing is active
+    h.hydrate();
+  }
+  if (site && p.tier !== "site" && system.enabled.includes(id)) {
+    // already on for every site: nothing to record for this one
+    return { status: 200, body: await entryOf(site, id, opts) };
+  }
+  const r =
+    p.status === "active" || p.status === "inactive"
+      ? { status: 200 }
+      : await h.enable(id);
+  if (r.status !== 200) {
+    return r;
+  }
+  const scopeRoot = site ? site.siteDirectory : root;
+  const reg = readRegistryFile(scopeRoot);
+  if (!reg.enabled.includes(id)) {
+    reg.enabled.push(id);
+  }
+  reg.plugins[id] = {
+    version: String(p.manifest.version || ""),
+    enabledAt: new Date().toISOString(),
+    by: opts.user && opts.user.name ? String(opts.user.name) : "",
+  };
+  writeRegistryFile(scopeRoot, reg);
+  if (!site) {
+    // every site's engine has to see the new system list
+    reset();
+  }
+  return { status: 200, body: await entryOf(site, id, opts) };
+}
+
+/** Disable a plugin for the system or for one site. Refusals come from the engine (required, dependents). */
+async function disable(site, id, opts = {}) {
+  const root = haxRootOf(opts.root);
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  if (!ID.test(String(id))) {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  const system = readRegistryFile(root);
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  const p = h && h.get(id);
+  if (!p) {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  if (system.locked.includes(id)) {
+    return { status: 409, body: { error: refusals.locked } };
+  }
+  if (site && system.enabled.includes(id)) {
+    return { status: 409, body: { error: refusals.systemEnabled } };
+  }
+  const r = await h.disable(id);
+  if (r.status !== 200) {
+    return r;
+  }
+  const scopeRoot = site ? site.siteDirectory : root;
+  const reg = readRegistryFile(scopeRoot);
+  reg.enabled = reg.enabled.filter((x) => x !== id);
+  delete reg.plugins[id];
+  writeRegistryFile(scopeRoot, reg);
+  reset();
+  const entry = await entryOf(site, id, opts);
+  return {
+    status: 200,
+    body: r.body && r.body.inUse ? { ...entry, inUse: r.body.inUse } : entry,
+  };
+}
+
+// ---- settings (spec/13 section 7) ----
+/** A plugin's settings form and values for the system (site null) or one site; secrets come back as set or not. */
+async function settings(site, id, opts = {}) {
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  const view = h && ID.test(String(id)) ? h.settingsView(id) : null;
+  return view
+    ? { status: 200, body: view }
+    : { status: 404, body: { error: refusals.notInstalled } };
+}
+
+/**
+ * Save a plugin's settings. The system saves system-scope settings; a site saves its own only for a plugin whose
+ * settingsScope is site or both. Validation and the config hooks run in the engine; a secret left out or sent
+ * empty keeps its stored value.
+ */
+async function saveSettings(site, id, values, opts = {}) {
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  const p = h && ID.test(String(id)) ? h.get(id) : null;
+  if (!p || p.status === "available" || p.status === "refused") {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  const scope = p.manifest.settingsScope || "system";
+  if (site ? scope === "system" : scope === "site") {
+    return { status: 409, body: { error: refusals.settingsScope } };
+  }
+  if (site) {
+    h.hydrate();
+  }
+  const secret = h.secretFields(p);
+  const clean = {};
+  const input =
+    values && typeof values === "object" && !Array.isArray(values)
+      ? values
+      : {};
+  for (const [k, v] of Object.entries(input)) {
+    if (secret.has(k) && (v === "" || v === null || v === undefined)) {
+      continue;
+    }
+    clean[k] = v;
+  }
+  const r = await h.saveConfig(id, clean);
+  if (r.status !== 200) {
+    return r;
+  }
+  return { status: 200, body: h.settingsView(id) };
+}
+
+/**
+ * Where this backend's HAXcms lives, for an embedding runtime or a test that sets it up before any request. The
+ * cached engines are dropped so the next call reads the new place.
+ * @param {{root: string}} opts
+ */
+function configure(opts = {}) {
+  state.root = opts && opts.root ? String(opts.root) : null;
+  reset();
+}
+
+/** Read plugin folders and registry files again (after an embedding runtime put its plugins in place). */
+function rescan() {
+  reset();
+}
+
+/**
+ * Hand over a plugin's entry module already loaded (spec/13 section 3): haxcms-browser's Worker cannot import a file.
+ * @param {string} id the plugin id
+ * @param {object} mod its entry module
  */
 function provideModule(id, mod) {
   if (!ID.test(String(id || "")) || !mod) {
     throw new Error("provideModule needs a plugin id and its module");
   }
   state.provided.set(id, mod);
-  state.modules.delete(id);
-}
-
-async function loadModule(p) {
-  if (state.modules.has(p.id)) {
-    return state.modules.get(p.id);
-  }
-  let mod = state.provided.get(p.id) || null;
-  if (!mod) {
-    const file = path.resolve(p.dir, String(p.manifest.entry[RUNTIME]));
-    if (!file.startsWith(p.dir + path.sep)) {
-      throw new Error("entry is outside the plugin folder");
-    }
-    // an ES module entry loads through require (Node 22.12 and later load
-    // ES modules this way), which is also what the published build turns
-    // a dynamic import into; an entry with top-level await is refused
-    mod = require(file);
-  }
-  const entry =
-    mod && mod.default && typeof mod.default === "object" ? mod.default : mod;
-  state.modules.set(p.id, entry);
-  return entry;
+  reset();
 }
 
 /**
- * ctx.package (spec/13 section 4): read a file under the plugin's data/
- * folder, by its path in the plugin ("data/tips.json"), as text (or bytes
- * with { binary: true }); anything outside data/ is refused
- */
-function packageReader(p) {
-  const base = path.join(p.dir, "data");
-  return {
-    async read(rel, { binary = false } = {}) {
-      const file = path.resolve(p.dir, String(rel || ""));
-      if (!file.startsWith(base + path.sep)) {
-        throw new Error("package.read is limited to the plugin's data/ folder");
-      }
-      return binary ? fs.readFileSync(file) : fs.readFileSync(file, "utf8");
-    },
-  };
-}
-
-/**
- * The plugin's settings: config/settings.defaults.json next to its settings
- * form (spec/07), under what this deployment saved in
- * _config/plugins/config/<id>.json
- */
-function settingsFor(p) {
-  const readJson = (file) => {
-    const text = readText(file);
-    if (text === null) {
-      return null;
-    }
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
-  };
-  const defaults =
-    typeof p.manifest.settings === "string"
-      ? readJson(
-          path.join(
-            p.dir,
-            path.dirname(p.manifest.settings),
-            "settings.defaults.json",
-          ),
-        )
-      : null;
-  const saved = readJson(
-    path.join(state.configDir, "plugins", "config", `${p.id}.json`),
-  );
-  return Object.freeze({
-    ...(isObject(defaults) ? defaults : {}),
-    ...(isObject(saved) ? saved : {}),
-  });
-}
-
-const clone = (v) =>
-  v === undefined ? undefined : JSON.parse(JSON.stringify(v));
-
-function log(level, pluginId, hook, message) {
-  const line = `plugins: ${pluginId} ${hook}: ${message}`;
-  if (level === "error") {
-    console.error(line);
-  } else if (level === "warn") {
-    console.warn(line);
-  }
-}
-
-function withTimeout(promise, ms) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`timed out after ${ms} ms`)),
-        ms,
-      );
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
-
-/**
- * Fire a core hook. Every active plugin subscribed to it runs in order
- * (priority, higher first, then the loading cascade) with ctx.subject; what
- * it returns goes through opts.check before the next one sees it.
- * @param {string} name a hook from FIRED_HOOKS
- * @param {object} subject
- * @param {{HAXCMS?: object, user?: object, now?: Date,
- *   check?: (returned: *, pluginId: string, previous: object) => object}} [opts]
- * @returns {Promise<object>} the subject after every subscriber
+ * Fire a system-scope hook core defines (the bell, What's New) and answer the subject the subscribers leave. With
+ * plugins off, no engine, or no plugin active, the subject comes back as it went in. `opts.check(value, pluginId,
+ * subjectSoFar)` is core's own check of each subscriber's return (spec/13 section 6).
+ * @param {string} name the hook
+ * @param {object} subject what core hands the subscribers
+ * @param {{HAXCMS?: object, root?: string, user?: object|null, check?: Function}} [opts]
  */
 async function fire(name, subject, opts = {}) {
-  if (!FIRED_HOOKS.includes(name)) {
-    throw new Error(`${name} is not a hook this backend fires`);
-  }
-  ensureConfigured(opts.HAXCMS);
-  const subs = [];
-  scan().forEach((p, order) => {
-    if (p.status !== "active") {
-      return;
-    }
-    for (const h of p.manifest.hooks || []) {
-      if (h.name === name) {
-        subs.push({ p, h, order });
-      }
-    }
-  });
-  if (!subs.length) {
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await engineAvailable())) {
     return subject;
   }
-  subs.sort(
-    (a, b) =>
-      (Number(b.h.priority) || 0) - (Number(a.h.priority) || 0) ||
-      a.order - b.order,
-  );
-  let current = subject;
-  for (const { p, h } of subs) {
-    const key = `${p.id} ${name}`;
-    // no re-entry (spec/06): a subscriber is not called again for an event its own work caused
-    if (state.running.has(key)) {
-      continue;
-    }
-    state.running.add(key);
-    try {
-      const entry = await loadModule(p);
-      const handler = entry && entry.hooks ? entry.hooks[name] : null;
-      if (typeof handler !== "function") {
-        log("warn", p.id, name, "subscribed with no handler");
-        continue;
-      }
-      const ctx = {
-        subject: clone(current),
-        previous: null,
-        haxcms: { version: state.version, runtime: RUNTIME, target: target() },
-        plugin: {
-          id: p.id,
-          version: String(p.manifest.version),
-          scope: "system",
-        },
-        settings: settingsFor(p),
-        package: packageReader(p),
-        user: opts.user || null,
-        now: () => (opts.now ? new Date(opts.now).getTime() : Date.now()),
-        log: {
-          info: (m) => log("info", p.id, name, m),
-          warn: (m) => log("warn", p.id, name, m),
-          error: (m) => log("error", p.id, name, m),
-        },
-        warn: (m) => log("warn", p.id, name, m),
-        pluginEnabled: (id) =>
-          scan().some((o) => o.id === id && o.status === "active"),
-      };
-      const timeout = Math.min(
-        MAX_TIMEOUT_MS,
-        Math.max(100, Number(h.timeout) || DEFAULT_TIMEOUT_MS),
-      );
-      const returned = await withTimeout(
-        Promise.resolve(handler(ctx)),
-        timeout,
-      );
-      // returning nothing leaves the subject as it was (spec/06 Return contract)
-      const next = returned === undefined ? ctx.subject : clone(returned);
-      current = opts.check ? opts.check(next, p.id, current) : next;
-    } catch (e) {
-      if (!state.modules.has(p.id)) {
-        // the entry would not load: off, with the error (spec/13 loader step 7)
-        p.status = "failed";
-        p.reason = `entry did not load: ${e.message}`;
-      }
-      log("error", p.id, name, e.message);
-    } finally {
-      state.running.delete(key);
-    }
+  const root =
+    opts.root ||
+    (opts.HAXCMS && opts.HAXCMS.HAXCMS_ROOT
+      ? String(opts.HAXCMS.HAXCMS_ROOT)
+      : undefined);
+  let h;
+  try {
+    h = await systemHost({ root, user: opts.user || null });
+  } catch (e) {
+    console.error(
+      `HAXcms plugins: ${name} skipped, the plugin engine did not start: ${e && e.message}`,
+    );
+    return subject;
   }
-  return current;
-}
-
-/** the registry entries GET /system/api/v1/plugins answers (spec/03) */
-function registry(HAXCMS) {
-  ensureConfigured(HAXCMS);
-  return scan().map((p) => ({
-    id: p.id,
-    title: String(p.manifest.title || p.id),
-    description: String(p.manifest.description || ""),
-    version: String(p.manifest.version || ""),
-    tier: p.tier,
-    kind: String(p.manifest.kind || "plugin"),
-    status: p.status,
-    reason: p.reason,
-    enabled: p.enabled,
-    required: p.required,
-    unmet: p.unmet.slice(),
-    limited: p.limited.slice(),
-    targets: Array.isArray(p.manifest.targets)
-      ? p.manifest.targets.slice()
-      : [],
-  }));
+  if (!h || !h.hasActive()) {
+    return subject;
+  }
+  const r = await h.fire(name, subject, {
+    check: typeof opts.check === "function" ? opts.check : undefined,
+  });
+  await settle(h);
+  return r && r.subject !== undefined ? r.subject : subject;
 }
 
 module.exports = {
-  FIRED_HOOKS,
-  SPEC_VERSION: SPEC.specVersion,
   configure,
   rescan,
   provideModule,
   fire,
+  SPEC_VERSION: specVersion(),
+  pageSave,
+  refuse,
+  siteRecord,
+  siteSave,
+  log,
+  settle,
+  engineAvailable,
+  // for tests: `loadEngine` replaces how the engine is loaded, `engine` and `engineMissing` are what was found
+  _state: state,
+  event,
+  userRecord,
+  siteSummary,
+  beforeMany,
+  afterMany,
+  outlineChanges,
+  listening,
+  settings,
+  saveSettings,
+  host,
+  systemHost,
+  reset,
+  before,
+  after,
+  rebuild,
   registry,
+  enable,
+  disable,
   target,
+  pluginDirsFor,
+  deploymentConfig,
+  readRegistryFile,
 };

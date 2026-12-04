@@ -1,10 +1,10 @@
-'use strict';
+"use strict";
 
-const dns = require('dns');
-const http = require('http');
-const https = require('https');
-const fs = require('fs');
-const HAXCMSFile = require('./HAXCMSFile.js');
+const dns = require("dns");
+const http = require("http");
+const https = require("https");
+const fs = require("fs");
+const HAXCMSFile = require("./HAXCMSFile.js");
 
 const isPrivateOrReservedIP = HAXCMSFile.isPrivateOrReservedIP;
 
@@ -34,39 +34,41 @@ async function resolveAndValidateUrl(urlString) {
   try {
     parsed = new URL(urlString);
   } catch {
-    var err = new Error('Invalid URL');
-    err.code = 'SSRF_INVALID_URL';
+    var err = new Error("Invalid URL");
+    err.code = "SSRF_INVALID_URL";
     throw err;
   }
   var protocol = parsed.protocol.toLowerCase();
-  if (protocol !== 'http:' && protocol !== 'https:') {
-    var protocolErr = new Error('Unsupported URL protocol');
-    protocolErr.code = 'SSRF_PROTOCOL';
+  if (protocol !== "http:" && protocol !== "https:") {
+    var protocolErr = new Error("Unsupported URL protocol");
+    protocolErr.code = "SSRF_PROTOCOL";
     throw protocolErr;
   }
   var hostname = parsed.hostname;
   if (!hostname) {
-    var hostErr = new Error('URL is missing a hostname');
-    hostErr.code = 'SSRF_HOSTNAME';
+    var hostErr = new Error("URL is missing a hostname");
+    hostErr.code = "SSRF_HOSTNAME";
     throw hostErr;
   }
   var records;
   try {
     records = await dns.promises.lookup(hostname, { all: true });
   } catch {
-    var dnsErr = new Error('Unable to resolve URL hostname');
-    dnsErr.code = 'SSRF_DNS';
+    var dnsErr = new Error("Unable to resolve URL hostname");
+    dnsErr.code = "SSRF_DNS";
     throw dnsErr;
   }
   if (!records || records.length === 0) {
-    var noRecordsErr = new Error('URL hostname did not resolve to any address');
-    noRecordsErr.code = 'SSRF_DNS';
+    var noRecordsErr = new Error("URL hostname did not resolve to any address");
+    noRecordsErr.code = "SSRF_DNS";
     throw noRecordsErr;
   }
   for (var i = 0; i < records.length; i++) {
     if (isPrivateOrReservedIP(records[i].address)) {
-      var privateErr = new Error('URL target resolves to a private, reserved, loopback, link-local, or metadata address');
-      privateErr.code = 'SSRF_PRIVATE';
+      var privateErr = new Error(
+        "URL target resolves to a private, reserved, loopback, link-local, or metadata address",
+      );
+      privateErr.code = "SSRF_PRIVATE";
       throw privateErr;
     }
   }
@@ -98,17 +100,17 @@ async function assertUrlNotSSRF(urlString) {
  * and is more portable across Node versions.
  */
 function buildPinnedRequestOptions(parsed, fetchOptions, pinnedIp) {
-  var isHttps = parsed.protocol === 'https:';
+  var isHttps = parsed.protocol === "https:";
   var defaultPort = isHttps ? 443 : 80;
   var port = parsed.port ? parseInt(parsed.port, 10) : defaultPort;
   var pathWithQuery = parsed.pathname + parsed.search;
-  var originalHost = parsed.hostname + (parsed.port ? ':' + parsed.port : '');
+  var originalHost = parsed.hostname + (parsed.port ? ":" + parsed.port : "");
   var requestHeaders = Object.assign({}, fetchOptions.headers || {});
   // Force the Host header to the original hostname (not the pinned IP) so the
   // upstream vhost and TLS SNI match what the URL requested.
   requestHeaders.host = originalHost;
   var requestOptions = {
-    method: fetchOptions.method || 'GET',
+    method: fetchOptions.method || "GET",
     host: pinnedIp,
     port: port,
     path: pathWithQuery,
@@ -139,25 +141,25 @@ function buildResponseLike(statusCode, statusMessage, rawHeaders, bodyBuffer) {
   return {
     ok: ok,
     status: statusCode,
-    statusText: statusMessage || '',
+    statusText: statusMessage || "",
     headers: {
       get: function (name) {
-        var lower = String(name || '').toLowerCase();
+        var lower = String(name || "").toLowerCase();
         var val = headerMap[lower];
         if (val === undefined || val === null) {
           return null;
         }
         if (Array.isArray(val)) {
-          return val.join(', ');
+          return val.join(", ");
         }
         return String(val);
       },
     },
     text: function () {
-      return Promise.resolve(bodyBuffer.toString('utf8'));
+      return Promise.resolve(bodyBuffer.toString("utf8"));
     },
     json: function () {
-      return Promise.resolve(JSON.parse(bodyBuffer.toString('utf8')));
+      return Promise.resolve(JSON.parse(bodyBuffer.toString("utf8")));
     },
     arrayBuffer: function () {
       // Return the raw buffered bytes. Buffer.from(await res.arrayBuffer())
@@ -178,7 +180,7 @@ function buildResponseLike(statusCode, statusMessage, rawHeaders, bodyBuffer) {
 const SAFE_FETCH_DEFAULT_MAX_BYTES = 20 * 1024 * 1024;
 
 function getDefaultMaxBytes() {
-  var fromEnv = parseInt(process.env.HAXCMS_SAFE_FETCH_MAX_BYTES || '', 10);
+  var fromEnv = parseInt(process.env.HAXCMS_SAFE_FETCH_MAX_BYTES || "", 10);
   if (!isNaN(fromEnv) && fromEnv > 0) {
     return fromEnv;
   }
@@ -186,7 +188,7 @@ function getDefaultMaxBytes() {
 }
 
 function resolveMaxBytes(value) {
-  var n = typeof value === 'number' ? value : parseInt(value, 10);
+  var n = typeof value === "number" ? value : parseInt(value, 10);
   if (!isNaN(n) && isFinite(n) && n > 0) {
     return Math.floor(n);
   }
@@ -194,8 +196,12 @@ function resolveMaxBytes(value) {
 }
 
 function tooLargeError(maxBytes) {
-  var err = new Error('Remote response exceeds the maximum allowed size of ' + maxBytes + ' bytes');
-  err.code = 'SSRF_TOO_LARGE';
+  var err = new Error(
+    "Remote response exceeds the maximum allowed size of " +
+      maxBytes +
+      " bytes",
+  );
+  err.code = "SSRF_TOO_LARGE";
   return err;
 }
 
@@ -213,10 +219,22 @@ function tooLargeError(maxBytes) {
  * sinkPath is set and the final response is 2xx, the body is streamed to that
  * file instead of memory (same cap); the caller removes it on failure.
  */
-function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, maxBytes, sinkPath) {
-  var isHttps = parsed.protocol === 'https:';
+function pinnedFetchSingle(
+  parsed,
+  fetchOptions,
+  pinnedIp,
+  family,
+  timeoutMs,
+  maxBytes,
+  sinkPath,
+) {
+  var isHttps = parsed.protocol === "https:";
   var lib = isHttps ? https : http;
-  var requestOptions = buildPinnedRequestOptions(parsed, fetchOptions, pinnedIp);
+  var requestOptions = buildPinnedRequestOptions(
+    parsed,
+    fetchOptions,
+    pinnedIp,
+  );
   var bodyData = fetchOptions.body;
   var signal = fetchOptions.signal;
   var byteCap = resolveMaxBytes(maxBytes);
@@ -227,16 +245,24 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
     var sink = null;
     var req = null;
     function fail(err) {
-      if (settled) { return; }
+      if (settled) {
+        return;
+      }
       settled = true;
-      if (timer) { clearTimeout(timer); }
+      if (timer) {
+        clearTimeout(timer);
+      }
       if (activeResponse) {
-        try { activeResponse.destroy(); } catch {
+        try {
+          activeResponse.destroy();
+        } catch {
           // intentionally ignored
         }
       }
       if (req) {
-        try { req.destroy(); } catch {
+        try {
+          req.destroy();
+        } catch {
           // intentionally ignored
         }
       }
@@ -245,8 +271,12 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
       // first would let the caller unlink before a still-pending open
       // creates the file.
       if (sink && !sink.closed) {
-        sink.once('close', function () { reject(err); });
-        try { sink.destroy(); } catch {
+        sink.once("close", function () {
+          reject(err);
+        });
+        try {
+          sink.destroy();
+        } catch {
           reject(err);
         }
         return;
@@ -259,17 +289,33 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
       // link check). Settle now and drop the socket so no body is read.
       if (fetchOptions.discardBody === true) {
         settled = true;
-        if (timer) { clearTimeout(timer); }
-        try { response.destroy(); } catch {
+        if (timer) {
+          clearTimeout(timer);
+        }
+        try {
+          response.destroy();
+        } catch {
           // intentionally ignored
         }
-        try { req.destroy(); } catch {
+        try {
+          req.destroy();
+        } catch {
           // intentionally ignored
         }
-        resolve(buildResponseLike(response.statusCode, response.statusMessage, response.headers, Buffer.alloc(0)));
+        resolve(
+          buildResponseLike(
+            response.statusCode,
+            response.statusMessage,
+            response.headers,
+            Buffer.alloc(0),
+          ),
+        );
         return;
       }
-      var declaredLength = parseInt((response.headers && response.headers['content-length']) || '', 10);
+      var declaredLength = parseInt(
+        (response.headers && response.headers["content-length"]) || "",
+        10,
+      );
       if (!isNaN(declaredLength) && declaredLength > byteCap) {
         fail(tooLargeError(byteCap));
         return;
@@ -278,11 +324,15 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
       var chunks = [];
       var isSuccess = response.statusCode >= 200 && response.statusCode < 300;
       if (sinkPath && isSuccess) {
-        sink = fs.createWriteStream(sinkPath, { flags: 'wx', mode: 0o600 });
-        sink.on('error', function (e) { fail(e); });
+        sink = fs.createWriteStream(sinkPath, { flags: "wx", mode: 0o600 });
+        sink.on("error", function (e) {
+          fail(e);
+        });
       }
-      response.on('data', function (chunk) {
-        if (settled) { return; }
+      response.on("data", function (chunk) {
+        if (settled) {
+          return;
+        }
         received += chunk.length;
         if (received > byteCap) {
           fail(tooLargeError(byteCap));
@@ -290,19 +340,29 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
         }
         if (sink) {
           sink.write(chunk);
-        }
-        else {
+        } else {
           chunks.push(chunk);
         }
       });
-      response.on('end', function () {
-        if (settled) { return; }
+      response.on("end", function () {
+        if (settled) {
+          return;
+        }
         var bodyBuffer = sink ? Buffer.alloc(0) : Buffer.concat(chunks);
         var finish = function () {
-          if (settled) { return; }
+          if (settled) {
+            return;
+          }
           settled = true;
-          if (timer) { clearTimeout(timer); }
-          var responseLike = buildResponseLike(response.statusCode, response.statusMessage, response.headers, bodyBuffer);
+          if (timer) {
+            clearTimeout(timer);
+          }
+          var responseLike = buildResponseLike(
+            response.statusCode,
+            response.statusMessage,
+            response.headers,
+            bodyBuffer,
+          );
           if (sink) {
             responseLike.filePath = sinkPath;
             responseLike.bytesWritten = received;
@@ -311,39 +371,37 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
         };
         if (sink) {
           sink.end(finish);
-        }
-        else {
+        } else {
           finish();
         }
       });
-      response.on('error', function (e) {
+      response.on("error", function (e) {
         fail(e);
       });
     });
-    req.on('error', function (e) {
+    req.on("error", function (e) {
       fail(e);
     });
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(function () {
-        var err = new Error('safeFetch timed out');
-        err.code = 'SSRF_TIMEOUT';
+        var err = new Error("safeFetch timed out");
+        err.code = "SSRF_TIMEOUT";
         fail(err);
       }, timeoutMs);
     }
     if (signal) {
-      var abortErr = new Error('safeFetch aborted');
-      abortErr.code = 'SSRF_ABORT';
+      var abortErr = new Error("safeFetch aborted");
+      abortErr.code = "SSRF_ABORT";
       if (signal.aborted) {
         fail(abortErr);
-      }
-      else {
-        signal.addEventListener('abort', function onAbort() {
+      } else {
+        signal.addEventListener("abort", function onAbort() {
           fail(abortErr);
         });
       }
     }
     if (bodyData !== undefined && bodyData !== null && !settled) {
-      if (typeof bodyData === 'string' || Buffer.isBuffer(bodyData)) {
+      if (typeof bodyData === "string" || Buffer.isBuffer(bodyData)) {
         req.write(bodyData);
       }
       // other body types (stream) are not used by current callers; leave them
@@ -375,6 +433,11 @@ function pinnedFetchSingle(parsed, fetchOptions, pinnedIp, family, timeoutMs, ma
  *   timeoutMs    per-hop timeout when no signal is given (default 15000)
  *   maxRedirects redirect hops to follow (default and ceiling 5; 0 = never
  *                follow, any 3xx then rejects with SSRF_REDIRECTS)
+ *   redirect     "manual": return a 3xx response instead of following it, so
+ *                a caller can apply its own policy to the next hop (the
+ *                plugin engine re-checks a plugin's egress list per hop);
+ *                the hop that answered was still resolved, validated and
+ *                pinned like every other
  *   discardBody  true = resolve on the status line and headers and never
  *                read the body (link checks); .text() is then ""
  *
@@ -396,13 +459,20 @@ async function safeFetchInternal(urlString, options, sinkPath) {
   // is not guaranteed available on the supported Node 18.20.3 LTS line.
   var timeoutMs = 0;
   if (!fetchOptions.signal) {
-    timeoutMs = (typeof fetchOptions.timeoutMs === 'number' && fetchOptions.timeoutMs > 0)
-      ? fetchOptions.timeoutMs
-      : SAFE_FETCH_TIMEOUT_MS;
+    timeoutMs =
+      typeof fetchOptions.timeoutMs === "number" && fetchOptions.timeoutMs > 0
+        ? fetchOptions.timeoutMs
+        : SAFE_FETCH_TIMEOUT_MS;
   }
   var maxRedirects = SAFE_FETCH_MAX_REDIRECTS;
-  if (typeof fetchOptions.maxRedirects === 'number' && fetchOptions.maxRedirects >= 0) {
-    maxRedirects = Math.min(Math.floor(fetchOptions.maxRedirects), SAFE_FETCH_MAX_REDIRECTS);
+  if (
+    typeof fetchOptions.maxRedirects === "number" &&
+    fetchOptions.maxRedirects >= 0
+  ) {
+    maxRedirects = Math.min(
+      Math.floor(fetchOptions.maxRedirects),
+      SAFE_FETCH_MAX_REDIRECTS,
+    );
   }
   var maxBytes = resolveMaxBytes(fetchOptions.maxBytes);
   var currentUrl = urlString;
@@ -411,20 +481,35 @@ async function safeFetchInternal(urlString, options, sinkPath) {
     // DNS rebinding cannot redirect the request to a private/metadata address
     // between the SSRF check and the actual TCP connection.
     var resolved = await resolveAndValidateUrl(currentUrl);
-    var response = await pinnedFetchSingle(resolved.parsed, fetchOptions, resolved.pinnedIp, resolved.family, timeoutMs, maxBytes, sinkPath);
+    var response = await pinnedFetchSingle(
+      resolved.parsed,
+      fetchOptions,
+      resolved.pinnedIp,
+      resolved.family,
+      timeoutMs,
+      maxBytes,
+      sinkPath,
+    );
     // like fetch(): the URL that answered and whether a redirect led there
     response.url = currentUrl;
     response.redirected = hop > 0;
     // not a redirect (or 304 Not Modified) -> final response
-    if (response.status < 300 || response.status >= 400 || response.status === 304) {
+    if (
+      response.status < 300 ||
+      response.status >= 400 ||
+      response.status === 304
+    ) {
+      return response;
+    }
+    if (fetchOptions.redirect === "manual") {
       return response;
     }
     if (hop === maxRedirects) {
-      var tooManyErr = new Error('safeFetch exceeded the redirect hop cap');
-      tooManyErr.code = 'SSRF_REDIRECTS';
+      var tooManyErr = new Error("safeFetch exceeded the redirect hop cap");
+      tooManyErr.code = "SSRF_REDIRECTS";
       throw tooManyErr;
     }
-    var locationHeader = response.headers.get('location');
+    var locationHeader = response.headers.get("location");
     if (!locationHeader) {
       // 3xx with no Location header -> nothing to follow, return as-is
       return response;
@@ -433,14 +518,16 @@ async function safeFetchInternal(urlString, options, sinkPath) {
     try {
       nextUrl = new URL(locationHeader, currentUrl).toString();
     } catch {
-      var badLocErr = new Error('safeFetch received an invalid redirect Location');
-      badLocErr.code = 'SSRF_REDIRECT';
+      var badLocErr = new Error(
+        "safeFetch received an invalid redirect Location",
+      );
+      badLocErr.code = "SSRF_REDIRECT";
       throw badLocErr;
     }
     currentUrl = nextUrl;
   }
   // unreachable: the loop always returns or throws on the last allowed hop
-  throw new Error('safeFetch unexpected loop exit');
+  throw new Error("safeFetch unexpected loop exit");
 }
 
 async function safeFetch(urlString, options) {
@@ -460,17 +547,17 @@ async function safeFetchToFile(urlString, filepath, options) {
   try {
     response = await safeFetchInternal(urlString, options, filepath);
     if (!response.ok) {
-      var statusErr = new Error('Remote server responded with HTTP ' + response.status);
-      statusErr.code = 'SSRF_HTTP_STATUS';
+      var statusErr = new Error(
+        "Remote server responded with HTTP " + response.status,
+      );
+      statusErr.code = "SSRF_HTTP_STATUS";
       statusErr.status = response.status;
       throw statusErr;
     }
-  }
-  catch (e) {
+  } catch (e) {
     try {
       fs.unlinkSync(filepath);
-    }
-    catch {
+    } catch {
       // intentionally ignored
     }
     throw e;
