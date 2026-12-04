@@ -88,6 +88,9 @@ function createArchiver(format, options = {}) {
 async function downloadSite(req, res) {
   // load site
   let site = await HAXCMS.loadSite(req.body["site"]["name"]);
+  // Rebuild managed output so an export carries the current global-code
+  // snapshot rather than depending on the installation's live asset URL.
+  await site.rebuildManagedFiles();
   // create archived directory in this tree if it doesn't exist already
   if (!fs.existsSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory)) {
     fs.mkdirSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory);

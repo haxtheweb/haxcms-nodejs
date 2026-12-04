@@ -118,6 +118,7 @@ const V1_ENTITY_ROUTE_DEFINITIONS = [
   { route: "views", file: "views", detailParam: "viewId" },
 ];
 
+const customCode = require("../siteRoutes/v1/customCode.js");
 const SiteRoutesMap = {
   get: {
     "": discoveryApiRoute,
@@ -129,6 +130,25 @@ const SiteRoutesMap = {
   patch: {},
   delete: {},
 };
+
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/configuration/custom-code",
+  customCode,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "patch",
+  "v1/configuration/custom-code",
+  customCode,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/configuration/custom-code/history",
+  customCode,
+);
 
 for (let i = 0; i < V1_ENTITY_ROUTE_DEFINITIONS.length; i++) {
   const definition = V1_ENTITY_ROUTE_DEFINITIONS[i];

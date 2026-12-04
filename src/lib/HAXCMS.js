@@ -1285,7 +1285,7 @@ class HAXCMSSite {
       ),
       serviceWorkerScript: this.getServiceWorkerScript(this.getPWAScopePath()),
       bodyAttrs: this.getSitePageAttributes(),
-      metadata: await this.getSiteMetadata(),
+      metadata: await this.getSiteMetadata(null, null, "", "", true),
       // manifest.json "lang", as haxcms-php passes it (haxtheweb/issues#3394)
       lang: this.getLanguage(),
       logo512x512: await this.getLogoSize("512", "512"),
@@ -3333,6 +3333,7 @@ class HAXCMSSite {
     domain = null,
     cdn = "",
     canonicalPath = "",
+    globalCodeSnapshot = false,
   ) {
     const escapeHtml = (value) => escapeHTMLAttribute(value);
     const sanitizeUrl = (value) => sanitizeURLValue(value, "");
@@ -4159,6 +4160,11 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
         ) +
         '" />';
     }
+    metadata += await require("./customCodeDelivery.js").markup(
+      HAXCMS,
+      this,
+      globalCodeSnapshot ? this.siteDirectory : null,
+    );
     return metadata;
   }
   /**
@@ -7834,9 +7840,13 @@ class HAXCMSClass {
    * username/password login request) where the request itself does not yet
    * carry a verifiable credential.
    */
-  async getSessionRequestTokens(req) {
+  // verifiedUser is supplied only by login after password verification. It
+  // must never be copied directly from unauthenticated request parameters.
+  async getSessionRequestTokens(req, verifiedUser = "") {
     const user =
-      this.getRequestAuthenticatedUserName(req) || this.getActiveUserName();
+      verifiedUser ||
+      this.getRequestAuthenticatedUserName(req) ||
+      this.getActiveUserName();
     const tokens = {
       userToken: this.getRequestToken(user),
     };

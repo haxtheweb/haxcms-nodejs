@@ -2,6 +2,9 @@
 // lib dependencies
 var argv = require("minimist")(process.argv.slice(2));
 const express = require("express");
+const customCodeAuthorization = require("./lib/customCodeAuthorization.js");
+const customCodeDelivery = require("./lib/customCodeDelivery.js");
+const customCodePreview = require("./lib/customCodePreview.js");
 // load config from dot files
 require("dotenv").config();
 const cookieParser = require("cookie-parser");
@@ -17,6 +20,7 @@ const CORS_ALLOWED_HEADERS = [
   "Authorization",
   "X-HAXCMS-User-Token",
   "X-HAXCMS-Site-Token",
+  "X-HAXCMS-Reauthentication",
   // haxtheweb/issues#3191: self-reported actor for commit op codes
   "X-HAX-Actor",
 ].join(", ");
@@ -80,6 +84,9 @@ const {
   replaceManagedHeadMarkup,
   replaceSiteBuilderContent,
 } = require("./lib/indexMarkup.js");
+const {
+  respondError: customCodeError,
+} = require("./systemRoutes/v1/routes/customCode.js");
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
 const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
@@ -228,6 +235,14 @@ function cspNonceMiddleware(req, res, next) {
   var frameAncestors = configuredFrameAncestors();
   if (frameAncestors.length > 0) {
     directives.frameAncestors = frameAncestors;
+  }
+  const previewParent = customCodePreview.frameParent(req, HAXCMS);
+  if (previewParent) {
+    // Capture this before the mounted site route strips the site prefix.
+    req.haxcmsCustomCodePreviewParent = previewParent;
+    res.removeHeader("X-Frame-Options");
+    directives.frameAncestors = [previewParent];
+    directives.frameSrc = ["'self'"];
   }
   res.setHeader("Content-Security-Policy", formatCspDirectives(directives));
   next();
@@ -449,6 +464,8 @@ function parseConversionActionBody(req, res, next) {
   return formBodyParser(req, res, next);
 }
 function getSiteApiRouteParser(method = "get", route = "") {
+  if (route === "v1/configuration/custom-code")
+    return getSystemV1RouteParser(method, "configuration/custom-code");
   const normalizedMethod = String(method || "get").toLowerCase();
   const normalizedRoute = String(route || "");
   if (
@@ -469,6 +486,28 @@ function getSiteApiRouteParser(method = "get", route = "") {
   return null;
 }
 function getSystemV1RouteParser(method = "get", route = "") {
+  if (
+    customCodeAuthorization.ROUTES.includes(route) &&
+    (method === "post" || method === "patch")
+  ) {
+    return (req, res, next) => {
+      try {
+        customCodeAuthorization.identity(HAXCMS, req);
+      } catch (error) {
+        return customCodeError(res, error);
+      }
+      express.json({ limit: "2mb" })(req, res, (error) => {
+        if (!error) return next();
+        return customCodeError(
+          res,
+          Object.assign(new Error("Invalid or oversized JSON body."), {
+            status: error.status || 400,
+            code: "CODE_INPUT_INVALID",
+          }),
+        );
+      });
+    };
+  }
   const normalizedMethod = String(method || "get").toLowerCase();
   const normalizedRoute = String(route || "");
   // Security (SEC-UPLOAD): single-document conversion/import actions get the
@@ -1041,26 +1080,44 @@ function injectNonce(indexFile = "", nonce = "") {
 // with the per-request CSP nonce, and send it. Used for the static index
 // fallback paths (single-site catch, multisite dashboard non-dev, multisite
 // site catch) so their inline <script> blocks are authorized under the nonce
-// CSP now that 'unsafe-inline' is dropped from script-src. Falls back to a
-// plain res.sendFile if the file cannot be read (preserving prior behavior).
-function sendNonceIndex(res, req, absoluteFilePath) {
+// CSP now that 'unsafe-inline' is dropped from script-src. Delivery failures
+// omit custom code instead of reviving a stale installation-wide snapshot.
+async function sendNonceIndex(res, req, absoluteFilePath) {
+  let indexFile;
   try {
-    var indexFile = fs.readFileSync(absoluteFilePath, "utf8");
-    if (
-      path.resolve(absoluteFilePath) ===
-      path.join(__dirname, "public", "index.html")
-    ) {
-      indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
-    }
-    indexFile = injectNonce(indexFile, req && req.haxcmsCspNonce);
-    setUncachedResponseHeaders(res, req);
-    res.send(indexFile);
+    indexFile = fs.readFileSync(absoluteFilePath, "utf8");
   } catch {
-    setUncachedResponseHeaders(res, req);
-    res.sendFile(path.basename(absoluteFilePath), {
-      root: path.dirname(absoluteFilePath),
-    });
+    return res.sendStatus(503);
   }
+  if (
+    path.resolve(absoluteFilePath) ===
+    path.join(__dirname, "public", "index.html")
+  ) {
+    indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
+  } else {
+    indexFile = customCodeDelivery.strip(indexFile);
+    try {
+      const site = await HAXCMS.loadSite(
+        path.basename(path.dirname(absoluteFilePath)),
+      );
+      indexFile = await customCodeDelivery.inject(HAXCMS, indexFile, site);
+    } catch {
+      // Ownership/storage failure omits custom code. Never restore a legacy
+      // installation-wide snapshot through the static fallback.
+    }
+    const draftCSSBridge = customCodePreview.draftCSSBridge(
+      req.haxcmsCustomCodePreviewParent,
+    );
+    if (draftCSSBridge) {
+      indexFile = indexFile.replace(
+        "</head>",
+        () => draftCSSBridge + "</head>",
+      );
+    }
+  }
+  indexFile = injectNonce(indexFile, req && req.haxcmsCspNonce);
+  setUncachedResponseHeaders(res, req);
+  res.send(indexFile);
 }
 
 // The dashboard's connection settings, built as the settings script would be
@@ -1143,13 +1200,26 @@ async function sendDashboardIndex(req, res, absoluteFilePath) {
   res.send(indexFile);
 }
 
-function injectLinkedDevImportMap(indexFile = "") {
+function injectLinkedDevImportMap(indexFile = "", multisitePage = false) {
   let output = String(indexFile || "");
   if (!linkedDevImportMapMarkup) {
     return output;
   }
   if (output.indexOf("data-haxcms-linked-dev-importmap") !== -1) {
     return output;
+  }
+  let importMapMarkup = linkedDevImportMapMarkup;
+  if (multisitePage) {
+    // The site boot scripts also import modules via the site's relative build
+    // path. Give those imports the same identity as the linked package imports
+    // so the builder, router and theme share one HAXcms store.
+    const importMap = extractImportMapJson(linkedDevImportMapMarkup);
+    importMap.imports["./build/es6/node_modules/"] = "/build/es6/node_modules/";
+    importMapMarkup = `<script type="importmap" data-haxcms-linked-dev-importmap>${JSON.stringify(importMap)}</script>`;
+    output = output.replace(
+      /(<link rel="modulepreload" href=")\.\/build\/es6\/node_modules\//g,
+      "$1/build/es6/node_modules/",
+    );
   }
   const firstImportMapScriptIndex = output.indexOf('<script type="importmap"');
   if (firstImportMapScriptIndex !== -1) {
@@ -1164,7 +1234,7 @@ function injectLinkedDevImportMap(indexFile = "") {
       );
       const mergedMarkup = mergeImportMapMarkup(
         existingImportMap,
-        linkedDevImportMapMarkup,
+        importMapMarkup,
       );
       if (mergedMarkup) {
         return (
@@ -1176,7 +1246,7 @@ function injectLinkedDevImportMap(indexFile = "") {
       // fallback: prepend linked dev import map before the existing one
       return (
         output.substring(0, firstImportMapScriptIndex) +
-        linkedDevImportMapMarkup +
+        importMapMarkup +
         "\n" +
         output.substring(firstImportMapScriptIndex)
       );
@@ -1194,14 +1264,14 @@ function injectLinkedDevImportMap(indexFile = "") {
     if (markerIndex !== -1) {
       const tagStart = output.lastIndexOf("<", markerIndex);
       if (tagStart !== -1) {
-        return `${output.substring(0, tagStart)}${linkedDevImportMapMarkup}\n${output.substring(tagStart)}`;
+        return `${output.substring(0, tagStart)}${importMapMarkup}\n${output.substring(tagStart)}`;
       }
     }
   }
   if (output.indexOf("</head>") !== -1) {
-    return output.replace("</head>", `${linkedDevImportMapMarkup}\n</head>`);
+    return output.replace("</head>", `${importMapMarkup}\n</head>`);
   }
-  return `${linkedDevImportMapMarkup}\n${output}`;
+  return `${importMapMarkup}\n${output}`;
 }
 // if in development, live reload
 // (needs the HTTP server for the reload websocket, so never when embedded)
@@ -1211,6 +1281,7 @@ if (process.env.NODE_ENV === "development" && server) {
   const execFile = util.promisify(child_process.execFile);
   const ws = require("ws");
   const chokidar = require("chokidar");
+  const { getDevWatchOptions } = require("./lib/devWatchOptions.js");
   const customSrcPath = path.join(process.cwd(), "custom/src");
   const linkedElementsPath = linkedWebcomponentsRoot
     ? path.join(linkedWebcomponentsRoot, "elements")
@@ -1256,7 +1327,17 @@ if (process.env.NODE_ENV === "development" && server) {
   if (linkedElementsPath && fs.existsSync(linkedElementsPath)) {
     watchTargets.push(linkedElementsPath);
   }
-  const watcher = chokidar.watch(watchTargets, { ignoreInitial: true });
+  const watcher = chokidar.watch(
+    watchTargets,
+    getDevWatchOptions({ linkedAssets: !!linkedElementsPath }),
+  );
+  watcher.on("error", (error) => {
+    console.warn(
+      `[HAXcms] Live reload watcher failed: ${error.message}. ` +
+        "If the file-watch limit was reached, restart with CHOKIDAR_USEPOLLING=1. " +
+        "The server remains available; refresh the browser manually until live reload is restored.",
+    );
+  });
   watcher.on("change", handleWatchedFileChange);
   watcher.on("add", handleWatchedFileChange);
   watcher.on("unlink", handleWatchedFileChange);
@@ -1462,6 +1543,26 @@ app.options("*", function (req, res, _next) {
   setApiCorsHeaders(req, res);
   res.sendStatus(200);
 });
+app.get(
+  `${HAXCMS.basePath}system/custom-code/preview/:siteName([a-zA-Z0-9_-]+)`,
+  (req, res) => customCodePreview.wrapper(HAXCMS, req, res),
+);
+app.get(
+  `${HAXCMS.basePath}system/custom-code/sites/:siteName([a-zA-Z0-9_-]+)/:siteId/current.:extension(js|css)`,
+  (req, res) => customCodeDelivery.siteAsset(HAXCMS, req, res),
+);
+// Public delivery exposes only the current sources, never private history,
+// password-attempt state or the reauthentication key.
+app.get(
+  `${HAXCMS.basePath}system/custom-code/accounts/:accountId([a-f0-9]{64})/global.:extension(js|css)`,
+  (req, res) => customCodeDelivery.asset(HAXCMS, req, res),
+);
+app.get(
+  `${HAXCMS.basePath}system/custom-code/global.:extension(js|css)`,
+  (_req, res) => {
+    res.set("Cache-Control", "no-store").sendStatus(410);
+  },
+);
 if (linkedWebcomponentsRoot) {
   app.use((req, res, next) => {
     if (!req.url.includes("/custom/build/") && isBuildAssetRequest(req.url)) {
@@ -2047,7 +2148,7 @@ const appReady = systemStructureContext().then((site) => {
                 siteSubPath,
               );
               indexFile = injectLinkedDevDedupingFix(indexFile);
-              indexFile = injectLinkedDevImportMap(indexFile);
+              indexFile = injectLinkedDevImportMap(indexFile, true);
               indexFile = injectDevReloadScript(indexFile, currentPort);
               // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
               // (last so it covers all injected inline scripts too).
@@ -2299,7 +2400,10 @@ const appReady = systemStructureContext().then((site) => {
             }
             return res.status(access.status).json({
               status: access.status,
-              data: { message: access.message },
+              data: {
+                message: access.message,
+                ...(access.code ? { code: access.code } : {}),
+              },
             });
           }
           // haxtheweb/issues#3191: commits made by this request carry its
@@ -2738,6 +2842,19 @@ async function evaluateSystemV1RouteAuthentication(
   op = "",
   openRoutes = [],
 ) {
+  if (customCodeAuthorization.ROUTES.includes(op)) {
+    try {
+      customCodeAuthorization.identity(HAXCMS, req);
+      return { authenticated: true };
+    } catch (error) {
+      return {
+        authenticated: false,
+        status: error.status || 500,
+        code: error.code || "CUSTOM_CODE_UNAVAILABLE",
+        message: error.message,
+      };
+    }
+  }
   if (!validateSystemV1RouteAccess(req, op)) {
     return {
       authenticated: false,
@@ -2788,7 +2905,7 @@ function sendSystemV1AuthFailure(res, auth) {
   }
   return res.status(auth.status).json({
     status: auth.status,
-    data: { message: auth.message },
+    data: { message: auth.message, ...(auth.code ? { code: auth.code } : {}) },
   });
 }
 function getSystemV1PreAuthResult(req, op = "") {
@@ -2898,7 +3015,10 @@ function createSiteApiUploadPreAuthMiddleware(route = "", method = "post") {
     }
     res.status(access.status).json({
       status: access.status,
-      data: { message: access.message },
+      data: {
+        message: access.message,
+        ...(access.code ? { code: access.code } : {}),
+      },
     });
   };
 }
@@ -3146,6 +3266,8 @@ function resolveSystemApiAuthenticatedUserName(req, basicAuth) {
   return getAuthenticatedUserNameFromBearerJwt(getBearerJwtFromRequest(req));
 }
 function enforceSystemApiUserTokenPolicy(req, res, op, method, basicAuth) {
+  // These routes already ran strict, bypass-free JWT and user-token checks.
+  if (customCodeAuthorization.ROUTES.includes(op)) return true;
   const policy = getSystemApiRouteAuthPolicy(op, method);
   if (policy !== "authenticated-user") {
     return true;
@@ -3574,6 +3696,26 @@ function validateHaxiamManagedUserIdentityForRequest(req = null) {
   }
 }
 async function validateSiteApiRouteAccess(req, route = "", method = "get") {
+  if (
+    [
+      "v1/configuration/custom-code",
+      "v1/configuration/custom-code/history",
+    ].includes(route)
+  ) {
+    try {
+      customCodeAuthorization.identity(HAXCMS, req);
+      return { allowed: true, status: 200, message: "" };
+    } catch (error) {
+      // The handler owns the custom-code error envelope and never accepts
+      // Basic auth, CLI mode or development JWT bypasses.
+      return {
+        allowed: false,
+        status: error.status || 500,
+        message: error.message,
+        code: error.code,
+      };
+    }
+  }
   const policy = getSiteApiRouteAuthPolicy(route, method);
   const authContext = {
     policy,
@@ -4604,7 +4746,11 @@ async function renderDynamicSiteIndexResponse(
   noindex = false,
   siteRelativePath = "",
 ) {
-  let indexFile = fs.readFileSync(indexFilePath, "utf8");
+  // Remove the static snapshot before preserving other head scripts. The
+  // freshly rendered metadata supplies the live references exactly once.
+  let indexFile = customCodeDelivery.strip(
+    fs.readFileSync(indexFilePath, "utf8"),
+  );
   const absoluteUrl = getRequestAbsoluteUrl(req, canonicalPath || "/");
   const metadata = await site.getSiteMetadata(
     item || null,
@@ -4619,7 +4765,8 @@ async function renderDynamicSiteIndexResponse(
   );
   indexFile = replaceManagedHeadMarkup(
     indexFile,
-    pageMiss || noindex ? noindexRobotsMeta(metadata) : metadata,
+    (pageMiss || noindex ? noindexRobotsMeta(metadata) : metadata) +
+      customCodePreview.draftCSSBridge(req.haxcmsCustomCodePreviewParent),
     serviceWorkerScript,
   );
   let pageContent = "";
