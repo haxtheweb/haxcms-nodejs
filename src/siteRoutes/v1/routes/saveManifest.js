@@ -131,7 +131,9 @@ async function saveManifest(req, res) {
           "",
         );
         const submittedLogo = sanitizeURLValue(
-          req.body["manifest"]["site"]["manifest-metadata-site-logo"],
+          sanitizeURLChars(
+            req.body["manifest"]["site"]["manifest-metadata-site-logo"],
+          ),
           "",
         );
         // Security: logo is a site-relative path that is later read and
