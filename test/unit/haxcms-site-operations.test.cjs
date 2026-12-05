@@ -1193,6 +1193,20 @@ test("getSiteMetadata renders head tags, structured data, and social metadata", 
   assert.ok(metadata.indexOf("robots") !== -1);
 });
 
+test("getSiteMetadata carries the view transition markup in the managed head (#3468)", async () => {
+  const { viewTransitionsMarkup } = require("../../src/lib/viewTransitions.js");
+  const site = await HAXCMS.loadSite("unit-import");
+  const metadata = await site.getSiteMetadata(
+    site.manifest.items[0],
+    "https://unit.example",
+  );
+  const markup = viewTransitionsMarkup();
+  assert.equal(metadata.split(markup).length - 1, 1);
+  // after the boot imports, before the head's links
+  assert.ok(metadata.indexOf("data-haxcms-boot") < metadata.indexOf(markup));
+  assert.ok(metadata.indexOf(markup) < metadata.indexOf('rel="llms"'));
+});
+
 test("getSiteMetadata publishes site and author sameAs in JSON-LD (#3367)", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const page = site.manifest.items[0];
