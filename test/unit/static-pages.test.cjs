@@ -72,6 +72,8 @@ const {
   deferShellPreloads,
   validStaticCdn,
   STATIC_HOST_LIVE_ONLY,
+  WEBMCP_FILE,
+  lightPageTitle,
   remixTerms,
   renderStaticPages,
   staticPagePath,
@@ -780,7 +782,11 @@ test("llms.txt is the static-host copy: no x/api routes", async () => {
   const pages = await renderStaticPages(site);
   const llms = byPath(pages, "llms.txt");
   assert.ok(llms, "llms.txt is returned");
-  assert.equal(pages[pages.length - 1], llms);
+  // after it only the WebMCP script and the discovery catalog
+  assert.deepEqual(
+    pages.slice(pages.indexOf(llms) + 1).map((page) => page.path),
+    [WEBMCP_FILE, ".well-known/ard.json"],
+  );
   assert.equal(llms.html.indexOf("x/api"), -1);
   assert.ok(
     llms.html.indexOf("https://org.github.io/static-site/llms-full.txt") !== -1,
@@ -789,7 +795,7 @@ test("llms.txt is the static-host copy: no x/api routes", async () => {
   assert.ok(site.getLLMSTxt("").indexOf("x/api/v1/site/export/html") !== -1);
   assert.deepEqual(
     [...STATIC_HOST_LIVE_ONLY],
-    ["llms.txt", ".well-known/api-catalog"],
+    ["llms.txt", ".well-known/api-catalog", ".well-known/ard.json"],
   );
 });
 
@@ -1762,4 +1768,343 @@ test("site chrome goes first in the body of drawn pages, then is marked read", a
       -1,
     );
   });
+});
+
+// haxtheweb/issues#3131: the public tools registered from the site's own
+// script, which readers that only follow same-origin scripts can find
+test("every page loads the site's WebMCP script; the script is returned once", async () => {
+  const pages = await renderStaticPages(site);
+  const scripts = pages.filter((page) => page.path === WEBMCP_FILE);
+  assert.equal(scripts.length, 1);
+  const script = scripts[0].html;
+  assert.ok(script.indexOf("haxcms-webmcp-config") === -1, "config filled in");
+  for (const name of [
+    "search_site",
+    "get_page",
+    "get_site_outline",
+    "go_to_page",
+    "get_remix_options",
+    "remix_site",
+  ]) {
+    assert.ok(script.indexOf('name: "' + name + '"') !== -1, name);
+  }
+  assert.ok(script.indexOf("modelContext.registerTool(tool") !== -1);
+  assert.ok(script.indexOf("haxcms-webmcp-takeover") !== -1);
+  // the remix link and license are this site's
+  const config = /const CONFIG = (\{.*\});/.exec(script);
+  assert.ok(config);
+  const parsed = JSON.parse(config[1]);
+  assert.equal(parsed.remix.allowed, true);
+  assert.equal(
+    parsed.remix.link,
+    REMIX_APP +
+      "?remix=" +
+      encodeURIComponent("https://org.github.io/static-site/"),
+  );
+  // it runs: a browser without modelContext is left alone, one with it
+  // gets every tool, and the front end's takeover withdraws them
+  const registered = [];
+  let aborted = false;
+  const listeners = {};
+  const fakeDocument = {
+    documentElement: { hasAttribute: () => false },
+    currentScript: {
+      src: "https://org.github.io/static-site/haxcms-webmcp.js",
+    },
+    baseURI: "https://org.github.io/static-site/about",
+    modelContext: {
+      registerTool: (tool, options) => {
+        registered.push(tool.name);
+        options.signal.addEventListener("abort", () => {
+          aborted = true;
+        });
+      },
+    },
+    addEventListener: (name, fn) => {
+      listeners[name] = fn;
+    },
+  };
+  vm.runInNewContext(script, {
+    globalThis: { document: fakeDocument },
+    AbortController,
+    URL,
+    JSON,
+    Map,
+    Set,
+    Math,
+    Object,
+    Array,
+    String,
+    parseInt,
+  });
+  assert.equal(registered.length, 6);
+  listeners["haxcms-webmcp-takeover"]();
+  assert.equal(aborted, true);
+  // with the front end already in, nothing is registered
+  const none = [];
+  fakeDocument.documentElement = { hasAttribute: () => true };
+  fakeDocument.modelContext.registerTool = (tool) => none.push(tool);
+  vm.runInNewContext(script, {
+    globalThis: { document: fakeDocument },
+    AbortController,
+    URL,
+  });
+  assert.equal(none.length, 0);
+  for (const page of pages.filter((p) => /\.html$/.test(p.path))) {
+    if (page.path === "404.html") {
+      continue;
+    }
+    const tags = page.html.match(/<script src="[^"]*haxcms-webmcp\.js"[^>]*>/g);
+    assert.ok(tags && tags.length === 1, page.path);
+    // from the site's address on every page, so no <base> is needed
+    assert.equal(
+      tags[0],
+      '<script src="/static-site/haxcms-webmcp.js" defer data-haxcms-webmcp-static>',
+      page.path,
+    );
+  }
+});
+
+test("without an address the WebMCP script loads from the site root and remix is off", async () => {
+  const before = site.manifest.metadata.site.domain;
+  site.manifest.metadata.site.domain = "";
+  try {
+    const pages = await renderStaticPages(site);
+    const home = byPath(pages, "index.html").html;
+    assert.ok(
+      home.indexOf(
+        '<script src="./haxcms-webmcp.js" defer data-haxcms-webmcp-static>',
+      ) !== -1,
+    );
+    const script = byPath(pages, WEBMCP_FILE).html;
+    const parsed = JSON.parse(/const CONFIG = (\{.*\});/.exec(script)[1]);
+    assert.equal(parsed.remix.allowed, false);
+    assert.equal(parsed.remix.link, "");
+    // no anchored identifiers without an address
+    assert.equal(byPath(pages, ".well-known/ard.json"), undefined);
+  } finally {
+    site.manifest.metadata.site.domain = before;
+  }
+});
+
+test("a site's own haxcms-webmcp.js is never replaced, and no page loads one", async () => {
+  const own = path.join(site.siteDirectory, WEBMCP_FILE);
+  fs.writeFileSync(own, "// the site's own\n");
+  try {
+    const pages = await renderStaticPages(site);
+    assert.equal(byPath(pages, WEBMCP_FILE), undefined);
+    assert.equal(
+      byPath(pages, "index.html").html.indexOf("data-haxcms-webmcp-static"),
+      -1,
+    );
+  } finally {
+    fs.removeSync(own);
+  }
+});
+
+test("the static discovery catalog lists the site's skills, never x/api", async () => {
+  const skills = path.join(site.siteDirectory, ".well-known", "agent-skills");
+  const hadIndex = fs.existsSync(path.join(skills, "index.json"));
+  if (!hadIndex) {
+    fs.ensureDirSync(skills);
+    fs.writeFileSync(
+      path.join(skills, "index.json"),
+      JSON.stringify({
+        skills: [
+          {
+            name: "hax-site-structure",
+            type: "skill-md",
+            description: "Read a HAX site.",
+            url: "hax-site-structure/SKILL.md",
+          },
+          { name: "escape", url: "../../outside.md" },
+          { name: "elsewhere", url: "https://example.com/SKILL.md" },
+        ],
+      }),
+    );
+  }
+  try {
+    const pages = await renderStaticPages(site);
+    const ard = JSON.parse(byPath(pages, ".well-known/ard.json").html);
+    assert.equal(ard.specVersion, "1.0");
+    assert.equal(
+      ard.host.documentationUrl,
+      "https://org.github.io/static-site/llms.txt",
+    );
+    assert.ok(ard.entries.length > 0);
+    for (const entry of ard.entries) {
+      assert.match(
+        entry.identifier,
+        /^urn:air:org\.github\.io:skill:static-site\./,
+      );
+      assert.equal(entry.type, "application/agent-skills+md");
+      assert.ok(
+        entry.url.startsWith(
+          "https://org.github.io/static-site/.well-known/agent-skills/",
+        ),
+      );
+      assert.equal(entry.url.indexOf(".."), -1);
+      assert.equal(entry.url.indexOf("example.com"), -1);
+    }
+    assert.equal(JSON.stringify(ard).indexOf("x/api"), -1);
+    // the live copy also lists the site's public API
+    const live = JSON.parse(
+      site.getArdCatalog("https://org.github.io/static-site/"),
+    );
+    const api = live.entries.find(
+      (entry) => entry.type.indexOf("openapi") !== -1,
+    );
+    assert.equal(api.identifier, "urn:air:org.github.io:api:static-site.site");
+    assert.equal(
+      api.url,
+      "https://org.github.io/static-site/x/api/openapi.json?profile=public",
+    );
+    // relative or non-http addresses get no catalog
+    assert.equal(site.getArdCatalog("/static-site/"), "");
+    assert.equal(site.getArdCatalog("ftp://example.com/"), "");
+  } finally {
+    if (!hadIndex) {
+      fs.removeSync(path.join(skills, "index.json"));
+    }
+  }
+});
+
+test("a private site has no discovery catalog", async () => {
+  const settings = site.manifest.metadata.site.settings;
+  site.manifest.metadata.site.settings = Object.assign({}, settings, {
+    private: true,
+  });
+  try {
+    assert.equal(site.getArdCatalog("https://org.github.io/static-site/"), "");
+  } finally {
+    site.manifest.metadata.site.settings = settings;
+  }
+});
+
+// a theme drawing site-active-title's h1 in its own shadow root, as Lit SSR
+// writes it (markers, the title's own elements)
+const TITLED_SHADOW =
+  '<template shadowroot="open" shadowrootmode="open"><style>:host{display:block}</style>' +
+  '<header><site-active-title><!--lit-part abc--><h1><div class="title-wrapper"><haxcms-in-place address="page:title:item-about" defer-hydration><span data-in-place-text>About &amp; us</span></haxcms-in-place></div></h1><!--/lit-part--></site-active-title></header>' +
+  "<slot></slot></template>";
+
+test("a drawn theme's page title is copied to light DOM, never shown", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => TITLED_SHADOW,
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const theme = about.substring(
+      about.indexOf("<clean-one"),
+      about.indexOf("</clean-one>"),
+    );
+    const shadowEnd = theme.lastIndexOf("</template>");
+    const light = theme.substring(shadowEnd);
+    // the drawing is as the renderer gave it: its h1 stays where it is
+    assert.ok(
+      theme.indexOf(
+        '<site-active-title><!--lit-part abc--><h1><div class="title-wrapper">',
+      ) !== -1,
+    );
+    assert.equal(theme.indexOf('<slot name="haxcms-page-title"'), -1);
+    // one h1 in light DOM: the title's text, in a slot no theme has
+    assert.equal(light.split("<h1").length - 1, 1);
+    assert.ok(
+      light.indexOf(
+        '<h1 slot="haxcms-page-title" data-haxcms-page-title>About &amp; us</h1>',
+      ) !== -1,
+    );
+    // after the page content, before the tool forms: the content keeps
+    // its first and last children
+    assert.ok(
+      light.indexOf("We publish things.</p>") <
+        light.indexOf("data-haxcms-page-title"),
+    );
+    assert.ok(
+      light.indexOf("data-haxcms-page-title") <
+        light.indexOf("data-haxcms-agent-tools"),
+    );
+  });
+});
+
+test("lightPageTitle copies only a title it can read safely", () => {
+  // no site-active-title
+  assert.equal(lightPageTitle(SHADOW), "");
+  assert.equal(lightPageTitle(null), "");
+  // site-active-title inside a nested shadow root
+  assert.equal(
+    lightPageTitle(
+      '<template shadowrootmode="open"><site-header><template shadowrootmode="open"><site-active-title><h1>T</h1></site-active-title></template></site-header></template>',
+    ),
+    "",
+  );
+  // an h1 after site-active-title, not inside it
+  assert.equal(
+    lightPageTitle(
+      '<template shadowrootmode="open"><site-active-title></site-active-title><h1>T</h1></template>',
+    ),
+    "",
+  );
+  // an empty heading
+  assert.equal(
+    lightPageTitle(
+      '<template shadowrootmode="open"><site-active-title><h1> <!--lit-part--> &nbsp;</h1></site-active-title></template>',
+    ),
+    "",
+  );
+  // the text only: tags, nested shadow roots (their styles) and scripts go
+  const copied = lightPageTitle(
+    '<template shadowrootmode="open"><x-y><template shadowrootmode="open">z</template></x-y>' +
+      '<site-active-title><h1 class="a"><haxcms-in-place><template shadowrootmode="open"><style>:host{color:red}</style><slot></slot></template>' +
+      "<span>Big   &amp; small</span></haxcms-in-place><script>x</script></h1></site-active-title></template>",
+  );
+  assert.equal(
+    copied,
+    '<h1 slot="haxcms-page-title" data-haxcms-page-title>Big &amp; small</h1>',
+  );
+  // broken markup can't open a tag: a stray < or > is text
+  assert.equal(
+    lightPageTitle(
+      '<template shadowrootmode="open"><site-active-title><h1>a > b <c</h1></site-active-title></template>',
+    ),
+    '<h1 slot="haxcms-page-title" data-haxcms-page-title>a &gt; b &lt;c</h1>',
+  );
+});
+
+// the bytes haxcms-php writes for the same site (HAXCMSSiteMetadataTest::
+// testGetArdCatalogListsSkillsAndThePublicApi)
+test("getArdCatalog writes the same bytes as haxcms-php", () => {
+  const { HAXCMSSite } = require("../../src/lib/HAXCMS.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "haxcms-ard-"));
+  try {
+    fs.ensureDirSync(path.join(dir, ".well-known", "agent-skills"));
+    fs.writeFileSync(
+      path.join(dir, ".well-known", "agent-skills", "index.json"),
+      JSON.stringify({
+        skills: [
+          {
+            name: "hax-site-structure",
+            type: "skill-md",
+            description: "Read a HAX site.",
+            url: "hax-site-structure/SKILL.md",
+          },
+          { name: "escape", url: "../../outside.md" },
+          { name: "elsewhere", url: "https://example.com/SKILL.md" },
+        ],
+      }),
+    );
+    const twin = Object.create(HAXCMSSite.prototype);
+    twin.siteDirectory = dir;
+    twin.name = "metasite";
+    twin.manifest = {
+      title: "Meta Test Site",
+      metadata: { site: { name: "metasite", settings: { private: false } } },
+    };
+    assert.equal(
+      twin.getArdCatalog("https://meta.example.com/sites/meta/"),
+      '{\n    "specVersion": "1.0",\n    "host": {\n        "displayName": "Meta Test Site",\n        "documentationUrl": "https://meta.example.com/sites/meta/llms.txt"\n    },\n    "entries": [\n        {\n            "identifier": "urn:air:meta.example.com:api:sites.meta.site",\n            "displayName": "Meta Test Site site API",\n            "type": "application/vnd.oai.openapi+json",\n            "url": "https://meta.example.com/sites/meta/x/api/openapi.json?profile=public",\n            "description": "Read this site\'s pages, outline and search without logging in.",\n            "tags": [\n                "haxcms",\n                "openapi",\n                "read-only"\n            ],\n            "auth": {\n                "status": "none"\n            }\n        },\n        {\n            "identifier": "urn:air:meta.example.com:skill:sites.meta.hax-site-structure",\n            "displayName": "hax-site-structure",\n            "type": "application/agent-skills+md",\n            "url": "https://meta.example.com/sites/meta/.well-known/agent-skills/hax-site-structure/SKILL.md",\n            "tags": [\n                "haxcms",\n                "agent-skill"\n            ],\n            "description": "Read a HAX site."\n        }\n    ]\n}\n',
+    );
+  } finally {
+    fs.removeSync(dir);
+  }
 });

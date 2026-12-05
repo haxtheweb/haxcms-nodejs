@@ -86,6 +86,22 @@ module.exports = [
       "no-control-regex": "off",
     },
   },
+  // shared/haxcms-webmcp.js never runs in Node: renderStaticPages writes it
+  // into a static site, where the visitor's browser runs it as a classic
+  // script. Browser globals, and Node's builtin rules don't apply.
+  {
+    files: ["src/lib/shared/haxcms-webmcp.js"],
+    languageOptions: {
+      sourceType: "script",
+      ecmaVersion: "latest",
+      globals: {
+        ...globals.browser,
+      },
+    },
+    rules: {
+      "n/no-unsupported-features/node-builtins": "off",
+    },
+  },
   // cli.js uses ESM import/export (transpiled by Babel at build time)
   {
     files: ["src/cli.js"],

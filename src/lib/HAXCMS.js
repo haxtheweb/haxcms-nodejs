@@ -2023,6 +2023,20 @@ class HAXCMSSite {
       } catch {
         // keep parity with PHP behavior: never hard fail a save on llms serialization
       }
+      // the agent discovery catalog next to llms.txt; only for an absolute
+      // address (its identifiers are anchored to it)
+      try {
+        const ard = this.getArdCatalog(domain);
+        if (ard !== "") {
+          fs.mkdirpSync(path.join(this.siteDirectory, ".well-known"));
+          fs.writeFileSync(
+            path.join(this.siteDirectory, ".well-known", "ard.json"),
+            ard,
+          );
+        }
+      } catch {
+        // never hard fail a save on the discovery catalog
+      }
     }
   }
   /**
@@ -2184,6 +2198,131 @@ class HAXCMSSite {
         "): Every HAX agent skill, maintained in PRAW; fetch skills this site does not ship from here.",
     );
     return lines.join("\n") + "\n";
+  }
+  /**
+   * The site's Agentic Resource Discovery catalog (.well-known/ard.json, ARD
+   * v0.91): the agent skills the site ships, and on a live server the site's
+   * public OpenAPI document. Identifiers are anchored to the site's address
+   * (urn:air:<host>:<kind>:<name>, the site's path folded into the name), so
+   * it is only written for an absolute http(s) address; "" otherwise, and for
+   * a private site. options.staticHost: the copy a static host serves (no
+   * x/api). Mirrors PHP HAXCMSSite::getArdCatalog.
+   */
+  getArdCatalog(domain = "", options = {}) {
+    const staticHost = !!(options && options.staticHost === true);
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return "";
+    }
+    const base = this.getLLMSBaseURL(domain);
+    let host = "";
+    let pathPrefix = "";
+    try {
+      const url = new URL(base);
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
+        return "";
+      }
+      host = url.hostname.toLowerCase();
+      pathPrefix = url.pathname
+        .split("/")
+        .filter((part) => part !== "")
+        .join(".");
+    } catch {
+      return "";
+    }
+    // URN name segments: letters, digits, "." "_" "-"
+    const urnName = (name) => {
+      const clean = String(name)
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      return pathPrefix === "" ? clean : pathPrefix + "." + clean;
+    };
+    let title = this.getLLMSSafeText(this.manifest.title);
+    if (title == "") {
+      title = this.getLLMSSafeText(this.name);
+    }
+    if (title == "") {
+      title = "HAXcms site";
+    }
+    const entries = [];
+    if (!staticHost) {
+      entries.push({
+        identifier: "urn:air:" + host + ":api:" + urnName("site"),
+        displayName: title + " site API",
+        type: "application/vnd.oai.openapi+json",
+        url: this.getLLMSResourceURL(
+          domain,
+          "x/api/openapi.json?profile=public",
+        ),
+        description:
+          "Read this site's pages, outline and search without logging in.",
+        tags: ["haxcms", "openapi", "read-only"],
+        auth: { status: "none" },
+      });
+    }
+    // the skills the site ships (rebuildAgentSkills copies them in)
+    let skills = [];
+    try {
+      const index = JSON.parse(
+        fs.readFileSync(
+          path.join(
+            this.siteDirectory,
+            ".well-known",
+            "agent-skills",
+            "index.json",
+          ),
+          "utf8",
+        ),
+      );
+      if (index && Array.isArray(index.skills)) {
+        skills = index.skills;
+      }
+    } catch {
+      // no agent skills shipped
+    }
+    for (let i = 0; i < skills.length; i++) {
+      const skill = skills[i];
+      if (
+        !skill ||
+        typeof skill.name !== "string" ||
+        typeof skill.url !== "string" ||
+        hasTraversal(skill.url) ||
+        /^[a-z][a-z0-9+.-]*:/i.test(skill.url)
+      ) {
+        continue;
+      }
+      const entry = {
+        identifier: "urn:air:" + host + ":skill:" + urnName(skill.name),
+        displayName: skill.name,
+        type: "application/agent-skills+md",
+        url: this.getLLMSResourceURL(
+          domain,
+          ".well-known/agent-skills/" + skill.url.replace(/^\/+/, ""),
+        ),
+        tags: ["haxcms", "agent-skill"],
+      };
+      if (typeof skill.description === "string" && skill.description !== "") {
+        entry.description = skill.description;
+      }
+      entries.push(entry);
+    }
+    if (entries.length === 0) {
+      return "";
+    }
+    // canonical JSON: the same bytes haxcms-php writes
+    return (
+      canonicalFormat.prettyJson({
+        specVersion: "1.0",
+        host: {
+          displayName: title,
+          documentationUrl: this.getLLMSResourceURL(domain, "llms.txt"),
+        },
+        entries,
+      }) + "\n"
+    );
   }
   /**
    * Item ids placed in theme regions (manifest.metadata.theme.regions), e.g.
@@ -4054,6 +4193,25 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
         webSiteNode.image = {
           "@type": "ImageObject",
           url: siteLogoForStructuredData,
+        };
+      }
+      // a public HAX site costs nothing to read: say so plainly, as
+      // schema.org's free-access flag and a zero-price Offer agents can read
+      // (a private site, behind a login, says nothing about access)
+      if (
+        !(
+          this.manifest.metadata.site.settings &&
+          this.manifest.metadata.site.settings.private
+        )
+      ) {
+        webSiteNode.isAccessibleForFree = true;
+        webSiteNode.offers = {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD",
+          availability: "https://schema.org/InStock",
+          url: siteUrlForStructuredData,
+          description: "Free to read; no account or payment needed.",
         };
       }
       jsonLdGraph.push(webSiteNode);
