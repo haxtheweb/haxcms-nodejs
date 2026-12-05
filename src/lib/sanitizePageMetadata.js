@@ -2,9 +2,7 @@
 // arrive in bulk from request bodies (saveOutline items[], createNode items[]
 // -> addPage). Uses the same per-field primitives saveNode applies so a value
 // cannot bypass saveNode's rules by being sent through another route.
-const strip_tags = require("locutus/php/strings/strip_tags").strip_tags;
-const html_entity_decode =
-  require("locutus/php/strings/html_entity_decode").html_entity_decode;
+const { stripTags, decodeNamedEntity } = require("./phpStrings.js");
 const {
   sanitizeURLValue,
   sanitizeMetadataValue,
@@ -38,7 +36,7 @@ function toPlainText(value) {
   if (value === null || value === undefined) {
     return "";
   }
-  return strip_tags(decodeEntities(String(value)));
+  return stripTags(decodeEntities(String(value)));
 }
 
 /**
@@ -62,9 +60,9 @@ function isBlankPageTitle(title) {
 
 /**
  * Decode named and numeric character references in one pass, the way PHP's
- * html_entity_decode does. locutus' html_entity_decode only knows named
- * entities, so a title sent as `It&#x27;s` (how serializers escape an
- * apostrophe inside an attribute) used to be stored still encoded.
+ * html_entity_decode does. Named entities go to decodeNamedEntity (the HTML 4
+ * set); numeric ones are decoded here, so a title sent as `It&#x27;s` (how
+ * serializers escape an apostrophe inside an attribute) is stored decoded.
  * One pass, so `&amp;#x27;` decodes to the text `&#x27;` and no further.
  */
 function decodeEntities(text) {
@@ -72,7 +70,7 @@ function decodeEntities(text) {
     /&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/g,
     (match, entity) => {
       if (entity.charAt(0) !== "#") {
-        return html_entity_decode(match);
+        return decodeNamedEntity(match);
       }
       const hex = entity.charAt(1) === "x" || entity.charAt(1) === "X";
       const codePoint = hex
@@ -178,7 +176,7 @@ function pageDescriptionFromBody(body) {
     return "";
   }
   const text = toPlainText(
-    strip_tags(removeNonTextElements(String(body))),
+    stripTags(removeNonTextElements(String(body))),
   ).replace(/[\r\n]/g, "");
   return Array.from(text).slice(0, AUTO_DESCRIPTION_MAX_CHARS).join("");
 }

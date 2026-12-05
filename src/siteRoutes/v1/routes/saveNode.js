@@ -3,7 +3,7 @@ const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const filter_var = require("../../../lib/filter_var.js");
 const path = require("path");
 const { reserveSlugRoutes } = require("../../../lib/slugRules.js");
-const strip_tags = require("locutus/php/strings/strip_tags").strip_tags;
+const { stripTags } = require("../../../lib/phpStrings.js");
 const {
   toPlainText,
   pageDescriptionFromBody,
@@ -453,7 +453,7 @@ async function saveNode(req, res) {
             }
             // update the updated timestamp
             page.metadata.updated = Math.floor(Date.now() / 1000);
-            let clean = strip_tags(body);
+            let clean = stripTags(body);
             // auto generate a text only description from first 200 chars
             // unless we were sent one to use
             if (

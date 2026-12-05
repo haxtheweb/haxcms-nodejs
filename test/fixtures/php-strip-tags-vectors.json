@@ -1,0 +1,3206 @@
+{
+  "description": "strip_tags() output recorded from PHP 8.3.6 (php -r with strip_tags($input), no allowed tags) for inputs built from tag, comment, declaration, PHP-tag, quote and whitespace pieces. stripTags() in src/lib/phpStrings.js must return expected for every input. Regenerate only from a real PHP binary, never by hand.",
+  "php": "8.3.6",
+  "cases": [
+    {
+      "input": "-It😀",
+      "expected": "-It😀"
+    },
+    {
+      "input": "!)''>ll>",
+      "expected": "!)''>ll>"
+    },
+    {
+      "input": "-V<?xml%",
+      "expected": "-V"
+    },
+    {
+      "input": "}<é1 < 5<a title='it\\'s'>x-",
+      "expected": "}"
+    },
+    {
+      "input": "U;",
+      "expected": "U;"
+    },
+    {
+      "input": "-!?><x)",
+      "expected": "-!?>"
+    },
+    {
+      "input": "᠔⍨𝕸",
+      "expected": "᠔⍨𝕸"
+    },
+    {
+      "input": "mm",
+      "expected": "mm"
+    },
+    {
+      "input": "𓂀",
+      "expected": "𓂀"
+    },
+    {
+      "input": "<l- >-xx",
+      "expected": "-xx"
+    },
+    {
+      "input": "<<",
+      "expected": ""
+    },
+    {
+      "input": "🨰𐜝",
+      "expected": "🨰𐜝"
+    },
+    {
+      "input": "𞻰🭖𞡳Ꮸ೪፹",
+      "expected": "𞻰🭖𞡳Ꮸ೪፹"
+    },
+    {
+      "input": "",
+      "expected": ""
+    },
+    {
+      "input": "<?l' !l",
+      "expected": ""
+    },
+    {
+      "input": "ﾴ𞢚𬺰ﲋҎ",
+      "expected": "ﾴ𞢚𬺰ﲋҎ"
+    },
+    {
+      "input": "𒒙ꇄ⛆𓍜𑐯𐦑𓊵",
+      "expected": "𒒙ꇄ⛆𓍜𑐯𐦑𓊵"
+    },
+    {
+      "input": "!tpZF5\"Qé",
+      "expected": "!tpZF5\"Qé"
+    },
+    {
+      "input": "\u0000</e~@\"Y ()<?!",
+      "expected": ""
+    },
+    {
+      "input": "'l",
+      "expected": "'l"
+    },
+    {
+      "input": "?-m)x?!l",
+      "expected": "?-m)x?!l"
+    },
+    {
+      "input": "\"'tM<!--'<?phpxns",
+      "expected": "\"'tM"
+    },
+    {
+      "input": "🤍𑧂ມɵ𑀊ፗ㌀",
+      "expected": "🤍𑧂ມɵ𑀊ፗ㌀"
+    },
+    {
+      "input": "𛊓ᦓ𞓰ɚ🮅ӂ𐽖ᡥꐭ╰",
+      "expected": "𛊓ᦓ𞓰ɚ🮅ӂ𐽖ᡥꐭ╰"
+    },
+    {
+      "input": "'l ",
+      "expected": "'l "
+    },
+    {
+      "input": "\u0000/>",
+      "expected": "/>"
+    },
+    {
+      "input": "'𛆍",
+      "expected": "'𛆍"
+    },
+    {
+      "input": "ᓆ",
+      "expected": "ᓆ"
+    },
+    {
+      "input": "Wp<1 < 5;`>'é:",
+      "expected": "Wp'é:"
+    },
+    {
+      "input": "ḫ𝄈",
+      "expected": "ḫ𝄈"
+    },
+    {
+      "input": "⩉𘥷𐞊𓐪Ệꬢ𓂕ṒȘ⌭",
+      "expected": "⩉𘥷𐞊𓐪Ệꬢ𓂕ṒȘ⌭"
+    },
+    {
+      "input": "<?xml\\>",
+      "expected": ""
+    },
+    {
+      "input": "!! ') ?",
+      "expected": "!! ') ?"
+    },
+    {
+      "input": "1--<a title='it\\'s'>R3<Yé\\",
+      "expected": "1--"
+    },
+    {
+      "input": "'<(>?!!",
+      "expected": "'?!!"
+    },
+    {
+      "input": "𐰑𛋁𘥪𑂧ꉉ⏴ꃇ",
+      "expected": "𐰑𛋁𘥪𑂧ꉉ⏴ꃇ"
+    },
+    {
+      "input": "ml'\"",
+      "expected": "ml'\""
+    },
+    {
+      "input": "𝥛𐖡",
+      "expected": "𝥛𐖡"
+    },
+    {
+      "input": "𝆺𝅥𝅯𓂫",
+      "expected": "𝆺𝅥𝅯𓂫"
+    },
+    {
+      "input": "?F^dQ<!-->😀/><?",
+      "expected": "?F^dQ😀/>"
+    },
+    {
+      "input": "\"<'m",
+      "expected": "\""
+    },
+    {
+      "input": "%ᒠ",
+      "expected": "%ᒠ"
+    },
+    {
+      "input": "<\n]6\\<!doctype<a href=\"x>y\">",
+      "expected": "<\n]6\\"
+    },
+    {
+      "input": "<>!😀<a href=\"x>y\"><script>alert(1)</script></>&<a href=\"x>y\">",
+      "expected": "!😀alert(1)&"
+    },
+    {
+      "input": "⬔🡣",
+      "expected": "⬔🡣"
+    },
+    {
+      "input": "<>T<<!--😀\\qI;",
+      "expected": "T"
+    },
+    {
+      "input": "y",
+      "expected": "y"
+    },
+    {
+      "input": "-('?(?",
+      "expected": "-('?(?"
+    },
+    {
+      "input": "-'mm?-l",
+      "expected": "-'mm?-l"
+    },
+    {
+      "input": "-->",
+      "expected": "-->"
+    },
+    {
+      "input": "𑈻༁🝧⦚ꍱ௨ꤎ𐚥ꡊ",
+      "expected": "𑈻༁🝧⦚ꍱ௨ꤎ𐚥ꡊ"
+    },
+    {
+      "input": "<!doctype<?>o",
+      "expected": ""
+    },
+    {
+      "input": "JRA{#--+`-&lt;",
+      "expected": "JRA{#--+`-&lt;"
+    },
+    {
+      "input": "🥣𖫞",
+      "expected": "🥣𖫞"
+    },
+    {
+      "input": "⨵Ͷ𖬨ꍲꃅᛪ🁯",
+      "expected": "⨵Ͷ𖬨ꍲꃅᛪ🁯"
+    },
+    {
+      "input": "</><!DOCTYPE html>😀",
+      "expected": "😀"
+    },
+    {
+      "input": "\u0000Yve)V\"~MH9uQ",
+      "expected": "Yve)V\"~MH9uQ"
+    },
+    {
+      "input": "<'-ml!!?",
+      "expected": ""
+    },
+    {
+      "input": "ﳞ𛀞㊅ꥀ𐛬𒃆ꋒꚣ",
+      "expected": "ﳞ𛀞㊅ꥀ𐛬𒃆ꋒꚣ"
+    },
+    {
+      "input": "👞𑦵𐔢丸ꛅꪪ㏻𞢖",
+      "expected": "👞𑦵𐔢丸ꛅꪪ㏻𞢖"
+    },
+    {
+      "input": "l'?')",
+      "expected": "l'?')"
+    },
+    {
+      "input": "𒈃ⓘ꩕꧟Ὺপ𓆷𛱣ꚏ",
+      "expected": "𒈃ⓘ꩕꧟Ὺপ𓆷𛱣ꚏ"
+    },
+    {
+      "input": "?<ml",
+      "expected": "?"
+    },
+    {
+      "input": "!𐫉𝀯(&",
+      "expected": "!𐫉𝀯(&"
+    },
+    {
+      "input": "),xGMZL<?xmlGL)p*W",
+      "expected": "),xGMZL"
+    },
+    {
+      "input": "<!DOCTYPE html>",
+      "expected": ""
+    },
+    {
+      "input": "Ry`nx<>",
+      "expected": "Ry`nx"
+    },
+    {
+      "input": ") \"-! m!",
+      "expected": ") \"-! m!"
+    },
+    {
+      "input": "><<$.1A1 <?(",
+      "expected": ">"
+    },
+    {
+      "input": "<b>",
+      "expected": ""
+    },
+    {
+      "input": "-<)m' l<--",
+      "expected": "-"
+    },
+    {
+      "input": "∲𓏾𝓪洴ፙ𝘊ᶅ𑻦",
+      "expected": "∲𓏾𝓪洴ፙ𝘊ᶅ𑻦"
+    },
+    {
+      "input": "ꉻ⅋ꎄ𖾞𐭤ⲩ𞡛𞹷",
+      "expected": "ꉻ⅋ꎄ𖾞𐭤ⲩ𞡛𞹷"
+    },
+    {
+      "input": "!!(>>-",
+      "expected": "!!(>>-"
+    },
+    {
+      "input": "<!--o3<>1 < 5<a title='it\\'s'>sC",
+      "expected": ""
+    },
+    {
+      "input": "ﷹ",
+      "expected": "ﷹ"
+    },
+    {
+      "input": "#QD",
+      "expected": "#QD"
+    },
+    {
+      "input": "ꩪŬᾥ𑋴𑃛ᬒ",
+      "expected": "ꩪŬᾥ𑋴𑃛ᬒ"
+    },
+    {
+      "input": "(",
+      "expected": "("
+    },
+    {
+      "input": "</>1 < 5><?XML ",
+      "expected": "1 < 5>"
+    },
+    {
+      "input": "𝅘𝅥𝅯㆝f𐚭",
+      "expected": "𝅘𝅥𝅯㆝f𐚭"
+    },
+    {
+      "input": "<b>< b>j2(/><0S@f.d~<?",
+      "expected": "< b>j2(/>"
+    },
+    {
+      "input": "Ǧ",
+      "expected": "Ǧ"
+    },
+    {
+      "input": "? '",
+      "expected": "? '"
+    },
+    {
+      "input": "𖤺",
+      "expected": "𖤺"
+    },
+    {
+      "input": "1 < 5><script>alert(1)</script><!--",
+      "expected": "1 < 5>alert(1)"
+    },
+    {
+      "input": "<!doctype\"9",
+      "expected": ""
+    },
+    {
+      "input": ")S'H5dW!<!<<CéDjS",
+      "expected": ")S'H5dW!"
+    },
+    {
+      "input": "ar&<a href=\"x>y\">--<!DOCTYPE html>\"",
+      "expected": "ar&--\""
+    },
+    {
+      "input": "🗆𑀈𒾮𑂖🜍",
+      "expected": "🗆𑀈𒾮𑂖🜍"
+    },
+    {
+      "input": "G2,9l4sFI,:%]<!DOCTYPE html>",
+      "expected": "G2,9l4sFI,:%]"
+    },
+    {
+      "input": "𐡸བ𐙕⥆㍣ⅳ𞡠𓏯",
+      "expected": "𐡸བ𐙕⥆㍣ⅳ𞡠𓏯"
+    },
+    {
+      "input": "2Bzl!(",
+      "expected": "2Bzl!("
+    },
+    {
+      "input": "Ხ𝆹𝅥ꎸ",
+      "expected": "Ხ𝆹𝅥ꎸ"
+    },
+    {
+      "input": "<!--m4>>8<!--<!doctype{j4</><?XML <",
+      "expected": ""
+    },
+    {
+      "input": "ySjU<!",
+      "expected": "ySjU"
+    },
+    {
+      "input": "))%@K",
+      "expected": "))%@K"
+    },
+    {
+      "input": ") l",
+      "expected": ") l"
+    },
+    {
+      "input": "Jk<<FAH",
+      "expected": "Jk"
+    },
+    {
+      "input": "<?<a href=\"x>y\">|?><!doctype",
+      "expected": ""
+    },
+    {
+      "input": ">'()",
+      "expected": ">'()"
+    },
+    {
+      "input": "\">?('-",
+      "expected": "\">?('-"
+    },
+    {
+      "input": "㣣ኟᔏ𖦼⊡↋𒃰",
+      "expected": "㣣ኟᔏ𖦼⊡↋𒃰"
+    },
+    {
+      "input": "?!>!m<>",
+      "expected": "?!>!m"
+    },
+    {
+      "input": ")?",
+      "expected": ")?"
+    },
+    {
+      "input": "E3\u0000<\n)<?xml@",
+      "expected": "E3<\n)"
+    },
+    {
+      "input": "-')!",
+      "expected": "-')!"
+    },
+    {
+      "input": "m<> ",
+      "expected": "m "
+    },
+    {
+      "input": "_!><!<b>",
+      "expected": "_!>"
+    },
+    {
+      "input": "<m",
+      "expected": ""
+    },
+    {
+      "input": "+⊉",
+      "expected": "+⊉"
+    },
+    {
+      "input": "-",
+      "expected": "-"
+    },
+    {
+      "input": "Vs+\"aA^\u0000<a<?&5",
+      "expected": "Vs+\"aA^"
+    },
+    {
+      "input": "𐙕𞡑",
+      "expected": "𐙕𞡑"
+    },
+    {
+      "input": "𞟸𖨊",
+      "expected": "𞟸𖨊"
+    },
+    {
+      "input": "x\" m!>)?'x",
+      "expected": "x\" m!>)?'x"
+    },
+    {
+      "input": "⟻꡷𛱗ሖ",
+      "expected": "⟻꡷𛱗ሖ"
+    },
+    {
+      "input": "><>",
+      "expected": ">"
+    },
+    {
+      "input": "<?phpNa😀",
+      "expected": ""
+    },
+    {
+      "input": "mml!",
+      "expected": "mml!"
+    },
+    {
+      "input": "𖢃𘧴㍨⊤",
+      "expected": "𖢃𘧴㍨⊤"
+    },
+    {
+      "input": "Թ☏𝣻㊆𘣝𘪲",
+      "expected": "Թ☏𝣻㊆𘣝𘪲"
+    },
+    {
+      "input": "𖥃𐩮慈𞢊𔘬𐣲𘱶",
+      "expected": "𖥃𐩮慈𞢊𔘬𐣲𘱶"
+    },
+    {
+      "input": "<?>>SIW2\\B)<b>?eh4l<?XML ",
+      "expected": ">SIW2\\B)?eh4l"
+    },
+    {
+      "input": "ⅅᤑ",
+      "expected": "ⅅᤑ"
+    },
+    {
+      "input": "0hB<?(&f%x<?XML <b><!--",
+      "expected": "0hB"
+    },
+    {
+      "input": "🞚פּ𐼿𓌴𑖅𝙭即𓌝⺼𝁻",
+      "expected": "🞚פּ𐼿𓌴𑖅𝙭即𓌝⺼𝁻"
+    },
+    {
+      "input": "𓈆𝙁𐣤",
+      "expected": "𓈆𝙁𐣤"
+    },
+    {
+      "input": "ᡊ𔕟",
+      "expected": "ᡊ𔕟"
+    },
+    {
+      "input": "𝀕𝔩𐫳ᭊ﹜ḭ𝑍㊏",
+      "expected": "𝀕𝔩𐫳ᭊ﹜ḭ𝑍㊏"
+    },
+    {
+      "input": "m>)lx",
+      "expected": "m>)lx"
+    },
+    {
+      "input": "<<<!doctype--<>",
+      "expected": ""
+    },
+    {
+      "input": ")!;L$&lt;x8?",
+      "expected": ")!;L$&lt;x8?"
+    },
+    {
+      "input": "`sX+!3KqIJn",
+      "expected": "`sX+!3KqIJn"
+    },
+    {
+      "input": "()",
+      "expected": "()"
+    },
+    {
+      "input": "c'<éyq😀",
+      "expected": "c'"
+    },
+    {
+      "input": "mm'xlm( \"?",
+      "expected": "mm'xlm( \"?"
+    },
+    {
+      "input": "Ɖ,",
+      "expected": "Ɖ,"
+    },
+    {
+      "input": "🖺𐑜𞁈ꍑ𓋝",
+      "expected": "🖺𐑜𞁈ꍑ𓋝"
+    },
+    {
+      "input": "<rUjP<?XML ~y<\t,",
+      "expected": ""
+    },
+    {
+      "input": "x>",
+      "expected": "x>"
+    },
+    {
+      "input": "🠶",
+      "expected": "🠶"
+    },
+    {
+      "input": "ꋊh",
+      "expected": "ꋊh"
+    },
+    {
+      "input": "𒃎⮏𒋆˻🌛𐜐𓋄",
+      "expected": "𒃎⮏𒋆˻🌛𐜐𓋄"
+    },
+    {
+      "input": "<",
+      "expected": ""
+    },
+    {
+      "input": "<?xml",
+      "expected": ""
+    },
+    {
+      "input": "wm9qxp!.x(>",
+      "expected": "wm9qxp!.x(>"
+    },
+    {
+      "input": "𝘩྾Ƚ𒀻𞴣𘣈𒒜",
+      "expected": "𝘩྾Ƚ𒀻𞴣𘣈𒒜"
+    },
+    {
+      "input": ")\"\" ?lm?",
+      "expected": ")\"\" ?lm?"
+    },
+    {
+      "input": "<?xmla><?php",
+      "expected": ""
+    },
+    {
+      "input": "𞺨ៜ𝥲ⴁ𝗉⺣Ɠꂳ𝙋",
+      "expected": "𞺨ៜ𝥲ⴁ𝗉⺣Ɠꂳ𝙋"
+    },
+    {
+      "input": "𐊋ὗ🪠⋬",
+      "expected": "𐊋ὗ🪠⋬"
+    },
+    {
+      "input": "a!",
+      "expected": "a!"
+    },
+    {
+      "input": "𓁂▞嵃僧⑱🟡𛅒𐬁𝦀",
+      "expected": "𓁂▞嵃僧⑱🟡𛅒𐬁𝦀"
+    },
+    {
+      "input": "𣍟𑂼Ӂ🬱コﮨ🝰🪃𐧪𘥞",
+      "expected": "𣍟𑂼Ӂ🬱コﮨ🝰🪃𐧪𘥞"
+    },
+    {
+      "input": "7Z\\<b>H{7Cj{?>\\f=",
+      "expected": "7Z\\H{7Cj{?>\\f="
+    },
+    {
+      "input": "lx!",
+      "expected": "lx!"
+    },
+    {
+      "input": "<?phpyp><!",
+      "expected": ""
+    },
+    {
+      "input": "ңዙꩥ🦈裗𝜺𒈢𓈞ᔉ",
+      "expected": "ңዙꩥ🦈裗𝜺𒈢𓈞ᔉ"
+    },
+    {
+      "input": "<\" \"l ",
+      "expected": ""
+    },
+    {
+      "input": "ᡡ⇏ﮞ$Ⱋ𑂫𘠚",
+      "expected": "ᡡ⇏ﮞ$Ⱋ𑂫𘠚"
+    },
+    {
+      "input": "!?<m",
+      "expected": "!?"
+    },
+    {
+      "input": "<?XML D1 < 5>-->Fah",
+      "expected": ""
+    },
+    {
+      "input": "𑦴ᰝ𑋷⏢𐓷並",
+      "expected": "𑦴ᰝ𑋷⏢𐓷並"
+    },
+    {
+      "input": "𝅘𝅥𝅲%ᬝ.𑿚𐢑𖬿𛇽𝅘𝅥𝅮*",
+      "expected": "𝅘𝅥𝅲%ᬝ.𑿚𐢑𖬿𛇽𝅘𝅥𝅮*"
+    },
+    {
+      "input": "!'\"",
+      "expected": "!'\""
+    },
+    {
+      "input": "<!doctypeNno{aQ$e<<script>alert(1)</script>5Z{",
+      "expected": ""
+    },
+    {
+      "input": "𝙰∈𖹁𝼈ꩈ𝥿𝥿𐚨",
+      "expected": "𝙰∈𖹁𝼈ꩈ𝥿𝥿𐚨"
+    },
+    {
+      "input": "𝁈𛰋𓄞ꋦ.,𑲆ᒴӬ叱",
+      "expected": "𝁈𛰋𓄞ꋦ.,𑲆ᒴӬ叱"
+    },
+    {
+      "input": "&lt;{x=U0<\t>IZk`w",
+      "expected": "&lt;{x=U0<\t>IZk`w"
+    },
+    {
+      "input": "'(?",
+      "expected": "'(?"
+    },
+    {
+      "input": "𑒊𞸒🥋𛉛ᵳ𛇎",
+      "expected": "𑒊𞸒🥋𛉛ᵳ𛇎"
+    },
+    {
+      "input": "->x> ?",
+      "expected": "->x> ?"
+    },
+    {
+      "input": "𝧟🂼ᖼ🍙𔒙𐫵⟗𘡴",
+      "expected": "𝧟🂼ᖼ🍙𔒙𐫵⟗𘡴"
+    },
+    {
+      "input": "->-",
+      "expected": "->-"
+    },
+    {
+      "input": "g`<Oa",
+      "expected": "g`"
+    },
+    {
+      "input": "' x(<!-?!\"",
+      "expected": "' x("
+    },
+    {
+      "input": "? >-?) ",
+      "expected": "? >-?) "
+    },
+    {
+      "input": "!- >)??!",
+      "expected": "!- >)??!"
+    },
+    {
+      "input": "--><b><<<!doctype",
+      "expected": "-->"
+    },
+    {
+      "input": "l",
+      "expected": "l"
+    },
+    {
+      "input": "𔓯𘥩Ẃ﹪ヨ𒍨⩅𒆨⦩",
+      "expected": "𔓯𘥩Ẃ﹪ヨ𒍨⩅𒆨⦩"
+    },
+    {
+      "input": "&lt;</",
+      "expected": "&lt;"
+    },
+    {
+      "input": ">B/>\u0000;m",
+      "expected": ">B/>;m"
+    },
+    {
+      "input": "&lt;'@",
+      "expected": "&lt;'@"
+    },
+    {
+      "input": ">!?><><)",
+      "expected": ">!?>"
+    },
+    {
+      "input": ")?><xx ",
+      "expected": ")?>"
+    },
+    {
+      "input": "\")<ll'",
+      "expected": "\")"
+    },
+    {
+      "input": "ꛖぜ𞸒㈪",
+      "expected": "ꛖぜ𞸒㈪"
+    },
+    {
+      "input": ")x-\"",
+      "expected": ")x-\""
+    },
+    {
+      "input": "𐘽𝝊𒌜ⓔ𐐩𓉯",
+      "expected": "𐘽𝝊𒌜ⓔ𐐩𓉯"
+    },
+    {
+      "input": "𐖱𒉴𘡿",
+      "expected": "𐖱𒉴𘡿"
+    },
+    {
+      "input": "ｴ」🞙𝜶𝩸³𝦙⋠ﻳ",
+      "expected": "ｴ」🞙𝜶𝩸³𝦙⋠ﻳ"
+    },
+    {
+      "input": "MM-->]0K0<a href=\"x>y\">)T",
+      "expected": "MM-->]0K0)T"
+    },
+    {
+      "input": "<a href=\"x>y\"><?XML \u0000g:</><\t<b>&<\n",
+      "expected": ""
+    },
+    {
+      "input": "xx>(x< '!(",
+      "expected": "xx>(x< '!("
+    },
+    {
+      "input": "N:{reffVZUVjryN7",
+      "expected": "N:{reffVZUVjryN7"
+    },
+    {
+      "input": "?>]xx<b><\n",
+      "expected": "?>]xx<\n"
+    },
+    {
+      "input": "ᕼ𓐨▇便",
+      "expected": "ᕼ𓐨▇便"
+    },
+    {
+      "input": "𑤒𖫉Ꜭ🠪𝕃𝞐៕🯸ᤘᜬ",
+      "expected": "𑤒𖫉Ꜭ🠪𝕃𝞐៕🯸ᤘᜬ"
+    },
+    {
+      "input": "/5",
+      "expected": "/5"
+    },
+    {
+      "input": "︱𑈤◨𘠜𛋵🬠𝡽𝢇𛉱𘩏",
+      "expected": "︱𑈤◨𘠜𛋵🬠𝡽𝢇𛉱𘩏"
+    },
+    {
+      "input": "<script>alert(1)</script>\u0000^&lt;<!DOCTYPE html>W>)o?",
+      "expected": "alert(1)^&lt;W>)o?"
+    },
+    {
+      "input": "> M<?XML !\\(x",
+      "expected": "> M"
+    },
+    {
+      "input": " ?l\"<x)>",
+      "expected": " ?l\""
+    },
+    {
+      "input": "\"\"",
+      "expected": "\"\""
+    },
+    {
+      "input": "ଢ଼ր𝞎",
+      "expected": "ଢ଼ր𝞎"
+    },
+    {
+      "input": "ﳚ𑁓𖩅ﲟ𞟤ܦׯ𑱼ꢒ",
+      "expected": "ﳚ𑁓𖩅ﲟ𞟤ܦׯ𑱼ꢒ"
+    },
+    {
+      "input": "𖥃",
+      "expected": "𖥃"
+    },
+    {
+      "input": " l?\"!x",
+      "expected": " l?\"!x"
+    },
+    {
+      "input": "<>\\*N<a href=\"x>y\">éé-",
+      "expected": "\\*Néé-"
+    },
+    {
+      "input": "{([X/wx<b>",
+      "expected": "{([X/wx"
+    },
+    {
+      "input": "!< b>2",
+      "expected": "!< b>2"
+    },
+    {
+      "input": "l (!m??('",
+      "expected": "l (!m??('"
+    },
+    {
+      "input": "⌳",
+      "expected": "⌳"
+    },
+    {
+      "input": "⍂꧑܅𓂂🃃𐮛🬚⫸ⴞ",
+      "expected": "⍂꧑܅𓂂🃃𐮛🬚⫸ⴞ"
+    },
+    {
+      "input": "\"",
+      "expected": "\""
+    },
+    {
+      "input": "</>\"",
+      "expected": "\""
+    },
+    {
+      "input": "\"->(mm",
+      "expected": "\"->(mm"
+    },
+    {
+      "input": ">-",
+      "expected": ">-"
+    },
+    {
+      "input": "-m? ?m\"< ?",
+      "expected": "-m? ?m\"< ?"
+    },
+    {
+      "input": "<?php/>>",
+      "expected": ""
+    },
+    {
+      "input": "ၮ🃥𘰞🍄𞤡ﰎݴ﮴Ꝉ𝣟",
+      "expected": "ၮ🃥𘰞🍄𞤡ﰎݴ﮴Ꝉ𝣟"
+    },
+    {
+      "input": "࠸𒋧ᝄ܆𐢗",
+      "expected": "࠸𒋧ᝄ܆𐢗"
+    },
+    {
+      "input": "Qz0$1 < 5_a,5&> !dx",
+      "expected": "Qz0$1 < 5_a,5&> !dx"
+    },
+    {
+      "input": "ꪍ꩗𑰖𘡔𒃪ṽ🦑𐲢",
+      "expected": "ꪍ꩗𑰖𘡔𒃪ṽ🦑𐲢"
+    },
+    {
+      "input": "x(( \"\"? ",
+      "expected": "x(( \"\"? "
+    },
+    {
+      "input": ">x <(-m!",
+      "expected": ">x "
+    },
+    {
+      "input": "@N<\nh-",
+      "expected": "@N<\nh-"
+    },
+    {
+      "input": "<?xml/>",
+      "expected": ""
+    },
+    {
+      "input": "𐂥",
+      "expected": "𐂥"
+    },
+    {
+      "input": "éD1 < 5<@_z<?F[1",
+      "expected": "éD1 < 5"
+    },
+    {
+      "input": "<l<",
+      "expected": ""
+    },
+    {
+      "input": "&lt;'<!--Yzié&jhé< b>",
+      "expected": "&lt;'"
+    },
+    {
+      "input": "?)> >m>(m ",
+      "expected": "?)> >m>(m "
+    },
+    {
+      "input": "<>--(x(",
+      "expected": "--(x("
+    },
+    {
+      "input": "ꢏ",
+      "expected": "ꢏ"
+    },
+    {
+      "input": "𑂫ṱ卽💰𑰚",
+      "expected": "𑂫ṱ卽💰𑰚"
+    },
+    {
+      "input": "%𑚜𐳲𐠐備",
+      "expected": "%𑚜𐳲𐠐備"
+    },
+    {
+      "input": "'>?xl",
+      "expected": "'>?xl"
+    },
+    {
+      "input": " >'?\" ",
+      "expected": " >'?\" "
+    },
+    {
+      "input": "!<>--<a href=\"x>y\">'",
+      "expected": "!--'"
+    },
+    {
+      "input": "𐌗ﲛＬ",
+      "expected": "𐌗ﲛＬ"
+    },
+    {
+      "input": "9",
+      "expected": "9"
+    },
+    {
+      "input": "𐅮ⲍ",
+      "expected": "𐅮ⲍ"
+    },
+    {
+      "input": "rXy1 < 5Qs<!DOCTYPE html>",
+      "expected": "rXy1 < 5Qs"
+    },
+    {
+      "input": ".ﵻ𖨩%ꏴ驪ꍻ",
+      "expected": ".ﵻ𖨩%ꏴ驪ꍻ"
+    },
+    {
+      "input": "!l m-)!m<(",
+      "expected": "!l m-)!m"
+    },
+    {
+      "input": "Ḵ𐠲𞴌Ḽ",
+      "expected": "Ḵ𐠲𞴌Ḽ"
+    },
+    {
+      "input": "?",
+      "expected": "?"
+    },
+    {
+      "input": "ὰ𒂘🍽ꛤ𞺁𝒿𝖞Ḩ⚺",
+      "expected": "ὰ𒂘🍽ꛤ𞺁𝒿𝖞Ḩ⚺"
+    },
+    {
+      "input": "Ꭳ𒾵",
+      "expected": "Ꭳ𒾵"
+    },
+    {
+      "input": "x( ",
+      "expected": "x( "
+    },
+    {
+      "input": "(l-",
+      "expected": "(l-"
+    },
+    {
+      "input": "=AX<?php<!f<!--",
+      "expected": "=AX"
+    },
+    {
+      "input": "T3V>>HfE<script>alert(1)</script>{(<?xml'",
+      "expected": "T3V>>HfEalert(1){("
+    },
+    {
+      "input": "ﳁⱹ𑫣𞋰𒒂𒿦𝘣🖡𝍈",
+      "expected": "ﳁⱹ𑫣𞋰𒒂𒿦𝘣🖡𝍈"
+    },
+    {
+      "input": "j9<<",
+      "expected": "j9"
+    },
+    {
+      "input": ",",
+      "expected": ","
+    },
+    {
+      "input": "ꉕ꙾⍞🙎鿿𝂖",
+      "expected": "ꉕ꙾⍞🙎鿿𝂖"
+    },
+    {
+      "input": "🪳",
+      "expected": "🪳"
+    },
+    {
+      "input": "<<VUOO/>>|<!doctype(\u0000",
+      "expected": "|"
+    },
+    {
+      "input": "-l>m-\"<\")",
+      "expected": "-l>m-\""
+    },
+    {
+      "input": "𝠛ﻎ🍂𞠆*𑋆𘯚",
+      "expected": "𝠛ﻎ🍂𞠆*𑋆𘯚"
+    },
+    {
+      "input": "x)",
+      "expected": "x)"
+    },
+    {
+      "input": ";<<>Z.;\u0000>-f?>",
+      "expected": ";-f?>"
+    },
+    {
+      "input": "< l\"< )",
+      "expected": "< l\"< )"
+    },
+    {
+      "input": "!x?(l!\"?<!",
+      "expected": "!x?(l!\"?"
+    },
+    {
+      "input": ">><",
+      "expected": ">>"
+    },
+    {
+      "input": "<lm)",
+      "expected": ""
+    },
+    {
+      "input": "m x(lm!?",
+      "expected": "m x(lm!?"
+    },
+    {
+      "input": "𘭽",
+      "expected": "𘭽"
+    },
+    {
+      "input": "'x (l",
+      "expected": "'x (l"
+    },
+    {
+      "input": "?\"? lx >?",
+      "expected": "?\"? lx >?"
+    },
+    {
+      "input": "ᛙ,螺‟𛇢𛁁ⴄ⣡🌪",
+      "expected": "ᛙ,螺‟𛇢𛁁ⴄ⣡🌪"
+    },
+    {
+      "input": "ج𛆕𖺍𛀐𐭏⣀",
+      "expected": "ج𛆕𖺍𛀐𐭏⣀"
+    },
+    {
+      "input": ")",
+      "expected": ")"
+    },
+    {
+      "input": " -'",
+      "expected": " -'"
+    },
+    {
+      "input": "-?- -(<>'",
+      "expected": "-?- -('"
+    },
+    {
+      "input": "<\tv?>\"?>",
+      "expected": "<\tv?>\"?>"
+    },
+    {
+      "input": "LBF",
+      "expected": "LBF"
+    },
+    {
+      "input": "?x\" \"-'l)",
+      "expected": "?x\" \"-'l)"
+    },
+    {
+      "input": "𑜑ὓ𐕳𝖗𐋂",
+      "expected": "𑜑ὓ𐕳𝖗𐋂"
+    },
+    {
+      "input": "𖹊",
+      "expected": "𖹊"
+    },
+    {
+      "input": "' )",
+      "expected": "' )"
+    },
+    {
+      "input": "--W</^-Q<!--6H(",
+      "expected": "--W"
+    },
+    {
+      "input": "ẒﯢࡦᎶทĴ",
+      "expected": "ẒﯢࡦᎶทĴ"
+    },
+    {
+      "input": "𘩧𓏁﹅ᰠ⊁",
+      "expected": "𘩧𓏁﹅ᰠ⊁"
+    },
+    {
+      "input": "-->>>",
+      "expected": "-->>>"
+    },
+    {
+      "input": "⫎🏨𑘟ὺ䯎⯪ὂ𓆡꧹𓊛",
+      "expected": "⫎🏨𑘟ὺ䯎⯪ὂ𓆡꧹𓊛"
+    },
+    {
+      "input": "ml<\"(ll ",
+      "expected": "ml"
+    },
+    {
+      "input": "𒾧ㄡᓭ༉𐨦𐨖𒊧",
+      "expected": "𒾧ㄡᓭ༉𐨦𐨖𒊧"
+    },
+    {
+      "input": "<<F8'😀<\n<\nK",
+      "expected": ""
+    },
+    {
+      "input": "\\",
+      "expected": "\\"
+    },
+    {
+      "input": "Մﱂ𘤄",
+      "expected": "Մﱂ𘤄"
+    },
+    {
+      "input": "𛃳",
+      "expected": "𛃳"
+    },
+    {
+      "input": ">'\"> \"(-l",
+      "expected": ">'\"> \"(-l"
+    },
+    {
+      "input": "<?",
+      "expected": ""
+    },
+    {
+      "input": "Ǫǽસ୵🈜◓ꚇ",
+      "expected": "Ǫǽસ୵🈜◓ꚇ"
+    },
+    {
+      "input": "◁ﭙ",
+      "expected": "◁ﭙ"
+    },
+    {
+      "input": "ꔜ𑑘𓉖𝆺𝅥𖾝𛈗",
+      "expected": "ꔜ𑑘𓉖𝆺𝅥𖾝𛈗"
+    },
+    {
+      "input": "⁌🀾",
+      "expected": "⁌🀾"
+    },
+    {
+      "input": "\"\"\">",
+      "expected": "\"\"\">"
+    },
+    {
+      "input": "⮓ጳᴜ𓉐",
+      "expected": "⮓ጳᴜ𓉐"
+    },
+    {
+      "input": "(<",
+      "expected": "("
+    },
+    {
+      "input": ">>N<?xml)W|-<?XML (*1",
+      "expected": ">>N"
+    },
+    {
+      "input": "ዊ𝣐𐦂𑣬ⳇ𑿌Ȇㆄ",
+      "expected": "ዊ𝣐𐦂𑣬ⳇ𑿌Ȇㆄ"
+    },
+    {
+      "input": "Ô🔴וֹꦙ𝟜ན",
+      "expected": "Ô🔴וֹꦙ𝟜ན"
+    },
+    {
+      "input": "⣛㍣𝡼⛢ძ",
+      "expected": "⣛㍣𝡼⛢ძ"
+    },
+    {
+      "input": "!x-\"\"l",
+      "expected": "!x-\"\"l"
+    },
+    {
+      "input": "o<!doctype6&lt;q/+;M",
+      "expected": "o"
+    },
+    {
+      "input": "ᐮ",
+      "expected": "ᐮ"
+    },
+    {
+      "input": ">>`7té<a title='it\\'s'>-<!doctype<--<a title='it\\'s'>",
+      "expected": ">>`7té"
+    },
+    {
+      "input": "4Q}f8",
+      "expected": "4Q}f8"
+    },
+    {
+      "input": "𒔯᱇𒐣",
+      "expected": "𒔯᱇𒐣"
+    },
+    {
+      "input": " ) (m'?'<)",
+      "expected": " ) (m'?'"
+    },
+    {
+      "input": "ẩᣩ𓈘𑂊🚺Ⲭ⸭ᤇ",
+      "expected": "ẩᣩ𓈘𑂊🚺Ⲭ⸭ᤇ"
+    },
+    {
+      "input": ">!)m(>\"<'(",
+      "expected": ">!)m(>\""
+    },
+    {
+      "input": ">-(m)->l'x",
+      "expected": ">-(m)->l'x"
+    },
+    {
+      "input": "CK_}0n?>é",
+      "expected": "CK_}0n?>é"
+    },
+    {
+      "input": "㏣Ꝝ𑌇𖦋ﵘⵀ㏺𐺢",
+      "expected": "㏣Ꝝ𑌇𖦋ﵘⵀ㏺𐺢"
+    },
+    {
+      "input": "<\")",
+      "expected": ""
+    },
+    {
+      "input": "<?php<>",
+      "expected": ""
+    },
+    {
+      "input": "𘬭𓊋淪ꯟ𔒝ᥬ𓊃⾈ᡐ𝛍",
+      "expected": "𘬭𓊋淪ꯟ𔒝ᥬ𓊃⾈ᡐ𝛍"
+    },
+    {
+      "input": ">>< b></><a title='it\\'s'>/ZA8a",
+      "expected": ">>< b>"
+    },
+    {
+      "input": "P3uSSo>/><!--",
+      "expected": "P3uSSo>/>"
+    },
+    {
+      "input": "d-#tuC\\yy'tI",
+      "expected": "d-#tuC\\yy'tI"
+    },
+    {
+      "input": "𝓘𛱱ⴎשּ𝞘🌕",
+      "expected": "𝓘𛱱ⴎשּ𝞘🌕"
+    },
+    {
+      "input": "x?x",
+      "expected": "x?x"
+    },
+    {
+      "input": " -)l?m<\"?",
+      "expected": " -)l?m"
+    },
+    {
+      "input": "< b><a title='it\\'s'>",
+      "expected": "< b>"
+    },
+    {
+      "input": "ᶒ-#ᶄ𖤰",
+      "expected": "ᶒ-#ᶄ𖤰"
+    },
+    {
+      "input": "𛱡⥤𛰭𒉔𒐜𐓻𘨮",
+      "expected": "𛱡⥤𛰭𒉔𒐜𐓻𘨮"
+    },
+    {
+      "input": "\u0000N",
+      "expected": "N"
+    },
+    {
+      "input": ")!'?l-!m<(",
+      "expected": ")!'?l-!m"
+    },
+    {
+      "input": "|5\u0000.xm",
+      "expected": "|5.xm"
+    },
+    {
+      "input": "అ",
+      "expected": "అ"
+    },
+    {
+      "input": " <x(-?lx",
+      "expected": " "
+    },
+    {
+      "input": "🅜🚨𐑛ꆩ𝡛𘪙",
+      "expected": "🅜🚨𐑛ꆩ𝡛𘪙"
+    },
+    {
+      "input": "m29--",
+      "expected": "m29--"
+    },
+    {
+      "input": "ꐑ",
+      "expected": "ꐑ"
+    },
+    {
+      "input": ")\u0000<?Ir",
+      "expected": ")"
+    },
+    {
+      "input": ")q5C",
+      "expected": ")q5C"
+    },
+    {
+      "input": "<\n)<script>alert(1)</script>u<?php2",
+      "expected": "<\n)alert(1)u"
+    },
+    {
+      "input": "𑇨",
+      "expected": "𑇨"
+    },
+    {
+      "input": "'-\"??l",
+      "expected": "'-\"??l"
+    },
+    {
+      "input": ")\"",
+      "expected": ")\""
+    },
+    {
+      "input": "< b><!DOCTYPE html>",
+      "expected": "< b>"
+    },
+    {
+      "input": "ꃏ🁼𘥁",
+      "expected": "ꃏ🁼𘥁"
+    },
+    {
+      "input": "m>>(!",
+      "expected": "m>>(!"
+    },
+    {
+      "input": "𝐥ṇ🀛",
+      "expected": "𝐥ṇ🀛"
+    },
+    {
+      "input": "𓂫𝢈᪡𐂕𒇈",
+      "expected": "𓂫𝢈᪡𐂕𒇈"
+    },
+    {
+      "input": "ﶁꝤ&𓇮)ƀǾ",
+      "expected": "ﶁꝤ&𓇮)ƀǾ"
+    },
+    {
+      "input": ">><>\"|é",
+      "expected": ">>\"|é"
+    },
+    {
+      "input": "xm\"m??m>",
+      "expected": "xm\"m??m>"
+    },
+    {
+      "input": "𖣎𝓡(",
+      "expected": "𖣎𝓡("
+    },
+    {
+      "input": "key>><a href=\"x>y\">'FW!\"<a href=\"x>y\">]",
+      "expected": "key>>'FW!\"]"
+    },
+    {
+      "input": "m",
+      "expected": "m"
+    },
+    {
+      "input": "ᡔ𓏦𑠅𖫐",
+      "expected": "ᡔ𓏦𑠅𖫐"
+    },
+    {
+      "input": "(m)-)x",
+      "expected": "(m)-)x"
+    },
+    {
+      "input": "\"Z`A~O&lt;é",
+      "expected": "\"Z`A~O&lt;é"
+    },
+    {
+      "input": " x",
+      "expected": " x"
+    },
+    {
+      "input": "𞡮ѓ╫",
+      "expected": "𞡮ѓ╫"
+    },
+    {
+      "input": "!'m",
+      "expected": "!'m"
+    },
+    {
+      "input": "🀳ऱ𓅥⋠𐝈🀇𑗆⁈🙫𛱴",
+      "expected": "🀳ऱ𓅥⋠𐝈🀇𑗆⁈🙫𛱴"
+    },
+    {
+      "input": "-->TC58c1",
+      "expected": "-->TC58c1"
+    },
+    {
+      "input": " )!-<<''x>",
+      "expected": " )!-"
+    },
+    {
+      "input": "-?(l<) ?",
+      "expected": "-?(l"
+    },
+    {
+      "input": "⺽𜾟ᗻ",
+      "expected": "⺽𜾟ᗻ"
+    },
+    {
+      "input": "('?<>l\"?",
+      "expected": "('?l\"?"
+    },
+    {
+      "input": "lmm",
+      "expected": "lmm"
+    },
+    {
+      "input": "< \"",
+      "expected": "< \""
+    },
+    {
+      "input": "𓊇𔕎𔘻𐆁",
+      "expected": "𓊇𔕎𔘻𐆁"
+    },
+    {
+      "input": "-x()->!?m",
+      "expected": "-x()->!?m"
+    },
+    {
+      "input": "\"a<?XML <!<\n&lt;pg>>",
+      "expected": "\"a"
+    },
+    {
+      "input": "\">",
+      "expected": "\">"
+    },
+    {
+      "input": "?!(x'''",
+      "expected": "?!(x'''"
+    },
+    {
+      "input": "*\")}t5Q>><!DOCTYPE html>",
+      "expected": "*\")}t5Q>>"
+    },
+    {
+      "input": "x",
+      "expected": "x"
+    },
+    {
+      "input": "𒊞𓀇𖪝ꪑ",
+      "expected": "𒊞𓀇𖪝ꪑ"
+    },
+    {
+      "input": "𒿏",
+      "expected": "𒿏"
+    },
+    {
+      "input": "'u6<b><!DOCTYPE html>",
+      "expected": "'u6"
+    },
+    {
+      "input": " > <xl m!'",
+      "expected": " > "
+    },
+    {
+      "input": "<!--<?XML <!DOCTYPE html><?phpz(/D}`R2P@",
+      "expected": ""
+    },
+    {
+      "input": "<?>:\"RQyE",
+      "expected": ":\"RQyE"
+    },
+    {
+      "input": "ꈜ𖤝𑵧",
+      "expected": "ꈜ𖤝𑵧"
+    },
+    {
+      "input": "(>mx\"\"m<\"-",
+      "expected": "(>mx\"\"m"
+    },
+    {
+      "input": "ꆬ𒓎ꨕ𑓘⻔𑌜𑗁",
+      "expected": "ꆬ𒓎ꨕ𑓘⻔𑌜𑗁"
+    },
+    {
+      "input": "/>}T&lt;",
+      "expected": "/>}T&lt;"
+    },
+    {
+      "input": ")(-))l -x)",
+      "expected": ")(-))l -x)"
+    },
+    {
+      "input": "X9|F\u0000",
+      "expected": "X9|F"
+    },
+    {
+      "input": "(</>< b>",
+      "expected": "(< b>"
+    },
+    {
+      "input": "💄",
+      "expected": "💄"
+    },
+    {
+      "input": "rc",
+      "expected": "rc"
+    },
+    {
+      "input": "㠯🯱⎧捨𐐅᥊𤲒ᓘꃝ",
+      "expected": "㠯🯱⎧捨𐐅᥊𤲒ᓘꃝ"
+    },
+    {
+      "input": "\"<(('-?'x(",
+      "expected": "\""
+    },
+    {
+      "input": "!> \"-))",
+      "expected": "!> \"-))"
+    },
+    {
+      "input": "ꈧภ೫∶况⧶",
+      "expected": "ꈧภ೫∶况⧶"
+    },
+    {
+      "input": "𐳌ໜ🜝𐔢",
+      "expected": "𐳌ໜ🜝𐔢"
+    },
+    {
+      "input": "𓂒𓎫ᢂ𐴏𜾔𝁬𐢨ࡍ",
+      "expected": "𓂒𓎫ᢂ𐴏𜾔𝁬𐢨ࡍ"
+    },
+    {
+      "input": "<a href=\"x>y\"></><?xml< b>`",
+      "expected": "`"
+    },
+    {
+      "input": "𛊙𘡾ﴝ𝆺𝅥𝅯𛇚ȧꦫ🥅𝅗𝅥🪵",
+      "expected": "𛊙𘡾ﴝ𝆺𝅥𝅯𛇚ȧꦫ🥅𝅗𝅥🪵"
+    },
+    {
+      "input": "2|<>}CD2</>gULl3<!--",
+      "expected": "2|}CD2gULl3"
+    },
+    {
+      "input": "(<-?l\"xm",
+      "expected": "("
+    },
+    {
+      "input": "𐾰ꊬǌ",
+      "expected": "𐾰ꊬǌ"
+    },
+    {
+      "input": ">>z<?phpgP?<!--\"I)",
+      "expected": ">>z"
+    },
+    {
+      "input": ">>/>",
+      "expected": ">>/>"
+    },
+    {
+      "input": "ﲏa▻𝠧𒌁𓄫⫹𑐊ḻܯ",
+      "expected": "ﲏa▻𝠧𒌁𓄫⫹𑐊ḻܯ"
+    },
+    {
+      "input": "(x-'x)( ",
+      "expected": "(x-'x)( "
+    },
+    {
+      "input": ")(>?l>->'",
+      "expected": ")(>?l>->'"
+    },
+    {
+      "input": "-m(>)m(x",
+      "expected": "-m(>)m(x"
+    },
+    {
+      "input": "<!DOCTYPE html><b>RE[é>",
+      "expected": "RE[é>"
+    },
+    {
+      "input": "prototyp",
+      "expected": "prototyp"
+    },
+    {
+      "input": "!xm m<>m(",
+      "expected": "!xm mm("
+    },
+    {
+      "input": "🤝ꞯﾼ𞊚𔔼",
+      "expected": "🤝ꞯﾼ𞊚𔔼"
+    },
+    {
+      "input": "Ԋ",
+      "expected": "Ԋ"
+    },
+    {
+      "input": "l >'ll!)",
+      "expected": "l >'ll!)"
+    },
+    {
+      "input": "ȑꋃ⮎⚈ࡇ捨",
+      "expected": "ȑꋃ⮎⚈ࡇ捨"
+    },
+    {
+      "input": "ᜠᙎ🪡🄽𑊽᧯",
+      "expected": "ᜠᙎ🪡🄽𑊽᧯"
+    },
+    {
+      "input": "<m(m'l'x",
+      "expected": ""
+    },
+    {
+      "input": "\"'>",
+      "expected": "\"'>"
+    },
+    {
+      "input": "𞲌ꖗ𐍛𒂒Ἇ⊧𔒹",
+      "expected": "𞲌ꖗ𐍛𒂒Ἇ⊧𔒹"
+    },
+    {
+      "input": "z--]P<!--",
+      "expected": "z--]P"
+    },
+    {
+      "input": "⡛",
+      "expected": "⡛"
+    },
+    {
+      "input": "꒖𛃠",
+      "expected": "꒖𛃠"
+    },
+    {
+      "input": "p*< b>\\yV<!doctype8",
+      "expected": "p*< b>\\yV"
+    },
+    {
+      "input": "<?XML \u00003|1<a href=\"x>y\"></>>>",
+      "expected": ""
+    },
+    {
+      "input": "?<?!'<)",
+      "expected": "?"
+    },
+    {
+      "input": "⬉",
+      "expected": "⬉"
+    },
+    {
+      "input": "囹𐞉𑄈ૐ",
+      "expected": "囹𐞉𑄈ૐ"
+    },
+    {
+      "input": "j5L<?XML 'oc><script>alert(1)</script>",
+      "expected": "j5L"
+    },
+    {
+      "input": "</>Bvx",
+      "expected": "Bvx"
+    },
+    {
+      "input": "𓍟𓇒𔑵ꂭ𓋡ꜝ",
+      "expected": "𓍟𓇒𔑵ꂭ𓋡ꜝ"
+    },
+    {
+      "input": "<\n<?xml?>C8z>",
+      "expected": "<\nC8z>"
+    },
+    {
+      "input": "?!\"-m<'",
+      "expected": "?!\"-m"
+    },
+    {
+      "input": " >\" m-'!'(",
+      "expected": " >\" m-'!'("
+    },
+    {
+      "input": "ἥ𑐄𝂊🥏夆𞥙⯈𐮮𒎙𑀴",
+      "expected": "ἥ𑐄𝂊🥏夆𞥙⯈𐮮𒎙𑀴"
+    },
+    {
+      "input": "m?>!(('m?",
+      "expected": "m?>!(('m?"
+    },
+    {
+      "input": "\\!H;:<!\"",
+      "expected": "\\!H;:"
+    },
+    {
+      "input": "<?xml}V!)<!DOCTYPE html>!é",
+      "expected": ""
+    },
+    {
+      "input": "-('",
+      "expected": "-('"
+    },
+    {
+      "input": "ь✰ࢲᓦ🫸",
+      "expected": "ь✰ࢲᓦ🫸"
+    },
+    {
+      "input": "𞁕㏈𝂥👯שּꨏ⫉𒑞𐼖𐘐",
+      "expected": "𞁕㏈𝂥👯שּꨏ⫉𒑞𐼖𐘐"
+    },
+    {
+      "input": ">H-<?php",
+      "expected": ">H-"
+    },
+    {
+      "input": "x?",
+      "expected": "x?"
+    },
+    {
+      "input": "<!é<<-->xn",
+      "expected": "xn"
+    },
+    {
+      "input": "🀤卉𓄃𖣬𪎒ᐣӐ🚰",
+      "expected": "🀤卉𓄃𖣬𪎒ᐣӐ🚰"
+    },
+    {
+      "input": "'\"('x-",
+      "expected": "'\"('x-"
+    },
+    {
+      "input": "l<!(",
+      "expected": "l"
+    },
+    {
+      "input": "?(x m'!",
+      "expected": "?(x m'!"
+    },
+    {
+      "input": "5-xx9<?php",
+      "expected": "5-xx9"
+    },
+    {
+      "input": "\")(m?m",
+      "expected": "\")(m?m"
+    },
+    {
+      "input": "😀x",
+      "expected": "😀x"
+    },
+    {
+      "input": "?<?<!l>l ",
+      "expected": "?"
+    },
+    {
+      "input": "--><Jm$",
+      "expected": "-->"
+    },
+    {
+      "input": "ﺅ𐡣𐹶𝆺𝅥𝅯𐊯𝅘𝅥𓊗𝆺𝅥䷲",
+      "expected": "ﺅ𐡣𐹶𝆺𝅥𝅯𐊯𝅘𝅥𓊗𝆺𝅥䷲"
+    },
+    {
+      "input": " ",
+      "expected": " "
+    },
+    {
+      "input": "𘲖",
+      "expected": "𘲖"
+    },
+    {
+      "input": "( x)ml)l(x",
+      "expected": "( x)ml)l(x"
+    },
+    {
+      "input": "6!<\t?>?3<a title='it\\'s'>|f",
+      "expected": "6!<\t?>?3"
+    },
+    {
+      "input": "(>>x'?)",
+      "expected": "(>>x'?)"
+    },
+    {
+      "input": "𒓯",
+      "expected": "𒓯"
+    },
+    {
+      "input": "\"? m",
+      "expected": "\"? m"
+    },
+    {
+      "input": " ))-x) ",
+      "expected": " ))-x) "
+    },
+    {
+      "input": "b)'--> xG",
+      "expected": "b)'--> xG"
+    },
+    {
+      "input": " '",
+      "expected": " '"
+    },
+    {
+      "input": "𑽍꒕🄫⣘",
+      "expected": "𑽍꒕🄫⣘"
+    },
+    {
+      "input": "</<a href=\"x>y\">",
+      "expected": ""
+    },
+    {
+      "input": "x?m(\"-",
+      "expected": "x?m(\"-"
+    },
+    {
+      "input": "𝅗𝅥",
+      "expected": "𝅗𝅥"
+    },
+    {
+      "input": "︕ﬧﺪ🙊⊞ꬲṹ𐳓🠺",
+      "expected": "︕ﬧﺪ🙊⊞ꬲṹ𐳓🠺"
+    },
+    {
+      "input": "w$1 < 5</<!<?",
+      "expected": "w$1 < 5"
+    },
+    {
+      "input": "x<a href=\"x>y\"><!doctypeJ/>{-<a title='it\\'s'>!\"",
+      "expected": "x{-"
+    },
+    {
+      "input": "ѳﳺ℮𐞚慌⫯𘮰",
+      "expected": "ѳﳺ℮𐞚慌⫯𘮰"
+    },
+    {
+      "input": "?>",
+      "expected": "?>"
+    },
+    {
+      "input": "N/>v<}>>/>",
+      "expected": "N/>v>/>"
+    },
+    {
+      "input": "'<<<",
+      "expected": "'"
+    },
+    {
+      "input": ">",
+      "expected": ">"
+    },
+    {
+      "input": "x!(",
+      "expected": "x!("
+    },
+    {
+      "input": "?>x",
+      "expected": "?>x"
+    },
+    {
+      "input": "m>",
+      "expected": "m>"
+    },
+    {
+      "input": "כֿ悔𓈄ⷄ⽝",
+      "expected": "כֿ悔𓈄ⷄ⽝"
+    },
+    {
+      "input": " m<\"'\"< )",
+      "expected": " m"
+    },
+    {
+      "input": "𔕲ᑅᨑ✟ᔱ𞹺𛉻Ⓥⱚᾊ",
+      "expected": "𔕲ᑅᨑ✟ᔱ𞹺𛉻Ⓥⱚᾊ"
+    },
+    {
+      "input": "ds",
+      "expected": "ds"
+    },
+    {
+      "input": "ᖍܕ𝚤ꞥᲄꘫ⠆ꌞ𓄻𝟹",
+      "expected": "ᖍܕ𝚤ꞥᲄꘫ⠆ꌞ𓄻𝟹"
+    },
+    {
+      "input": "⤕𝋏ꌌ🩹🗥𖪋",
+      "expected": "⤕𝋏ꌌ🩹🗥𖪋"
+    },
+    {
+      "input": "g]7é(<!doctypeé<?php?|X<!doctype<>",
+      "expected": "g]7é("
+    },
+    {
+      "input": "<l'xl?-",
+      "expected": ""
+    },
+    {
+      "input": "|vA",
+      "expected": "|vA"
+    },
+    {
+      "input": "ꅂ𛰘",
+      "expected": "ꅂ𛰘"
+    },
+    {
+      "input": "ͷᗗ𝟨⽋𖼲Ꟊܖ⚾",
+      "expected": "ͷᗗ𝟨⽋𖼲Ꟊܖ⚾"
+    },
+    {
+      "input": "𝜬🭏⧊≵ǦᲮ🞜𝈿",
+      "expected": "𝜬🭏⧊≵ǦᲮ🞜𝈿"
+    },
+    {
+      "input": "𔕴𜾢ގ𓌛𐍒𓌊ô▾ನ𞀼",
+      "expected": "𔕴𜾢ގ𓌛𐍒𓌊ô▾ನ𞀼"
+    },
+    {
+      "input": "><???",
+      "expected": ">"
+    },
+    {
+      "input": "🔔𑢨㋸𐑮ô∗ɑꨋત𐍆",
+      "expected": "🔔𑢨㋸𐑮ô∗ɑꨋત𐍆"
+    },
+    {
+      "input": "➝𘥮𞤈🖒𝠾ↅ⇸𐍊",
+      "expected": "➝𘥮𞤈🖒𝠾ↅ⇸𐍊"
+    },
+    {
+      "input": "𓋚ℭ➠",
+      "expected": "𓋚ℭ➠"
+    },
+    {
+      "input": "𑐞__lo",
+      "expected": "𑐞__lo"
+    },
+    {
+      "input": "ꆥ𞡀𘪓ㅭ𒁄ﾱ",
+      "expected": "ꆥ𞡀𘪓ㅭ𒁄ﾱ"
+    },
+    {
+      "input": "\"!x)!",
+      "expected": "\"!x)!"
+    },
+    {
+      "input": "<a href=\"x>y\">`>[_n]",
+      "expected": "`>[_n]"
+    },
+    {
+      "input": "<\t1-\u0000>",
+      "expected": "<\t1->"
+    },
+    {
+      "input": "<--",
+      "expected": ""
+    },
+    {
+      "input": "𝔯菌Ὥᕔ💕ᮑ𛆎Ყ",
+      "expected": "𝔯菌Ὥᕔ💕ᮑ𛆎Ყ"
+    },
+    {
+      "input": "🨸",
+      "expected": "🨸"
+    },
+    {
+      "input": "ﾹဩ",
+      "expected": "ﾹဩ"
+    },
+    {
+      "input": "A$",
+      "expected": "A$"
+    },
+    {
+      "input": "--P?&lt;<?XML $}U$g",
+      "expected": "--P?&lt;"
+    },
+    {
+      "input": "?l-)\")",
+      "expected": "?l-)\")"
+    },
+    {
+      "input": "<a title='it\\'s'>(",
+      "expected": ""
+    },
+    {
+      "input": "E\\mx<!DOCTYPE html><\t1 < 5",
+      "expected": "E\\mx<\t1 < 5"
+    },
+    {
+      "input": "🅁𑨀",
+      "expected": "🅁𑨀"
+    },
+    {
+      "input": "🮪ﵳ𒃉ﳞ祖Ⓜ",
+      "expected": "🮪ﵳ𒃉ﳞ祖Ⓜ"
+    },
+    {
+      "input": "𖹍🚧𒂿꧵ቆᢺ",
+      "expected": "𖹍🚧𒂿꧵ቆᢺ"
+    },
+    {
+      "input": "V",
+      "expected": "V"
+    },
+    {
+      "input": "<\n<\t!",
+      "expected": "<\n<\t!"
+    },
+    {
+      "input": "𘮄🡼𒑉㈈𒂷ణ𑰏𖨠ﵳᡈ",
+      "expected": "𘮄🡼𒑉㈈𒂷ణ𑰏𖨠ﵳᡈ"
+    },
+    {
+      "input": ">>",
+      "expected": ">>"
+    },
+    {
+      "input": ">(x(''(> )",
+      "expected": ">(x(''(> )"
+    },
+    {
+      "input": "< b></<\tQj26>",
+      "expected": "< b>"
+    },
+    {
+      "input": "𒑠籠",
+      "expected": "𒑠籠"
+    },
+    {
+      "input": "F>",
+      "expected": "F>"
+    },
+    {
+      "input": "ꯛ𔗦𑣿",
+      "expected": "ꯛ𔗦𑣿"
+    },
+    {
+      "input": "<a title='it\\'s'><>",
+      "expected": ""
+    },
+    {
+      "input": "-'-m",
+      "expected": "-'-m"
+    },
+    {
+      "input": "स𐘆",
+      "expected": "स𐘆"
+    },
+    {
+      "input": "]<\u0000\u0000Qv'?>-->SQ\\",
+      "expected": "]"
+    },
+    {
+      "input": "<?php=Gc&lt;",
+      "expected": ""
+    },
+    {
+      "input": "<!doctype>-<!</>/><!----",
+      "expected": "-/>"
+    },
+    {
+      "input": "x>(x\"(",
+      "expected": "x>(x\"("
+    },
+    {
+      "input": "\"\"l",
+      "expected": "\"\"l"
+    },
+    {
+      "input": "<>!T",
+      "expected": "!T"
+    },
+    {
+      "input": "l!'?<m",
+      "expected": "l!'?"
+    },
+    {
+      "input": "𓃲ꄩ𘧈𓍠🮤ɉﶨ𖢖𔘑",
+      "expected": "𓃲ꄩ𘧈𓍠🮤ɉﶨ𖢖𔘑"
+    },
+    {
+      "input": "་",
+      "expected": "་"
+    },
+    {
+      "input": ")xlm",
+      "expected": ")xlm"
+    },
+    {
+      "input": "𘤒𝅘𝅥𝅰ꝙ",
+      "expected": "𘤒𝅘𝅥𝅰ꝙ"
+    },
+    {
+      "input": "𖩙",
+      "expected": "𖩙"
+    },
+    {
+      "input": "<script>alert(1)</script>HZ",
+      "expected": "alert(1)HZ"
+    },
+    {
+      "input": "\\<?XML \":m",
+      "expected": "\\"
+    },
+    {
+      "input": "A-Z|q7U----",
+      "expected": "A-Z|q7U----"
+    },
+    {
+      "input": "#<?XML `.#Qjw",
+      "expected": "#"
+    },
+    {
+      "input": "&lt;\\",
+      "expected": "&lt;\\"
+    },
+    {
+      "input": "!!'\"(",
+      "expected": "!!'\"("
+    },
+    {
+      "input": "m><>",
+      "expected": "m>"
+    },
+    {
+      "input": "/-<?XML \\niU--1 < 5?>",
+      "expected": "/-"
+    },
+    {
+      "input": "m(?",
+      "expected": "m(?"
+    },
+    {
+      "input": "ᖓ𑗛𝚋🗠",
+      "expected": "ᖓ𑗛𝚋🗠"
+    },
+    {
+      "input": "𝔯ᗑ🖬🡸࠺",
+      "expected": "𝔯ᗑ🖬🡸࠺"
+    },
+    {
+      "input": "𝕏ጜ",
+      "expected": "𝕏ጜ"
+    },
+    {
+      "input": "sIsd<></><?</><!",
+      "expected": "sIsd"
+    },
+    {
+      "input": "l-",
+      "expected": "l-"
+    },
+    {
+      "input": "𔗤𘤣ꒌӷ免𘭨ব𒇻𛂦",
+      "expected": "𔗤𘤣ꒌӷ免𘭨ব𒇻𛂦"
+    },
+    {
+      "input": "-?l!>\"l?",
+      "expected": "-?l!>\"l?"
+    },
+    {
+      "input": "4@",
+      "expected": "4@"
+    },
+    {
+      "input": "xx!('mx",
+      "expected": "xx!('mx"
+    },
+    {
+      "input": "⍑糖𔒽ꠉ᳃ጶ",
+      "expected": "⍑糖𔒽ꠉ᳃ጶ"
+    },
+    {
+      "input": ">?- )'",
+      "expected": ">?- )'"
+    },
+    {
+      "input": " <",
+      "expected": " "
+    },
+    {
+      "input": "9[Kx}'@|C",
+      "expected": "9[Kx}'@|C"
+    },
+    {
+      "input": "ϛસꄽﵦ𘱮",
+      "expected": "ϛસꄽﵦ𘱮"
+    },
+    {
+      "input": "𖦏",
+      "expected": "𖦏"
+    },
+    {
+      "input": "ꕾ𝤯🄠🀽𞡸",
+      "expected": "ꕾ𝤯🄠🀽𞡸"
+    },
+    {
+      "input": " (x ?-",
+      "expected": " (x ?-"
+    },
+    {
+      "input": "=,7",
+      "expected": "=,7"
+    },
+    {
+      "input": "!'<)-!- >!",
+      "expected": "!'!"
+    },
+    {
+      "input": ">!>?)'xm",
+      "expected": ">!>?)'xm"
+    },
+    {
+      "input": "&)10",
+      "expected": "&)10"
+    },
+    {
+      "input": "㋠)\"𝆹𝅥𝅯墬⫆ⅼ𘩎𒅱",
+      "expected": "㋠)\"𝆹𝅥𝅯墬⫆ⅼ𘩎𒅱"
+    },
+    {
+      "input": "(\">!m <",
+      "expected": "(\">!m "
+    },
+    {
+      "input": "<!--<>'<",
+      "expected": ""
+    },
+    {
+      "input": "><><)",
+      "expected": ">"
+    },
+    {
+      "input": "ᕲᖰ𓆥𐇺𞋕ᕺ⦫℆",
+      "expected": "ᕲᖰ𓆥𐇺𞋕ᕺ⦫℆"
+    },
+    {
+      "input": ">><?p)9x}T",
+      "expected": ">>"
+    },
+    {
+      "input": "ᨮꛃЌ",
+      "expected": "ᨮꛃЌ"
+    },
+    {
+      "input": "m )!>(l)'\"",
+      "expected": "m )!>(l)'\""
+    },
+    {
+      "input": "}7hcJ\\",
+      "expected": "}7hcJ\\"
+    },
+    {
+      "input": "🅢𔒬",
+      "expected": "🅢𔒬"
+    },
+    {
+      "input": "兀",
+      "expected": "兀"
+    },
+    {
+      "input": "🏠",
+      "expected": "🏠"
+    },
+    {
+      "input": "ᖙ🨼(𝟰𪜀𞢼༤\"/",
+      "expected": "ᖙ🨼(𝟰𪜀𞢼༤\"/"
+    },
+    {
+      "input": "Ⱛ𔐷𛲙𐨯𝢬ፆü🌅ꠀ",
+      "expected": "Ⱛ𔐷𛲙𐨯𝢬ፆü🌅ꠀ"
+    },
+    {
+      "input": "𐅴𖣍𐦂⩽",
+      "expected": "𐅴𖣍𐦂⩽"
+    },
+    {
+      "input": "ḧ𝛐ꊛﺠ𝅗𝅥𝚃",
+      "expected": "ḧ𝛐ꊛﺠ𝅗𝅥𝚃"
+    },
+    {
+      "input": "  !?!\"'(",
+      "expected": "  !?!\"'("
+    },
+    {
+      "input": "ʼ🖦",
+      "expected": "ʼ🖦"
+    },
+    {
+      "input": "<b>/i#&",
+      "expected": "/i#&"
+    },
+    {
+      "input": "< b>",
+      "expected": "< b>"
+    },
+    {
+      "input": ">x>''l--",
+      "expected": ">x>''l--"
+    },
+    {
+      "input": "(((<\"l\" ?m",
+      "expected": "((("
+    },
+    {
+      "input": ")x!'m!",
+      "expected": ")x!'m!"
+    },
+    {
+      "input": "IeM<a href=\"x>y\"><b>z<\nN+<!--<a href=\"x>y\">j3",
+      "expected": "IeMz<\nN+"
+    },
+    {
+      "input": "ᎂ୪𒒻🐠⡗꣒𛈽𞸢𓀭𒓤",
+      "expected": "ᎂ୪𒒻🐠⡗꣒𛈽𞸢𓀭𒓤"
+    },
+    {
+      "input": "'?<!m",
+      "expected": "'?"
+    },
+    {
+      "input": "𘬗",
+      "expected": "𘬗"
+    },
+    {
+      "input": " \"x'(",
+      "expected": " \"x'("
+    },
+    {
+      "input": "<(! ",
+      "expected": ""
+    },
+    {
+      "input": "ḿ𒀠🮞Ꞗヅ𝛳᠙ݯ🔄🟘",
+      "expected": "ḿ𒀠🮞Ꞗヅ𝛳᠙ݯ🔄🟘"
+    },
+    {
+      "input": "$𒾸",
+      "expected": "$𒾸"
+    },
+    {
+      "input": ")??m?m)",
+      "expected": ")??m?m)"
+    },
+    {
+      "input": "m m>",
+      "expected": "m m>"
+    },
+    {
+      "input": "𑣮ᚽꠖ𘰉𘭐𐖶ꬢ𖥓𐳟𔔌",
+      "expected": "𑣮ᚽꠖ𘰉𘭐𐖶ꬢ𖥓𐳟𔔌"
+    },
+    {
+      "input": "5QG<?xml<<--<a title='it\\'s'>3W<?xml",
+      "expected": "5QG"
+    },
+    {
+      "input": "??!'m>\")",
+      "expected": "??!'m>\")"
+    },
+    {
+      "input": "--></<><script>alert(1)</script><a href=\"x>y\">*/",
+      "expected": "-->*/"
+    },
+    {
+      "input": "!<\" -",
+      "expected": "!"
+    },
+    {
+      "input": "l(')?x-!>)",
+      "expected": "l(')?x-!>)"
+    },
+    {
+      "input": "?\">'<('?\"",
+      "expected": "?\">'"
+    },
+    {
+      "input": "  !",
+      "expected": "  !"
+    },
+    {
+      "input": "!!>(",
+      "expected": "!!>("
+    },
+    {
+      "input": "?-?",
+      "expected": "?-?"
+    },
+    {
+      "input": ")M|",
+      "expected": ")M|"
+    },
+    {
+      "input": "4\">-->",
+      "expected": "4\">-->"
+    },
+    {
+      "input": "<!doctype<a title='it\\'s'>?>é&lt;< b><script>alert(1)</script>",
+      "expected": ""
+    },
+    {
+      "input": "㍴♚ꃄ",
+      "expected": "㍴♚ꃄ"
+    },
+    {
+      "input": "<>--><script>alert(1)</script>hT\">>",
+      "expected": "-->alert(1)hT\">>"
+    },
+    {
+      "input": "[O<!doctype",
+      "expected": "[O"
+    },
+    {
+      "input": "𐺖🌰ᨭ",
+      "expected": "𐺖🌰ᨭ"
+    },
+    {
+      "input": "valueOf",
+      "expected": "valueOf"
+    },
+    {
+      "input": "?( ",
+      "expected": "?( "
+    },
+    {
+      "input": ">P=\">mr",
+      "expected": ">P=\">mr"
+    },
+    {
+      "input": "!\"x? '')",
+      "expected": "!\"x? '')"
+    },
+    {
+      "input": "g-|Qa>>G<?xml<\nv",
+      "expected": "g-|Qa>>G"
+    },
+    {
+      "input": "<!--*{1]$w-7\\:3kcm+>>Q",
+      "expected": ""
+    },
+    {
+      "input": "--+9E><\n<!<\t-8_--",
+      "expected": "--+9E><\n"
+    },
+    {
+      "input": "-->é<!--x-\"s>=8",
+      "expected": "-->é"
+    },
+    {
+      "input": "ﰁ'𑂫 ䷨𘩨,",
+      "expected": "ﰁ'𑂫 ䷨𘩨,"
+    },
+    {
+      "input": "<?XML FE<\tPKG<?xml",
+      "expected": ""
+    },
+    {
+      "input": "?>(())>?(<",
+      "expected": "?>(())>?("
+    },
+    {
+      "input": "s{",
+      "expected": "s{"
+    },
+    {
+      "input": "-? x<\"",
+      "expected": "-? x"
+    },
+    {
+      "input": "པ𝆺𝅥𝅮𒋷𒎘",
+      "expected": "པ𝆺𝅥𝅮𒋷𒎘"
+    },
+    {
+      "input": "??",
+      "expected": "??"
+    },
+    {
+      "input": "\u0000<é<a title='it\\'s'>,/>",
+      "expected": ""
+    },
+    {
+      "input": "𘭙ᱸ𑲂㎃🬀ỏ",
+      "expected": "𘭙ᱸ𑲂㎃🬀ỏ"
+    },
+    {
+      "input": "2Ub/>[N<><J)",
+      "expected": "2Ub/>[N"
+    },
+    {
+      "input": "⒉𝃣ṻ𐧋𝌷ʕ᱐",
+      "expected": "⒉𝃣ṻ𐧋𝌷ʕ᱐"
+    },
+    {
+      "input": "!xx)(xl\"<",
+      "expected": "!xx)(xl\""
+    },
+    {
+      "input": "Ý🎃𒆽ˢ𑓘ᭉﻄ🦏𝘡",
+      "expected": "Ý🎃𒆽ˢ𑓘ᭉﻄ🦏𝘡"
+    },
+    {
+      "input": "⪂𔘌ꬖゼ𝒞𑀧𑈋𐦐▬𝈳",
+      "expected": "⪂𔘌ꬖゼ𝒞𑀧𑈋𐦐▬𝈳"
+    },
+    {
+      "input": "<<!<<s+<<1 < 5<?xml\\e0",
+      "expected": ""
+    },
+    {
+      "input": "<!--<!DOCTYPE html><a title='it\\'s'>",
+      "expected": ""
+    },
+    {
+      "input": "4@i</F$",
+      "expected": "4@i"
+    },
+    {
+      "input": "T--h<T<?XML >>->N",
+      "expected": "T--h->N"
+    },
+    {
+      "input": "😀'MV_]zg",
+      "expected": "😀'MV_]zg"
+    },
+    {
+      "input": "㎷𒀼𑿊◸",
+      "expected": "㎷𒀼𑿊◸"
+    },
+    {
+      "input": "o\"k0\"A{U@</1 < 5",
+      "expected": "o\"k0\"A{U@"
+    },
+    {
+      "input": "-F|<\t<?XML <?XML *>",
+      "expected": "-F|<\t"
+    },
+    {
+      "input": "Ὰ𓆕㎣🨌𝌙﷼ꈅ",
+      "expected": "Ὰ𓆕㎣🨌𝌙﷼ꈅ"
+    },
+    {
+      "input": "𞓣ꍸﴈ𒾕",
+      "expected": "𞓣ꍸﴈ𒾕"
+    },
+    {
+      "input": "🐶𐼷〥Ʈ⑤𓋶",
+      "expected": "🐶𐼷〥Ʈ⑤𓋶"
+    },
+    {
+      "input": "x!",
+      "expected": "x!"
+    },
+    {
+      "input": "𑂫𐹳𖼖*&ﺛ𘯭",
+      "expected": "𑂫𐹳𖼖*&ﺛ𘯭"
+    },
+    {
+      "input": "<b>>Zrl>--<!doctype{aP1 < 5",
+      "expected": ">Zrl>--"
+    },
+    {
+      "input": "?><?xml>i&<!DOCTYPE html>d(r>",
+      "expected": "?>i&d(r>"
+    },
+    {
+      "input": "\"  m(>)<",
+      "expected": "\"  m(>)"
+    },
+    {
+      "input": "<?<?XML \"",
+      "expected": ""
+    },
+    {
+      "input": "𝅘𝅥𝅰𖠷",
+      "expected": "𝅘𝅥𝅰𖠷"
+    },
+    {
+      "input": "\" ! ",
+      "expected": "\" ! "
+    },
+    {
+      "input": "ꮵ",
+      "expected": "ꮵ"
+    },
+    {
+      "input": "é--",
+      "expected": "é--"
+    },
+    {
+      "input": "᪕𒔰𐼊 ⿐𘡺📊\"",
+      "expected": "᪕𒔰𐼊 ⿐𘡺📊\""
+    },
+    {
+      "input": "><!DOCTYPE html>-gt,B😀GLbj7c",
+      "expected": ">-gt,B😀GLbj7c"
+    },
+    {
+      "input": "⯗/*𐖕𑂧𑂚ऩ,",
+      "expected": "⯗/*𐖕𑂧𑂚ऩ,"
+    },
+    {
+      "input": "𞅃",
+      "expected": "𞅃"
+    },
+    {
+      "input": "ﰪ𞱺🭠𞴗𝃭𐿨᧺ﾡ",
+      "expected": "ﰪ𞱺🭠𞴗𝃭𐿨᧺ﾡ"
+    },
+    {
+      "input": "(x)m?\"",
+      "expected": "(x)m?\""
+    },
+    {
+      "input": "'\"",
+      "expected": "'\""
+    },
+    {
+      "input": "xml?x\"?",
+      "expected": "xml?x\"?"
+    },
+    {
+      "input": "ᖋ𘡧᱒ߛﳑ𓄹",
+      "expected": "ᖋ𘡧᱒ߛﳑ𓄹"
+    },
+    {
+      "input": "<\nlre[8I",
+      "expected": "<\nlre[8I"
+    },
+    {
+      "input": "ꖍ🃟🁝🗊𑜴+꒼",
+      "expected": "ꖍ🃟🁝🗊𑜴+꒼"
+    },
+    {
+      "input": "!<-x(",
+      "expected": "!"
+    },
+    {
+      "input": "?\"?)m",
+      "expected": "?\"?)m"
+    },
+    {
+      "input": "1 < 50v",
+      "expected": "1 < 50v"
+    },
+    {
+      "input": ")<>",
+      "expected": ")"
+    },
+    {
+      "input": "🐤ᎵйÆ𖫔ݦ🙙↮𑻭⹍",
+      "expected": "🐤ᎵйÆ𖫔ݦ🙙↮𑻭⹍"
+    },
+    {
+      "input": "𑱠👛𑋗Ν🕭ઢ𒉧",
+      "expected": "𑱠👛𑋗Ν🕭ઢ𒉧"
+    },
+    {
+      "input": "🧎𐦳🨟𒐐𝚨▴𖩁𒔎𑇁𐐍",
+      "expected": "🧎𐦳🨟𒐐𝚨▴𖩁𒔎𑇁𐐍"
+    },
+    {
+      "input": ")-\"(m(",
+      "expected": ")-\"(m("
+    },
+    {
+      "input": "'!'l((<x<",
+      "expected": "'!'l(("
+    },
+    {
+      "input": "x-!\"",
+      "expected": "x-!\""
+    },
+    {
+      "input": "𓄰👳瀞",
+      "expected": "𓄰👳瀞"
+    },
+    {
+      "input": "? <<(l-",
+      "expected": "? "
+    },
+    {
+      "input": "'- \"m'-m ",
+      "expected": "'- \"m'-m "
+    },
+    {
+      "input": "'x\"x x",
+      "expected": "'x\"x x"
+    },
+    {
+      "input": "1 < 5xéx-EPz|8kRb",
+      "expected": "1 < 5xéx-EPz|8kRb"
+    },
+    {
+      "input": "> )?",
+      "expected": "> )?"
+    },
+    {
+      "input": "🢃𒉒꒵",
+      "expected": "🢃𒉒꒵"
+    },
+    {
+      "input": "<a href=\"x>y\"><a href=\"x>y\"><a title='it\\'s'>\"<!$zAeJo",
+      "expected": ""
+    },
+    {
+      "input": "lll\"m!l<",
+      "expected": "lll\"m!l"
+    },
+    {
+      "input": "𑀕𑇢⮊𝃝",
+      "expected": "𑀕𑇢⮊𝃝"
+    },
+    {
+      "input": "<!--éVg\\😀0E;|L/Y\"",
+      "expected": ""
+    },
+    {
+      "input": "s7<!--",
+      "expected": "s7"
+    },
+    {
+      "input": "𝅘𝅥𜽷propert",
+      "expected": "𝅘𝅥𜽷propert"
+    },
+    {
+      "input": "ᢱ",
+      "expected": "ᢱ"
+    },
+    {
+      "input": "<-\")-')l",
+      "expected": ""
+    },
+    {
+      "input": "><'mx",
+      "expected": ">"
+    },
+    {
+      "input": "LK$7<!doctypeU--<!",
+      "expected": "LK$7"
+    },
+    {
+      "input": "𒋷🁛𐘱𖠑",
+      "expected": "𒋷🁛𐘱𖠑"
+    },
+    {
+      "input": "><&J<?M2M[>{",
+      "expected": ">"
+    },
+    {
+      "input": "𐳕⍆𝣧𑚎┮⡰㍼𘯳",
+      "expected": "𐳕⍆𝣧𑚎┮⡰㍼𘯳"
+    },
+    {
+      "input": " >",
+      "expected": " >"
+    },
+    {
+      "input": "f{[<a href=\"x>y\">",
+      "expected": "f{["
+    },
+    {
+      "input": "Gk)/'<!T",
+      "expected": "Gk)/'"
+    },
+    {
+      "input": "bB~%-<?<!doctype3R",
+      "expected": "bB~%-"
+    },
+    {
+      "input": "𘤥ᐴ𝚳ˮ⋆ｶ",
+      "expected": "𘤥ᐴ𝚳ˮ⋆ｶ"
+    },
+    {
+      "input": "&lt;`Kq#Xé-->-->",
+      "expected": "&lt;`Kq#Xé-->-->"
+    },
+    {
+      "input": "h<a title='it\\'s'>-@a<!DOCTYPE html></t|t<a href=\"x>y\">",
+      "expected": "h"
+    },
+    {
+      "input": "x(x-<(-'x",
+      "expected": "x(x-"
+    },
+    {
+      "input": "!>m  \" )",
+      "expected": "!>m  \" )"
+    },
+    {
+      "input": ")m?! !('",
+      "expected": ")m?! !('"
+    },
+    {
+      "input": "!()'",
+      "expected": "!()'"
+    },
+    {
+      "input": "\"l \">!)",
+      "expected": "\"l \">!)"
+    },
+    {
+      "input": "𝛰𓃹꩙Ẽ𓀌𐦐",
+      "expected": "𝛰𓃹꩙Ẽ𓀌𐦐"
+    },
+    {
+      "input": ">)x >')'x",
+      "expected": ">)x >')'x"
+    },
+    {
+      "input": "?!x",
+      "expected": "?!x"
+    },
+    {
+      "input": "\\qS<script>alert(1)</script>,<\t%l)😀v<!DOCTYPE html>)",
+      "expected": "\\qSalert(1),<\t%l)😀v)"
+    },
+    {
+      "input": "\">'? x-",
+      "expected": "\">'? x-"
+    },
+    {
+      "input": "!<!()uSm<wI?:<<",
+      "expected": "!"
+    },
+    {
+      "input": "  >)')< ",
+      "expected": "  >)')< "
+    },
+    {
+      "input": "\"xl!",
+      "expected": "\"xl!"
+    },
+    {
+      "input": "ࠋ᠕㉛ﾶ𖦨ᏽ",
+      "expected": "ࠋ᠕㉛ﾶ𖦨ᏽ"
+    },
+    {
+      "input": "l(l(<x ",
+      "expected": "l(l("
+    },
+    {
+      "input": "𒌧ⴄ",
+      "expected": "𒌧ⴄ"
+    },
+    {
+      "input": "𒒣𛂸ɧ⨧ꂽ𘰭𑀚𒇁𐲢",
+      "expected": "𒒣𛂸ɧ⨧ꂽ𘰭𑀚𒇁𐲢"
+    },
+    {
+      "input": "!<",
+      "expected": "!"
+    },
+    {
+      "input": ">l\"!?x!",
+      "expected": ">l\"!?x!"
+    },
+    {
+      "input": "<\t>-V-&",
+      "expected": "<\t>-V-&"
+    },
+    {
+      "input": "!)?(!)!l)",
+      "expected": "!)?(!)!l)"
+    },
+    {
+      "input": "%⊱(🡁k",
+      "expected": "%⊱(🡁k"
+    },
+    {
+      "input": " m",
+      "expected": " m"
+    },
+    {
+      "input": "\" (<!",
+      "expected": "\" ("
+    },
+    {
+      "input": "LP7<b>-",
+      "expected": "LP7-"
+    },
+    {
+      "input": "kF_@mju5",
+      "expected": "kF_@mju5"
+    },
+    {
+      "input": "<\"xl)",
+      "expected": ""
+    },
+    {
+      "input": "<>\\'z?Wj42<n\"",
+      "expected": "\\'z?Wj42"
+    },
+    {
+      "input": "𘱴𓇵▋𑼇𒃞𓄐Ჹꐎ𒌩ᗧ",
+      "expected": "𘱴𓇵▋𑼇𒃞𓄐Ჹꐎ𒌩ᗧ"
+    },
+    {
+      "input": "'",
+      "expected": "'"
+    },
+    {
+      "input": "𝚶⿕⟀𘢦ﳱ𖣙扝𞟫𐂅",
+      "expected": "𝚶⿕⟀𘢦ﳱ𖣙扝𞟫𐂅"
+    },
+    {
+      "input": ">>\"x!l",
+      "expected": ">>\"x!l"
+    },
+    {
+      "input": "<--m\"m()",
+      "expected": ""
+    },
+    {
+      "input": "𛂀Ϩᚂ💇🪪",
+      "expected": "𛂀Ϩᚂ💇🪪"
+    },
+    {
+      "input": "<\nx<?xml7-",
+      "expected": "<\nx"
+    },
+    {
+      "input": "\"<<a href=\"x>y\">",
+      "expected": "\""
+    },
+    {
+      "input": "<a title='it\\'s'><Y(<?xml",
+      "expected": ""
+    },
+    {
+      "input": "(m<<lx",
+      "expected": "(m"
+    },
+    {
+      "input": "l--)",
+      "expected": "l--)"
+    },
+    {
+      "input": "p.",
+      "expected": "p."
+    },
+    {
+      "input": "𘪱𝡷ꌧ𑨌🫠𝧈𘪛⺩𘤻𖪜",
+      "expected": "𘪱𝡷ꌧ𑨌🫠𝧈𘪛⺩𘤻𖪜"
+    },
+    {
+      "input": "'<?m>!'",
+      "expected": "'"
+    },
+    {
+      "input": "𑨧𐳠𘤽𝼛䷦𝒓🀎׃",
+      "expected": "𑨧𐳠𘤽𝼛䷦𝒓🀎׃"
+    },
+    {
+      "input": "U\\",
+      "expected": "U\\"
+    },
+    {
+      "input": "𓌯Љ𑶨𑰜◅",
+      "expected": "𓌯Љ𑶨𑰜◅"
+    },
+    {
+      "input": "EGKPx}XQsGL^>><!--",
+      "expected": "EGKPx}XQsGL^>>"
+    },
+    {
+      "input": "!><<>?)x?",
+      "expected": "!>"
+    },
+    {
+      "input": "'!?m>)m",
+      "expected": "'!?m>)m"
+    },
+    {
+      "input": "😀",
+      "expected": "😀"
+    },
+    {
+      "input": "𘧷𑴓ᑦ𛃵𝢢𓋒﹟ᚦﰾ",
+      "expected": "𘧷𑴓ᑦ𛃵𝢢𓋒﹟ᚦﰾ"
+    },
+    {
+      "input": "𝣕𐫃𞡘ଲ𓉃𔑲ᦈ𛉶ﰜ",
+      "expected": "𝣕𐫃𞡘ଲ𓉃𔑲ᦈ𛉶ﰜ"
+    },
+    {
+      "input": "<!<?xml<script>alert(1)</script>/><!--",
+      "expected": "alert(1)/>"
+    },
+    {
+      "input": ")x!",
+      "expected": ")x!"
+    },
+    {
+      "input": "-m(<<\"",
+      "expected": "-m("
+    },
+    {
+      "input": "My",
+      "expected": "My"
+    },
+    {
+      "input": "B?>",
+      "expected": "B?>"
+    },
+    {
+      "input": ">><?XML ",
+      "expected": ">>"
+    },
+    {
+      "input": "⹅𐴳𐬂",
+      "expected": "⹅𐴳𐬂"
+    },
+    {
+      "input": "x ?(><)l?",
+      "expected": "x ?(>"
+    },
+    {
+      "input": "-'l<-')x l",
+      "expected": "-'l"
+    },
+    {
+      "input": "xl!<l)",
+      "expected": "xl!"
+    },
+    {
+      "input": "V^x\\g=",
+      "expected": "V^x\\g="
+    },
+    {
+      "input": "1JT&lt;I8[^^!#`'",
+      "expected": "1JT&lt;I8[^^!#`'"
+    },
+    {
+      "input": "('?<mxl",
+      "expected": "('?"
+    },
+    {
+      "input": "-) ",
+      "expected": "-) "
+    },
+    {
+      "input": "\"'",
+      "expected": "\"'"
+    },
+    {
+      "input": "x-->\u0000&lt;<>\u0000<!",
+      "expected": "x-->&lt;"
+    },
+    {
+      "input": "x\"x(",
+      "expected": "x\"x("
+    },
+    {
+      "input": "'' xm-",
+      "expected": "'' xm-"
+    },
+    {
+      "input": "-lx!\"? >'",
+      "expected": "-lx!\"? >'"
+    },
+    {
+      "input": "😀wz$re",
+      "expected": "😀wz$re"
+    },
+    {
+      "input": "𝦚",
+      "expected": "𝦚"
+    },
+    {
+      "input": "6{-->/>k",
+      "expected": "6{-->/>k"
+    },
+    {
+      "input": ">😀",
+      "expected": ">😀"
+    },
+    {
+      "input": "ú🄒 ΐ",
+      "expected": "ú🄒 ΐ"
+    },
+    {
+      "input": "V<<<!doctypel <\t<a title='it\\'s'>+",
+      "expected": "V"
+    },
+    {
+      "input": "𘧝𓄣⛯ו𔗺ꛍ𖩓ᗏ",
+      "expected": "𘧝𓄣⛯ו𔗺ꛍ𖩓ᗏ"
+    },
+    {
+      "input": "x\"m<lx-\"",
+      "expected": "x\"m"
+    },
+    {
+      "input": "𝋲ter𔔌ῐ__pr",
+      "expected": "𝋲ter𔔌ῐ__pr"
+    },
+    {
+      "input": "())'",
+      "expected": "())'"
+    },
+    {
+      "input": "x\"m>)\"<",
+      "expected": "x\"m>)\""
+    },
+    {
+      "input": ")(? )-\"!>",
+      "expected": ")(? )-\"!>"
+    },
+    {
+      "input": "🧍〈˸",
+      "expected": "🧍〈˸"
+    },
+    {
+      "input": "ạӳ𛊢ḩ𖪑⢢𐅴",
+      "expected": "ạӳ𛊢ḩ𖪑⢢𐅴"
+    },
+    {
+      "input": "\\J>[Yi?><!doctypeVi\\",
+      "expected": "\\J>[Yi?>"
+    },
+    {
+      "input": "!_c<>\u0000\"!n|",
+      "expected": "!_c\"!n|"
+    },
+    {
+      "input": "𘤊𐍪⛱ᦷꁕᶱ𛀮ꇯ⦻",
+      "expected": "𘤊𐍪⛱ᦷꁕᶱ𛀮ꇯ⦻"
+    },
+    {
+      "input": "𖺘",
+      "expected": "𖺘"
+    },
+    {
+      "input": "M<b>-I<\t",
+      "expected": "M-I<\t"
+    },
+    {
+      "input": "𛈍",
+      "expected": "𛈍"
+    }
+  ]
+}

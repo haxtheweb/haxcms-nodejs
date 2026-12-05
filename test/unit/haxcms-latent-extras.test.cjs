@@ -122,6 +122,31 @@ test("getUniqueSlugName answers null-shaped edge cases without crashing", async 
   assert.equal(slug, "extras-slug");
 });
 
+test("getUniqueSlugName (pathauto) builds from each ancestor's last slug segment", () => {
+  const site = new HAXCMSSite();
+  const items = [
+    { id: "top", parent: null, slug: "top" },
+    { id: "mid", parent: "top", slug: "top/mid" },
+    { id: "bare", parent: "mid", slug: null },
+    { id: "leaf", parent: "bare", slug: "" },
+  ];
+  site.manifest = {
+    items: items,
+    getItemById(id) {
+      return items.find((item) => item.id === id) || false;
+    },
+    getItemByProperty() {
+      return false;
+    },
+  };
+  assert.equal(
+    site.getUniqueSlugName("leaf", { id: "leaf2", parent: "mid" }, true),
+    "top/mid/leaf",
+  );
+  // an ancestor saved without a slug adds no segment (it used to throw)
+  assert.equal(site.getUniqueSlugName("leaf", items[3], true), "top/mid/leaf");
+});
+
 test("sortItems orders numeric keys with NaN-shape values", async () => {
   const site = await HAXCMS.loadSite("extras-site");
   // order is a numeric key: NaN-ish / string values normalize to 0
