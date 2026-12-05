@@ -104,6 +104,31 @@ desktop app bundle). Review before any such distribution.
   one.
 - **Upstream:** https://github.com/SheetJS/sheetjs
 
+### locutus — MIT (entity table; devDependency only)
+
+- **License:** MIT. Copyright Kevin van Zonneveld and contributors.
+- **Role:** `src/lib/phpStrings.js` carries the HTML 4 named-entity table that
+  locutus' `html_entity_decode` used, so decoded titles stay the same. The
+  package itself is a devDependency, kept only as the reference the parity
+  tests compare against (`test/unit/php-strings-parity.test.cjs`). Not shipped
+  to end users.
+- **Obligation:** retain the MIT copyright and permission notice for the
+  copied table (credited in the file header).
+- **Upstream:** https://github.com/locutusjs/locutus
+
+### php-src strip_tags — BSD-3-Clause (port)
+
+- **License:** BSD-3-Clause (php-src's current license). Copyright The PHP
+  Group and Contributors; Zend Technologies Ltd.
+- **Role:** `stripTags()` in `src/lib/phpStrings.js` is a JavaScript port of
+  the `php_strip_tags_ex()` state machine from php-src
+  `ext/standard/string.c`, so haxcms-nodejs strips tags exactly as haxcms-php
+  does.
+- **Obligation:** retain the copyright notice, conditions and disclaimer (kept
+  in full in the file header, so they ship in `dist/`); no endorsement by The
+  PHP Group is implied.
+- **Upstream:** https://github.com/php/php-src
+
 ### gitconfiglocal@1.0.0 — BSD-3-Clause (devDependency only)
 
 - **License:** BSD-3-Clause (confirmed upstream).

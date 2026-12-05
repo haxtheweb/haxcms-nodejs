@@ -5,10 +5,6 @@ const path = require("path");
 const { v4: uuidv4 } = require("uuid");
 const JSONOutlineSchemaItem = require("./JSONOutlineSchemaItem.js");
 const { getLicenseMap } = require("./licenses.js");
-const arraySearchImport = require("locutus/php/array/array_search");
-const usortImport = require("locutus/php/array/usort");
-const array_search = arraySearchImport.array_search || arraySearchImport;
-const usort = usortImport.usort || usortImport;
 
 /**
  * JSONOutlineSchema - An object for interfacing with the JSON Outline schema
@@ -465,14 +461,14 @@ class JSONOutlineSchema {
   orderTree(items) {
     let sorted = [];
     // do an initial by order, on a copy: PHP's usort sorts its own copy of
-    // the array, but locutus' usort sorts the array it is given in place, so
-    // orderTree(this.manifest.items) (llms.txt does this) used to re-sort the
-    // live manifest and change which pages later feeds and saves listed
-    // first among pages that share an order
+    // the array, but Array sort sorts in place, and orderTree(this.manifest.items)
+    // (llms.txt does this) must not re-sort the live manifest and change
+    // which pages later feeds and saves list first among pages that share
+    // an order
     const byOrder = Array.isArray(items) ? items.slice() : Object.values(items);
-    usort(byOrder, function (a, b) {
-      // usort expects a signed numeric comparator (<0, 0, >0); a boolean
-      // return is treated as a no-op so children never sort by order.
+    byOrder.sort(function (a, b) {
+      // a signed numeric comparator (<0, 0, >0), as PHP's usort expects; a
+      // boolean return would never sort below 0, so children kept file order
       return a.order - b.order;
     });
     const childIndex = byOrder.every(
@@ -498,7 +494,9 @@ class JSONOutlineSchema {
   orderRecurse(currentItems, sorted = [], idList = []) {
     for (var key in currentItems) {
       let item = currentItems[key];
-      if (!array_search(item.id, idList)) {
+      // loose ==, as before: an id saved as a number still matches its
+      // string form, so a page is never placed twice
+      if (!idList.some((placedId) => placedId == item.id)) {
         idList.push(item.id);
         sorted.push(item);
         let children = [];
@@ -509,7 +507,7 @@ class JSONOutlineSchema {
           }
         }
         // sort the kids
-        usort(children, function (a, b) {
+        children.sort(function (a, b) {
           return a.order - b.order;
         });
         // only walk deeper if there were children for this page
@@ -565,7 +563,7 @@ class JSONOutlineSchema {
         if (indexed && indexed.length > 0) {
           // copy before sorting: the index is shared across the walk
           const children = indexed.slice();
-          usort(children, function (a, b) {
+          children.sort(function (a, b) {
             return a.order - b.order;
           });
           this.orderRecurseIndexed(children, sorted, placed, childIndex);

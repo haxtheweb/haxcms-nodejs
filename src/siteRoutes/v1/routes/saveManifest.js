@@ -1,8 +1,14 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const saveAppearanceSettings = require("./saveAppearanceSettings.js");
-const filter_var = require("../../../lib/filter_var.js");
 const fs = require("fs-extra");
-const { sanitizeURLValue } = require("../../../lib/sanitizeContent.js");
+const {
+  sanitizeURLValue,
+  sanitizeSettingText,
+  sanitizeURLChars,
+  sanitizeEmailChars,
+  settingBoolean,
+} = require("../../../lib/sanitizeContent.js");
+const { stripTags } = require("../../../lib/phpStrings.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const {
   rebuildAlternateFormatsLogged,
@@ -106,26 +112,28 @@ async function saveManifest(req, res) {
       if (isScopedDetailsPayload) {
         await saveScopedDetailsPayload(site, req.body);
       } else {
-        site.manifest.title = req.body["manifest"]["site"][
-          "manifest-title"
-        ].replace(/<\/?[^>]+(>|$)/g, "");
-        site.manifest.description = req.body["manifest"]["site"][
-          "manifest-description"
-        ].replace(/<\/?[^>]+(>|$)/g, "");
+        // PHP strip_tags, as haxcms-php does
+        site.manifest.title = stripTags(
+          req.body["manifest"]["site"]["manifest-title"],
+        );
+        site.manifest.description = stripTags(
+          req.body["manifest"]["site"]["manifest-description"],
+        );
         // the running HAXcms version is never written to site.json: the file is
         // public and the version must not be shown to unauthenticated users.
         // Scrub values older saves left behind.
         stripPublicVersion(site.manifest);
-        site.manifest.metadata.site.domain = filter_var(
+        site.manifest.metadata.site.domain = sanitizeURLChars(
           req.body["manifest"]["site"]["manifest-metadata-site-domain"],
-          "FILTER_SANITIZE_STRING",
         );
         site.manifest.metadata.site.domain = sanitizeURLValue(
           site.manifest.metadata.site.domain,
           "",
         );
         const submittedLogo = sanitizeURLValue(
-          req.body["manifest"]["site"]["manifest-metadata-site-logo"],
+          sanitizeURLChars(
+            req.body["manifest"]["site"]["manifest-metadata-site-logo"],
+          ),
           "",
         );
         // Security: logo is a site-relative path that is later read and
@@ -137,9 +145,8 @@ async function saveManifest(req, res) {
           return;
         }
         site.manifest.metadata.site.logo = submittedLogo;
-        site.manifest.metadata.site.tags = filter_var(
+        site.manifest.metadata.site.tags = sanitizeSettingText(
           req.body["manifest"]["site"]["manifest-metadata-site-tags"],
-          "FILTER_SANITIZE_STRING",
         );
         if (!site.manifest.metadata.site.static) {
           site.manifest.metadata.site.static = {};
@@ -150,9 +157,8 @@ async function saveManifest(req, res) {
         if (
           typeof req.body["manifest"]["site"]["manifest-domain"] !== "undefined"
         ) {
-          let domain = filter_var(
+          let domain = sanitizeURLChars(
             req.body["manifest"]["site"]["manifest-domain"],
-            "FILTER_SANITIZE_STRING",
           );
           domain = sanitizeURLValue(domain, "");
           // support updating the domain CNAME value
@@ -173,9 +179,8 @@ async function saveManifest(req, res) {
         for (var key in hThemes) {
           let theme = hThemes[key];
           if (
-            filter_var(
+            sanitizeSettingText(
               req.body["manifest"]["theme"]["manifest-metadata-theme-element"],
-              "FILTER_SANITIZE_STRING",
             ) == key
           ) {
             // a copy: the site's theme is edited below and must never
@@ -214,11 +219,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-theme-variables-image"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.theme.variables.image = filter_var(
+          site.manifest.metadata.theme.variables.image = sanitizeURLChars(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-image"
             ],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.theme.variables.image = sanitizeURLValue(
             site.manifest.metadata.theme.variables.image,
@@ -230,11 +234,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-theme-variables-imageAlt"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.theme.variables.imageAlt = filter_var(
+          site.manifest.metadata.theme.variables.imageAlt = sanitizeSettingText(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-imageAlt"
             ],
-            "FILTER_SANITIZE_STRING",
           );
         }
         if (
@@ -242,11 +245,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-theme-variables-imageLink"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.theme.variables.imageLink = filter_var(
+          site.manifest.metadata.theme.variables.imageLink = sanitizeURLChars(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-imageLink"
             ],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.theme.variables.imageLink = sanitizeURLValue(
             site.manifest.metadata.theme.variables.imageLink,
@@ -283,7 +285,7 @@ async function saveManifest(req, res) {
                 ][j];
               req.body["manifest"]["theme"][
                 "manifest-metadata-theme-regions-" + value
-              ][j] = filter_var(id, "FILTER_SANITIZE_STRING");
+              ][j] = sanitizeSettingText(id);
             }
             site.manifest.metadata.theme.regions[value] =
               req.body["manifest"]["theme"][
@@ -294,11 +296,10 @@ async function saveManifest(req, res) {
         // hexCode removed: v1 API uses cssVariable exclusively
         site.manifest.metadata.theme.variables.cssVariable =
           "--simple-colors-default-theme-" +
-          filter_var(
+          sanitizeSettingText(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-cssVariable"
             ],
-            "FILTER_SANITIZE_STRING",
           ) +
           "-7";
         if (
@@ -306,11 +307,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-theme-variables-palette"
           ] !== "undefined"
         ) {
-          let paletteValue = filter_var(
+          let paletteValue = sanitizeSettingText(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-palette"
             ],
-            "FILTER_SANITIZE_STRING",
           );
           if (typeof paletteValue === "string") {
             paletteValue = paletteValue.trim().toLowerCase();
@@ -321,78 +321,67 @@ async function saveManifest(req, res) {
             }
           }
         }
-        site.manifest.metadata.theme.variables.icon = filter_var(
+        site.manifest.metadata.theme.variables.icon = sanitizeSettingText(
           req.body["manifest"]["theme"][
             "manifest-metadata-theme-variables-icon"
           ],
-          "FILTER_SANITIZE_STRING",
         );
         if (
           typeof req.body["manifest"]["author"]["manifest-license"] !==
           "undefined"
         ) {
-          site.manifest.license = filter_var(
+          site.manifest.license = sanitizeSettingText(
             req.body["manifest"]["author"]["manifest-license"],
-            "FILTER_SANITIZE_STRING",
           );
           if (!site.manifest.metadata.author) {
             site.manifest.metadata.author = {};
           }
-          site.manifest.metadata.author.image = filter_var(
+          site.manifest.metadata.author.image = sanitizeURLChars(
             req.body["manifest"]["author"]["manifest-metadata-author-image"],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.author.image = sanitizeURLValue(
             site.manifest.metadata.author.image,
             "",
           );
-          site.manifest.metadata.author.name = filter_var(
+          site.manifest.metadata.author.name = sanitizeSettingText(
             req.body["manifest"]["author"]["manifest-metadata-author-name"],
-            "FILTER_SANITIZE_STRING",
           );
-          site.manifest.metadata.author.email = filter_var(
+          site.manifest.metadata.author.email = sanitizeEmailChars(
             req.body["manifest"]["author"]["manifest-metadata-author-email"],
-            "FILTER_SANITIZE_STRING",
           );
-          site.manifest.metadata.author.phone = filter_var(
+          site.manifest.metadata.author.phone = sanitizeSettingText(
             req.body["manifest"]["author"]["manifest-metadata-author-phone"],
-            "FILTER_SANITIZE_STRING",
           );
-          site.manifest.metadata.author.location = filter_var(
+          site.manifest.metadata.author.location = sanitizeSettingText(
             req.body["manifest"]["author"]["manifest-metadata-author-location"],
-            "FILTER_SANITIZE_STRING",
           );
-          site.manifest.metadata.author.website = filter_var(
+          site.manifest.metadata.author.website = sanitizeURLChars(
             req.body["manifest"]["author"]["manifest-metadata-author-website"],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.author.website = sanitizeURLValue(
             site.manifest.metadata.author.website,
             "",
           );
-          site.manifest.metadata.author.website2 = filter_var(
+          site.manifest.metadata.author.website2 = sanitizeURLChars(
             req.body["manifest"]["author"]["manifest-metadata-author-website2"],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.author.website2 = sanitizeURLValue(
             site.manifest.metadata.author.website2,
             "",
           );
-          site.manifest.metadata.author.socialLink = filter_var(
+          site.manifest.metadata.author.socialLink = sanitizeURLChars(
             req.body["manifest"]["author"][
               "manifest-metadata-author-socialLink"
             ],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.author.socialLink = sanitizeURLValue(
             site.manifest.metadata.author.socialLink,
             "",
           );
-          site.manifest.metadata.author.socialLink2 = filter_var(
+          site.manifest.metadata.author.socialLink2 = sanitizeURLChars(
             req.body["manifest"]["author"][
               "manifest-metadata-author-socialLink2"
             ],
-            "FILTER_SANITIZE_STRING",
           );
           site.manifest.metadata.author.socialLink2 = sanitizeURLValue(
             site.manifest.metadata.author.socialLink2,
@@ -404,11 +393,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-private"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.private = filter_var(
+          site.manifest.metadata.site.settings.private = settingBoolean(
             req.body["manifest"]["seo"][
               "manifest-metadata-site-settings-private"
             ],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -416,11 +404,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-canonical"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.canonical = filter_var(
+          site.manifest.metadata.site.settings.canonical = settingBoolean(
             req.body["manifest"]["seo"][
               "manifest-metadata-site-settings-canonical"
             ],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -428,9 +415,8 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-lang"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.lang = filter_var(
+          site.manifest.metadata.site.settings.lang = sanitizeSettingText(
             req.body["manifest"]["seo"]["manifest-metadata-site-settings-lang"],
-            "FILTER_SANITIZE_STRING",
           );
         }
         if (
@@ -438,11 +424,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-pathauto"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.pathauto = filter_var(
+          site.manifest.metadata.site.settings.pathauto = settingBoolean(
             req.body["manifest"]["seo"][
               "manifest-metadata-site-settings-pathauto"
             ],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -450,11 +435,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-publishPagesOn"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.publishPagesOn = filter_var(
+          site.manifest.metadata.site.settings.publishPagesOn = settingBoolean(
             req.body["manifest"]["seo"][
               "manifest-metadata-site-settings-publishPagesOn"
             ],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -462,9 +446,8 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-sw"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.sw = filter_var(
+          site.manifest.metadata.site.settings.sw = settingBoolean(
             req.body["manifest"]["seo"]["manifest-metadata-site-settings-sw"],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -472,11 +455,10 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-forceUpgrade"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.forceUpgrade = filter_var(
+          site.manifest.metadata.site.settings.forceUpgrade = settingBoolean(
             req.body["manifest"]["seo"][
               "manifest-metadata-site-settings-forceUpgrade"
             ],
-            "FILTER_VALIDATE_BOOLEAN",
           );
         }
         if (
@@ -484,9 +466,8 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-settings-gaID"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.site.settings.gaID = filter_var(
+          site.manifest.metadata.site.settings.gaID = sanitizeSettingText(
             req.body["manifest"]["seo"]["manifest-metadata-site-settings-gaID"],
-            "FILTER_SANITIZE_STRING",
           );
         }
         // Handle homepage setting - validate it exists in the site outline
@@ -495,9 +476,8 @@ async function saveManifest(req, res) {
             "manifest-metadata-site-homePageId"
           ] !== "undefined"
         ) {
-          let homePageId = filter_var(
+          let homePageId = sanitizeSettingText(
             req.body["manifest"]["site"]["manifest-metadata-site-homePageId"],
-            "FILTER_SANITIZE_STRING",
           );
           // Validate that the page exists in the site manifest
           let validPage = false;
@@ -597,10 +577,7 @@ async function saveScopedDetailsPayload(site, body) {
     titleValue = body["title"];
   }
   if (typeof titleValue !== "undefined") {
-    let cleanTitle = filter_var(titleValue, "FILTER_SANITIZE_STRING");
-    if (typeof cleanTitle === "string") {
-      site.manifest.title = cleanTitle.replace(/<\/?[^>]+(>|$)/g, "");
-    }
+    site.manifest.title = stripTags(titleValue);
   }
 
   let homePageId;
@@ -612,7 +589,7 @@ async function saveScopedDetailsPayload(site, body) {
     homePageId = body["homePageId"];
   }
   if (typeof homePageId !== "undefined") {
-    homePageId = filter_var(homePageId, "FILTER_SANITIZE_STRING");
+    homePageId = sanitizeSettingText(homePageId);
     let validPage = false;
     if (homePageId && homePageId !== "" && site.manifest.items) {
       for (let i = 0; i < site.manifest.items.length; i++) {
@@ -638,10 +615,7 @@ async function saveScopedDetailsPayload(site, body) {
     swValue = body["sw"];
   }
   if (typeof swValue !== "undefined") {
-    site.manifest.metadata.site.settings.sw = filter_var(
-      swValue,
-      "FILTER_VALIDATE_BOOLEAN",
-    );
+    site.manifest.metadata.site.settings.sw = settingBoolean(swValue);
   }
 
   let forceUpgradeValue;
@@ -655,10 +629,8 @@ async function saveScopedDetailsPayload(site, body) {
     forceUpgradeValue = body["forceUpgrade"];
   }
   if (typeof forceUpgradeValue !== "undefined") {
-    site.manifest.metadata.site.settings.forceUpgrade = filter_var(
-      forceUpgradeValue,
-      "FILTER_VALIDATE_BOOLEAN",
-    );
+    site.manifest.metadata.site.settings.forceUpgrade =
+      settingBoolean(forceUpgradeValue);
   }
 
   stripPublicVersion(site.manifest);

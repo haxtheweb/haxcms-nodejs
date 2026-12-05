@@ -13,7 +13,6 @@ const {
   isAllRightsReserved,
 } = require("./licenses.js");
 const { discoverConfigPath } = require("./discoverConfigPath.js");
-const filter_var = require("./filter_var.js");
 const {
   applyManagedPolicy,
   getManagedFilePolicy,
@@ -35,7 +34,6 @@ const {
   findPageBreakSections,
   matchAttributes,
 } = require("./linearText.js");
-const explodeImport = require("locutus/php/strings/explode");
 // may need to change as we get into CLI integration
 const HAXCMS_ROOT = process.env.HAXCMS_ROOT || path.join(process.cwd(), "/");
 const HAXCMS_DEFAULT_THEME = "clean-two";
@@ -206,17 +204,6 @@ const JSONOutlineSchemaItem = require("./JSONOutlineSchemaItem.js");
 const FeedMe = require("./RSS.js");
 const TurndownService = require("turndown");
 const canonicalFormat = require("./canonicalFormat.js");
-const arraySearchImport = require("locutus/php/array/array_search");
-const arrayUnshiftImport = require("locutus/php/array/array_unshift");
-const implodeImport = require("locutus/php/strings/implode");
-const strtrImport = require("locutus/php/strings/strtr");
-const usortImport = require("locutus/php/array/usort");
-const explode = explodeImport.explode || explodeImport;
-const array_search = arraySearchImport.array_search || arraySearchImport;
-const array_unshift = arrayUnshiftImport.array_unshift || arrayUnshiftImport;
-const implode = implodeImport.implode || implodeImport;
-const strtr = strtrImport.strtr || strtrImport;
-const usort = usortImport.usort || usortImport;
 const sharp = require("sharp");
 const util = require("node:util");
 const child_process = require("child_process");
@@ -1337,12 +1324,11 @@ class HAXCMSSite {
         .digest("hex");
       templateVars["swhash"].push([
         location,
-        strtr(HAXCMS.hmacBase64(location + contentHash, "haxcmsswhash"), {
-          "+": "",
-          "/": "",
-          "=": "",
-          "-": "",
-        }),
+        // PHP: strtr($hash, ['+' => '', '/' => '', '=' => '', '-' => ''])
+        HAXCMS.hmacBase64(location + contentHash, "haxcmsswhash").replace(
+          /[+/=-]/g,
+          "",
+        ),
       ]);
     }
     // the shell file list as the canonical pretty JSON both backends write
@@ -2542,7 +2528,7 @@ class HAXCMSSite {
       case "created":
       case "updated":
       case "readtime":
-        usort(items, function (a, b) {
+        items.sort(function (a, b) {
           let aMeta = {};
           let bMeta = {};
           if (a.metadata && typeof a.metadata === "object") {
@@ -2575,7 +2561,7 @@ class HAXCMSSite {
       case "order":
       case "parent":
       case "description":
-        usort(items, function (a, b) {
+        items.sort(function (a, b) {
           let aValue = "";
           let bValue = "";
           if (typeof a[key] !== "undefined" && a[key] !== null) {
@@ -2603,7 +2589,7 @@ class HAXCMSSite {
     let loc = "";
     for (var key in current) {
       let item = this.manifest.items[key];
-      if (!array_search(item.id, rendered)) {
+      if (!rendered.some((placedId) => placedId == item.id)) {
         loc += `<li><a href="${item.location}" target="content">${item.title}</a>`;
         rendered.push(item.id);
         let children = [];
@@ -2614,7 +2600,7 @@ class HAXCMSSite {
           }
         }
         // sort the kids
-        usort(children, function (a, b) {
+        children.sort(function (a, b) {
           return a.order > b.order;
         });
         // only walk deeper if there were children for this page
@@ -2863,7 +2849,7 @@ class HAXCMSSite {
       } catch {
         return "";
       }
-      return filter_var(raw);
+      return raw;
     }
   }
   /**
@@ -4547,10 +4533,12 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
           break;
         }
         visited.add(String(item.id));
-        tmp = explode("/", item.slug);
-        array_unshift(pieces, tmp.pop());
+        // an ancestor with no slug adds an empty segment (PHP's explode()
+        // gives [''] for null) instead of throwing
+        tmp = String(item.slug ?? "").split("/");
+        pieces.unshift(tmp.pop());
       }
-      slug = implode("/", pieces);
+      slug = pieces.join("/");
     }
     // an ancestor with an empty slug adds no segment: the slug, and every
     // numbered variant of it, never starts with "/" or holds "//"
@@ -6155,7 +6143,7 @@ class HAXCMSClass {
    * Magic function that will convert foo.bar.zzz into obj.foo.bar.zzz with look up.
    */
   deepObjectLookUp(obj, path) {
-    let thing = explode("-", path);
+    let thing = String(path).split("-");
     // while exists, pop off key and expand deeper in value assessment
     let current = obj;
     while (thing.length > 0) {
@@ -6329,7 +6317,7 @@ class HAXCMSClass {
           "utf8",
         );
         if (vFile) {
-          return filter_var(vFile);
+          return vFile;
         }
       }
     }
