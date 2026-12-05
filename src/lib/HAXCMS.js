@@ -94,6 +94,92 @@ function getPreloadablePageLocation(page) {
 // Linked from every site's llms.txt for skills the site does not ship.
 const HAX_SKILL_CATALOG_URL =
   "https://raw.githubusercontent.com/haxtheweb/praw/stable/skills/index.json";
+// haxtheweb/issues#3131: agents stop reading an llms.txt past 100,000
+// characters, so the page list keeps to a budget (bytes of UTF-8, the same
+// count haxcms-php makes; never fewer than characters), leaving room for the
+// rest of the file and anything a build appends. Mirrors PHP
+// HAXCMSSite::LLMS_PAGES_BUDGET / llmsPageLines.
+const LLMS_PAGES_BUDGET = 75000;
+// the line that tells agents where the rest is, when the list was trimmed
+const LLMS_TRIMMED_NOTE =
+  "): This site is too large to list in full here; llms-full.txt has every page and sitemap.xml every address.";
+
+/**
+ * Each item's depth in the outline (0 for top level), by id, following
+ * parent links; a missing parent or a loop ends the walk.
+ * @param {Array} items site.json items
+ * @returns {Map<string, number>}
+ */
+function llmsOutlineDepths(items) {
+  const parentOf = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (item && item.id != null) {
+      parentOf.set(
+        String(item.id),
+        item.parent != null && item.parent !== "" ? String(item.parent) : "",
+      );
+    }
+  }
+  const depths = new Map();
+  for (const id of parentOf.keys()) {
+    let depth = 0;
+    let at = parentOf.get(id);
+    const seen = new Set([id]);
+    while (at !== "" && parentOf.has(at) && !seen.has(at)) {
+      seen.add(at);
+      depth++;
+      at = parentOf.get(at);
+    }
+    depths.set(id, depth);
+  }
+  return depths;
+}
+
+/**
+ * The page list llms.txt carries: every page with its summary when that
+ * fits LLMS_PAGES_BUDGET; else every page by title alone; else the
+ * outline's top levels by title (as many whole levels as fit); else the
+ * first pages in outline order that fit. complete is false when anything
+ * (a summary or a page) was left out.
+ * @param {Array<{full: string, short: string, depth: number}>} entries
+ * @returns {{lines: string[], complete: boolean}}
+ */
+function llmsPageLines(entries) {
+  const size = (list) =>
+    list.reduce(
+      (total, line) => total + Buffer.byteLength(line, "utf8") + 1,
+      0,
+    );
+  const full = entries.map((entry) => entry.full);
+  if (size(full) <= LLMS_PAGES_BUDGET) {
+    return { lines: full, complete: true };
+  }
+  const short = entries.map((entry) => entry.short);
+  if (size(short) <= LLMS_PAGES_BUDGET) {
+    return { lines: short, complete: false };
+  }
+  const deepest = entries.reduce((max, entry) => Math.max(max, entry.depth), 0);
+  for (let depth = deepest - 1; depth >= 0; depth--) {
+    const kept = entries
+      .filter((entry) => entry.depth <= depth)
+      .map((entry) => entry.short);
+    if (size(kept) <= LLMS_PAGES_BUDGET) {
+      return { lines: kept, complete: false };
+    }
+  }
+  const first = [];
+  let total = 0;
+  for (const entry of entries) {
+    const add = Buffer.byteLength(entry.short, "utf8") + 1;
+    if (total + add > LLMS_PAGES_BUDGET) {
+      break;
+    }
+    first.push(entry.short);
+    total += add;
+  }
+  return { lines: first, complete: false };
+}
+
 // Minimal HTML entity decoding for llms.txt summaries (mirrors PHP
 // html_entity_decode for the entities authored content commonly contains).
 function decodeLLMSEntities(text = "") {
@@ -2023,6 +2109,20 @@ class HAXCMSSite {
       } catch {
         // keep parity with PHP behavior: never hard fail a save on llms serialization
       }
+      // the agent discovery catalog next to llms.txt; only for an absolute
+      // address (its identifiers are anchored to it)
+      try {
+        const ard = this.getArdCatalog(domain);
+        if (ard !== "") {
+          fs.mkdirpSync(path.join(this.siteDirectory, ".well-known"));
+          fs.writeFileSync(
+            path.join(this.siteDirectory, ".well-known", "ard.json"),
+            ard,
+          );
+        }
+      } catch {
+        // never hard fail a save on the discovery catalog
+      }
     }
   }
   /**
@@ -2107,6 +2207,10 @@ class HAXCMSSite {
     }
     let hasPages = false;
     const regionItemIds = this.getThemeRegionItemIds();
+    const depthOf = llmsOutlineDepths(
+      this.manifest && this.manifest.items ? this.manifest.items : [],
+    );
+    const entries = [];
     for (let key in items) {
       let item = items[key];
       if (!item || !item.location) {
@@ -2135,11 +2239,27 @@ class HAXCMSSite {
         "](" +
         this.getLLMSResourceURL(domain, markdownLocation) +
         ")";
+      const short = line;
       if (itemDescription != "") {
         line += ": " + itemDescription;
       }
-      lines.push(line);
+      entries.push({
+        full: line,
+        short,
+        depth: depthOf.get(String(item.id)) || 0,
+      });
       hasPages = true;
+    }
+    const pageList = llmsPageLines(entries);
+    for (let i = 0; i < pageList.lines.length; i++) {
+      lines.push(pageList.lines[i]);
+    }
+    if (!pageList.complete) {
+      lines.push(
+        "- [Every page](" +
+          this.getLLMSResourceURL(domain, "llms-full.txt") +
+          LLMS_TRIMMED_NOTE,
+      );
     }
     if (!hasPages) {
       lines.push(
@@ -2184,6 +2304,131 @@ class HAXCMSSite {
         "): Every HAX agent skill, maintained in PRAW; fetch skills this site does not ship from here.",
     );
     return lines.join("\n") + "\n";
+  }
+  /**
+   * The site's Agentic Resource Discovery catalog (.well-known/ard.json, ARD
+   * v0.91): the agent skills the site ships, and on a live server the site's
+   * public OpenAPI document. Identifiers are anchored to the site's address
+   * (urn:air:<host>:<kind>:<name>, the site's path folded into the name), so
+   * it is only written for an absolute http(s) address; "" otherwise, and for
+   * a private site. options.staticHost: the copy a static host serves (no
+   * x/api). Mirrors PHP HAXCMSSite::getArdCatalog.
+   */
+  getArdCatalog(domain = "", options = {}) {
+    const staticHost = !!(options && options.staticHost === true);
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return "";
+    }
+    const base = this.getLLMSBaseURL(domain);
+    let host = "";
+    let pathPrefix = "";
+    try {
+      const url = new URL(base);
+      if (url.protocol !== "https:" && url.protocol !== "http:") {
+        return "";
+      }
+      host = url.hostname.toLowerCase();
+      pathPrefix = url.pathname
+        .split("/")
+        .filter((part) => part !== "")
+        .join(".");
+    } catch {
+      return "";
+    }
+    // URN name segments: letters, digits, "." "_" "-"
+    const urnName = (name) => {
+      const clean = String(name)
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      return pathPrefix === "" ? clean : pathPrefix + "." + clean;
+    };
+    let title = this.getLLMSSafeText(this.manifest.title);
+    if (title == "") {
+      title = this.getLLMSSafeText(this.name);
+    }
+    if (title == "") {
+      title = "HAXcms site";
+    }
+    const entries = [];
+    if (!staticHost) {
+      entries.push({
+        identifier: "urn:air:" + host + ":api:" + urnName("site"),
+        displayName: title + " site API",
+        type: "application/vnd.oai.openapi+json",
+        url: this.getLLMSResourceURL(
+          domain,
+          "x/api/openapi.json?profile=public",
+        ),
+        description:
+          "Read this site's pages, outline and search without logging in.",
+        tags: ["haxcms", "openapi", "read-only"],
+        auth: { status: "none" },
+      });
+    }
+    // the skills the site ships (rebuildAgentSkills copies them in)
+    let skills = [];
+    try {
+      const index = JSON.parse(
+        fs.readFileSync(
+          path.join(
+            this.siteDirectory,
+            ".well-known",
+            "agent-skills",
+            "index.json",
+          ),
+          "utf8",
+        ),
+      );
+      if (index && Array.isArray(index.skills)) {
+        skills = index.skills;
+      }
+    } catch {
+      // no agent skills shipped
+    }
+    for (let i = 0; i < skills.length; i++) {
+      const skill = skills[i];
+      if (
+        !skill ||
+        typeof skill.name !== "string" ||
+        typeof skill.url !== "string" ||
+        hasTraversal(skill.url) ||
+        /^[a-z][a-z0-9+.-]*:/i.test(skill.url)
+      ) {
+        continue;
+      }
+      const entry = {
+        identifier: "urn:air:" + host + ":skill:" + urnName(skill.name),
+        displayName: skill.name,
+        type: "application/agent-skills+md",
+        url: this.getLLMSResourceURL(
+          domain,
+          ".well-known/agent-skills/" + skill.url.replace(/^\/+/, ""),
+        ),
+        tags: ["haxcms", "agent-skill"],
+      };
+      if (typeof skill.description === "string" && skill.description !== "") {
+        entry.description = skill.description;
+      }
+      entries.push(entry);
+    }
+    if (entries.length === 0) {
+      return "";
+    }
+    // canonical JSON: the same bytes haxcms-php writes
+    return (
+      canonicalFormat.prettyJson({
+        specVersion: "1.0",
+        host: {
+          displayName: title,
+          documentationUrl: this.getLLMSResourceURL(domain, "llms.txt"),
+        },
+        entries,
+      }) + "\n"
+    );
   }
   /**
    * Item ids placed in theme regions (manifest.metadata.theme.regions), e.g.
@@ -4054,6 +4299,25 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
         webSiteNode.image = {
           "@type": "ImageObject",
           url: siteLogoForStructuredData,
+        };
+      }
+      // a public HAX site costs nothing to read: say so plainly, as
+      // schema.org's free-access flag and a zero-price Offer agents can read
+      // (a private site, behind a login, says nothing about access)
+      if (
+        !(
+          this.manifest.metadata.site.settings &&
+          this.manifest.metadata.site.settings.private
+        )
+      ) {
+        webSiteNode.isAccessibleForFree = true;
+        webSiteNode.offers = {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD",
+          availability: "https://schema.org/InStock",
+          url: siteUrlForStructuredData,
+          description: "Free to read; no account or payment needed.",
         };
       }
       jsonLdGraph.push(webSiteNode);

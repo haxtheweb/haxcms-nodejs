@@ -1290,6 +1290,41 @@ test("getSiteMetadata gives the Organization a description and a Contact page co
   }
 });
 
+test("getSiteMetadata says a public site is free to read, and a private one says nothing", async () => {
+  const site = await HAXCMS.loadSite("unit-import");
+  const page = site.manifest.items[0];
+  const beforeSettings = site.manifest.metadata.site.settings;
+  const webSiteOf = async () => {
+    const metadata = await site.getSiteMetadata(page, "https://unit.example");
+    const graph = JSON.parse(
+      metadata.match(
+        /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
+      )[1],
+    )["@graph"];
+    return graph.find((node) => node["@type"] === "WebSite");
+  };
+  try {
+    let webSite = await webSiteOf();
+    assert.equal(webSite.isAccessibleForFree, true);
+    assert.deepEqual(webSite.offers, {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+      availability: "https://schema.org/InStock",
+      url: webSite.url,
+      description: "Free to read; no account or payment needed.",
+    });
+    site.manifest.metadata.site.settings = Object.assign({}, beforeSettings, {
+      private: true,
+    });
+    webSite = await webSiteOf();
+    assert.equal("isAccessibleForFree" in webSite, false);
+    assert.equal("offers" in webSite, false);
+  } finally {
+    site.manifest.metadata.site.settings = beforeSettings;
+  }
+});
+
 test("getSiteMetadata preloads the active page's HTML, site-relative", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const page = site.manifest.items[0];

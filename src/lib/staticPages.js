@@ -46,6 +46,20 @@
 //   known. Nothing runs; they work without JavaScript and are what an agent
 //   or scanner reading the HTML finds. The front end removes them when it
 //   boots and registers the same tools itself (HAXCMSWebMCP.js).
+// - the same public tools are registered from a script the site serves
+//   itself (haxcms-webmcp.js, from shared/, with the site's remix terms),
+//   which every page loads with defer: agents get them before the front end
+//   loads, and a reader that only follows the site's own scripts finds them
+//   (the front end comes from a CDN). It withdraws when the front end takes
+//   over, so a tool name is only ever registered once. A site's own file of
+//   that name is never replaced, and then no page loads it.
+// - with a known address the static copy of .well-known/ard.json (the
+//   agent discovery catalog, getArdCatalog without the x/api entry) is
+//   returned too
+// - a drawn theme whose site-active-title drew the page's h1 in the theme's
+//   own shadow root gets a text copy of it as light DOM, in a slot no theme
+//   has (lightPageTitle): a reader that skips shadow roots finds the h1,
+//   while browsers render nothing new and assistive technology meets one h1
 // - the search page the search form opens (x/displays/search) is published
 //   as a page too, so it answers 200 on a static host
 // - the home page says where the site lives (<meta name="haxcms-base-path">,
@@ -98,10 +112,18 @@ const HTML_ALTERNATE_LINK =
 // have: llms.txt links x/api/v1/site/export/html (renderStaticPages returns
 // a static llms.txt), and .well-known/api-catalog advertises the x/api
 // OpenAPI documents (a static host has no API, so it ships none).
+// .well-known/ard.json lists the x/api OpenAPI document too (renderStaticPages
+// returns a static copy without it).
 const STATIC_HOST_LIVE_ONLY = Object.freeze([
   "llms.txt",
   ".well-known/api-catalog",
+  ".well-known/ard.json",
 ]);
+// the site's public WebMCP tools as a script served from the site itself
+// (shared/haxcms-webmcp.js with the site's remix terms filled in)
+const WEBMCP_FILE = "haxcms-webmcp.js";
+const WEBMCP_SOURCE = path.join(__dirname, "shared", WEBMCP_FILE);
+const WEBMCP_CONFIG = "/* haxcms-webmcp-config */ {}";
 // the front end's search route; the search_site form opens it
 const SEARCH_ROUTE = "x/displays/search";
 // where remix_site opens a copy of the site: HAXcms in the browser, which
@@ -299,6 +321,172 @@ function reflectedAttributes(reflected, written) {
     count++;
   }
   return out;
+}
+
+// the page title the theme drew, as light DOM a reader that doesn't attach
+// declarative shadow roots finds. Its slot is one no theme has, so a
+// browser never renders it and leaves it out of the accessibility tree: the
+// theme's own h1 stays the one people see and hear.
+const PAGE_TITLE_OPEN = '<h1 slot="haxcms-page-title" data-haxcms-page-title>';
+
+/**
+ * Markup with every <template>…</template> taken out, nested ones included
+ * (a shadow root's styles are not text a reader sees). Read tag by tag; an
+ * unclosed template drops the rest.
+ * @param {string} markup
+ * @returns {string}
+ */
+function outsideTemplates(markup) {
+  const lower = markup.toLowerCase();
+  let out = "";
+  let at = 0;
+  let depth = 0;
+  for (;;) {
+    const open = lower.indexOf("<template", at);
+    const close = lower.indexOf("</template>", at);
+    if (depth === 0) {
+      if (open === -1) {
+        return out + markup.substring(at);
+      }
+      out += markup.substring(at, open);
+      depth = 1;
+      at = open + "<template".length;
+      continue;
+    }
+    if (close === -1) {
+      return out;
+    }
+    if (open !== -1 && open < close) {
+      depth++;
+      at = open + "<template".length;
+    } else {
+      depth--;
+      at = close + "</template>".length;
+    }
+  }
+}
+
+/**
+ * The text of markup between its tags, read character by character: a tag
+ * is "<" followed by a letter, "/" or "!" up to the next ">"; a "<" that
+ * starts no tag (or one never closed) stays as text. Every "<" and ">" left
+ * is escaped, so the result can't open or close a tag, whatever it held.
+ * Entities stay as they were written.
+ * @param {string} markup
+ * @returns {string}
+ */
+function textOutsideTags(markup) {
+  let out = "";
+  let at = 0;
+  while (at < markup.length) {
+    const ch = markup.charAt(at);
+    if (ch === "<" && /[A-Za-z/!]/.test(markup.charAt(at + 1))) {
+      const close = markup.indexOf(">", at + 1);
+      if (close !== -1) {
+        at = close + 1;
+        continue;
+      }
+    }
+    if (ch === "<") {
+      out += "&lt;";
+    } else if (ch === ">") {
+      out += "&gt;";
+    } else {
+      out += ch;
+    }
+    at++;
+  }
+  return out;
+}
+
+/**
+ * Markup without the named elements and what they hold (script, style: not
+ * text a reader sees). Read tag by tag; an unclosed one drops the rest.
+ * @param {string} markup
+ * @param {string[]} names lowercase tag names
+ * @returns {string}
+ */
+function withoutElements(markup, names) {
+  let out = markup;
+  for (const name of names) {
+    const lower = out.toLowerCase();
+    let kept = "";
+    let at = 0;
+    for (;;) {
+      const open = lower.indexOf("<" + name, at);
+      if (open === -1) {
+        kept += out.substring(at);
+        break;
+      }
+      kept += out.substring(at, open);
+      const close = lower.indexOf("</" + name + ">", open);
+      if (close === -1) {
+        break;
+      }
+      at = close + name.length + 3;
+    }
+    out = kept;
+  }
+  return out;
+}
+
+/**
+ * haxtheweb/issues#3431: a drawn theme's page title lives in its declarative
+ * shadow root, which a reader that doesn't attach shadow roots (search and
+ * AI crawlers) skips, so for them the page has no h1. When the theme drew
+ * site-active-title's h1 in its own shadow root (not a nested one), the
+ * title's text is copied into the theme's light DOM as an h1 assigned to a
+ * slot no theme has (PAGE_TITLE_OPEN): the drawing is not changed, nothing
+ * new is shown, and assistive technology still meets one h1. Returns the
+ * markup to write after the shadow root, or "" when there is nothing to copy.
+ * The text keeps the markup's escaping; tags, scripts, styles and shadow
+ * roots inside the heading are left out.
+ * @param {string} shadow the theme's whole shadow root markup
+ * @returns {string}
+ */
+function lightPageTitle(shadow) {
+  if (typeof shadow !== "string") {
+    return "";
+  }
+  const holder = /<site-active-title(?:\s[^>]*)?>/i.exec(shadow);
+  if (!holder) {
+    return "";
+  }
+  // site-active-title is in the theme's own root: every shadow root opened
+  // before it but the theme's is closed again
+  const before = shadow.substring(0, holder.index);
+  const opened = (before.match(/<template\s[^>]*shadowrootmode/gi) || [])
+    .length;
+  const closed = (before.match(/<\/template>/gi) || []).length;
+  if (opened - closed !== 1) {
+    return "";
+  }
+  const from = holder.index + holder[0].length;
+  const holderEnd = shadow.indexOf("</site-active-title>", from);
+  const open = /<h1(?:\s[^>]*)?>/i.exec(shadow.substring(from));
+  if (!open || holderEnd === -1) {
+    return "";
+  }
+  const innerStart = from + open.index + open[0].length;
+  const end = shadow.indexOf("</h1>", innerStart);
+  if (end === -1 || end > holderEnd) {
+    return "";
+  }
+  const text = textOutsideTags(
+    withoutElements(outsideTemplates(shadow.substring(innerStart, end)), [
+      "script",
+      "style",
+    ]),
+  )
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // the text as the shadow root wrote it (already escaped; a stray "<" or
+  // ">" left by broken markup was escaped by textOutsideTags)
+  if (text === "") {
+    return "";
+  }
+  return PAGE_TITLE_OPEN + text + "</h1>";
 }
 
 /**
@@ -962,6 +1150,62 @@ function agentToolForms(searchAction, siteUrl, terms) {
   return markup + "</aside>";
 }
 
+/**
+ * The site's WebMCP script (shared/haxcms-webmcp.js) with its remix terms
+ * filled in: { allowed, link, license, conditions }, link only with a known
+ * address and a license that allows derivatives. "" when the source is
+ * missing. JSON keeps the values plain data; "<" is escaped as well.
+ */
+function webmcpScript(siteUrl, terms) {
+  let source = "";
+  try {
+    source = fs.readFileSync(WEBMCP_SOURCE, "utf8");
+  } catch {
+    return "";
+  }
+  if (source.indexOf(WEBMCP_CONFIG) === -1) {
+    return "";
+  }
+  let link = "";
+  if (siteUrl !== "" && terms.allowed) {
+    const url = new URL(REMIX_APP);
+    url.searchParams.set("remix", siteUrl);
+    link = url.href;
+  }
+  const config = JSON.stringify({
+    remix: {
+      allowed: link !== "",
+      link,
+      license: terms.license,
+      conditions: terms.conditions,
+    },
+  }).replace(/</g, "\\u003c");
+  return source.replace(WEBMCP_CONFIG, () => config);
+}
+
+/**
+ * The tag that loads the site's WebMCP script: from the site's address when
+ * it is known (right on any page, before any script runs), else from the
+ * site's root through the page's <base>.
+ */
+function webmcpScriptTag(basePath, known) {
+  const src = known ? basePath + "/" + WEBMCP_FILE : "./" + WEBMCP_FILE;
+  return (
+    '<script src="' +
+    escapeHtml(src) +
+    '" defer data-haxcms-webmcp-static></script>'
+  );
+}
+
+// put markup at the end of <head>; the page as it is without one
+function atHeadEnd(html, markup) {
+  const end = html.indexOf("</head>");
+  if (end === -1) {
+    return html;
+  }
+  return html.substring(0, end) + "  " + markup + "\n" + html.substring(end);
+}
+
 function readTemplate(site) {
   const candidates = [];
   if (site && site.siteDirectory) {
@@ -1021,7 +1265,9 @@ function readTemplate(site) {
  * Returns [{ path, html }] (paths relative to the site folder, "/"
  * separated): "index.html" first, then one "<slug>/index.html" per page,
  * each followed by that page's "<slug>.<format>" alternate files, then
- * "404.html" when the site's address is known, then "llms.txt". `html` is
+ * "404.html" when the site's address is known, then "llms.txt", then
+ * "haxcms-webmcp.js" (unless the site has its own file of that name), then
+ * ".well-known/ard.json" when the address is known. `html` is
  * the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
@@ -1067,11 +1313,19 @@ async function renderStaticPages(site, options = {}) {
     item && isItemPublished(item) && !regionIds.has(String(item.id));
   // the site's own address with a trailing "/", or "" when it is not known
   const siteUrl = domain === "" ? "" : trimTrailingSlashes(domain) + "/";
-  const tools = agentToolForms(
-    basePath + "/" + SEARCH_ROUTE,
-    siteUrl,
-    remixTerms(site.manifest.license),
-  );
+  const terms = remixTerms(site.manifest.license);
+  const tools = agentToolForms(basePath + "/" + SEARCH_ROUTE, siteUrl, terms);
+  // the same tools registered from a script the site serves itself; never
+  // over a file the site already has
+  let webmcp = "";
+  if (
+    !site.siteDirectory ||
+    !fs.existsSync(path.join(site.siteDirectory, WEBMCP_FILE))
+  ) {
+    webmcp = webmcpScript(siteUrl, terms);
+  }
+  const webmcpTag =
+    webmcp !== "" ? webmcpScriptTag(basePath, domain !== "") : "";
 
   const renderShell =
     typeof options.renderShell === "function" ? options.renderShell : null;
@@ -1142,6 +1396,8 @@ async function renderStaticPages(site, options = {}) {
       // the page content with its own elements drawn too, when the
       // renderer drew them; the page's markup as it is otherwise
       content: drawnContent(drawn.content),
+      // the page title's text as light DOM, never shown ("" when none)
+      title: lightPageTitle(markup),
     };
   }
 
@@ -1193,6 +1449,9 @@ async function renderStaticPages(site, options = {}) {
             ">" +
             shell.shadow +
             (shell.content !== null ? shell.content : content) +
+            // after the content, so no content element's place among its
+            // siblings changes (themes style :first-child and the like)
+            shell.title +
             tools +
             shell.closing +
             "</" +
@@ -1209,6 +1468,9 @@ async function renderStaticPages(site, options = {}) {
         html,
         staticPageBody(item, content) + tools,
       );
+    }
+    if (webmcpTag !== "") {
+      html = atHeadEnd(html, webmcpTag);
     }
     if (pagePath !== "") {
       html = insertBeforeShellScripts(html, staticRouteScript(pagePath));
@@ -1309,6 +1571,17 @@ async function renderStaticPages(site, options = {}) {
       html: site.getLLMSTxt(domain, { staticHost: true }),
     });
   }
+  if (webmcp !== "") {
+    pages.push({ path: WEBMCP_FILE, html: webmcp });
+  }
+  // the agent discovery catalog without the x/api entry (only with a known
+  // address: its identifiers are anchored to it)
+  if (domain !== "" && typeof site.getArdCatalog === "function") {
+    const ard = site.getArdCatalog(domain, { staticHost: true });
+    if (ard !== "") {
+      pages.push({ path: ".well-known/ard.json", html: ard });
+    }
+  }
   // a page file below the site root (menu/specials/index.html served at
   // /menu/specials/, menu/specials.html at /menu/specials) points its "./"
   // preload hints at the site root: the preload scanner fetches them from
@@ -1369,6 +1642,8 @@ module.exports = {
   REMIX_APP,
   SEARCH_ROUTE,
   STATIC_HOST_LIVE_ONLY,
+  WEBMCP_FILE,
+  lightPageTitle,
   remixTerms,
   renderStaticPages,
   staticPagePath,
