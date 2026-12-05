@@ -94,6 +94,92 @@ function getPreloadablePageLocation(page) {
 // Linked from every site's llms.txt for skills the site does not ship.
 const HAX_SKILL_CATALOG_URL =
   "https://raw.githubusercontent.com/haxtheweb/praw/stable/skills/index.json";
+// haxtheweb/issues#3131: agents stop reading an llms.txt past 100,000
+// characters, so the page list keeps to a budget (bytes of UTF-8, the same
+// count haxcms-php makes; never fewer than characters), leaving room for the
+// rest of the file and anything a build appends. Mirrors PHP
+// HAXCMSSite::LLMS_PAGES_BUDGET / llmsPageLines.
+const LLMS_PAGES_BUDGET = 75000;
+// the line that tells agents where the rest is, when the list was trimmed
+const LLMS_TRIMMED_NOTE =
+  "): This site is too large to list in full here; llms-full.txt has every page and sitemap.xml every address.";
+
+/**
+ * Each item's depth in the outline (0 for top level), by id, following
+ * parent links; a missing parent or a loop ends the walk.
+ * @param {Array} items site.json items
+ * @returns {Map<string, number>}
+ */
+function llmsOutlineDepths(items) {
+  const parentOf = new Map();
+  for (const item of Array.isArray(items) ? items : []) {
+    if (item && item.id != null) {
+      parentOf.set(
+        String(item.id),
+        item.parent != null && item.parent !== "" ? String(item.parent) : "",
+      );
+    }
+  }
+  const depths = new Map();
+  for (const id of parentOf.keys()) {
+    let depth = 0;
+    let at = parentOf.get(id);
+    const seen = new Set([id]);
+    while (at !== "" && parentOf.has(at) && !seen.has(at)) {
+      seen.add(at);
+      depth++;
+      at = parentOf.get(at);
+    }
+    depths.set(id, depth);
+  }
+  return depths;
+}
+
+/**
+ * The page list llms.txt carries: every page with its summary when that
+ * fits LLMS_PAGES_BUDGET; else every page by title alone; else the
+ * outline's top levels by title (as many whole levels as fit); else the
+ * first pages in outline order that fit. complete is false when anything
+ * (a summary or a page) was left out.
+ * @param {Array<{full: string, short: string, depth: number}>} entries
+ * @returns {{lines: string[], complete: boolean}}
+ */
+function llmsPageLines(entries) {
+  const size = (list) =>
+    list.reduce(
+      (total, line) => total + Buffer.byteLength(line, "utf8") + 1,
+      0,
+    );
+  const full = entries.map((entry) => entry.full);
+  if (size(full) <= LLMS_PAGES_BUDGET) {
+    return { lines: full, complete: true };
+  }
+  const short = entries.map((entry) => entry.short);
+  if (size(short) <= LLMS_PAGES_BUDGET) {
+    return { lines: short, complete: false };
+  }
+  const deepest = entries.reduce((max, entry) => Math.max(max, entry.depth), 0);
+  for (let depth = deepest - 1; depth >= 0; depth--) {
+    const kept = entries
+      .filter((entry) => entry.depth <= depth)
+      .map((entry) => entry.short);
+    if (size(kept) <= LLMS_PAGES_BUDGET) {
+      return { lines: kept, complete: false };
+    }
+  }
+  const first = [];
+  let total = 0;
+  for (const entry of entries) {
+    const add = Buffer.byteLength(entry.short, "utf8") + 1;
+    if (total + add > LLMS_PAGES_BUDGET) {
+      break;
+    }
+    first.push(entry.short);
+    total += add;
+  }
+  return { lines: first, complete: false };
+}
+
 // Minimal HTML entity decoding for llms.txt summaries (mirrors PHP
 // html_entity_decode for the entities authored content commonly contains).
 function decodeLLMSEntities(text = "") {
@@ -2121,6 +2207,10 @@ class HAXCMSSite {
     }
     let hasPages = false;
     const regionItemIds = this.getThemeRegionItemIds();
+    const depthOf = llmsOutlineDepths(
+      this.manifest && this.manifest.items ? this.manifest.items : [],
+    );
+    const entries = [];
     for (let key in items) {
       let item = items[key];
       if (!item || !item.location) {
@@ -2149,11 +2239,27 @@ class HAXCMSSite {
         "](" +
         this.getLLMSResourceURL(domain, markdownLocation) +
         ")";
+      const short = line;
       if (itemDescription != "") {
         line += ": " + itemDescription;
       }
-      lines.push(line);
+      entries.push({
+        full: line,
+        short,
+        depth: depthOf.get(String(item.id)) || 0,
+      });
       hasPages = true;
+    }
+    const pageList = llmsPageLines(entries);
+    for (let i = 0; i < pageList.lines.length; i++) {
+      lines.push(pageList.lines[i]);
+    }
+    if (!pageList.complete) {
+      lines.push(
+        "- [Every page](" +
+          this.getLLMSResourceURL(domain, "llms-full.txt") +
+          LLMS_TRIMMED_NOTE,
+      );
     }
     if (!hasPages) {
       lines.push(

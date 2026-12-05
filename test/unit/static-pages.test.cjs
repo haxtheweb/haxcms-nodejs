@@ -2108,3 +2108,60 @@ test("getArdCatalog writes the same bytes as haxcms-php", () => {
     fs.removeSync(dir);
   }
 });
+
+// agents stop reading llms.txt past 100,000 characters: the page list keeps
+// to a budget, dropping summaries, then deeper levels, and says where the
+// rest is
+test("llms.txt keeps a large site's page list under the budget agents read", async () => {
+  const before = site.manifest.items;
+  const pageSection = (text) =>
+    text.substring(text.indexOf("## Pages"), text.indexOf("## Optional"));
+  const make = (count, describe) => {
+    const items = [];
+    for (let i = 0; i < count; i++) {
+      const top = i % 10 === 0;
+      items.push({
+        id: "big-" + i,
+        indent: top ? 0 : 1,
+        location: "pages/big-" + i + "/index.html",
+        order: i,
+        parent: top ? null : "big-" + (i - (i % 10)),
+        title: "Page number " + i,
+        slug: "page-" + i,
+        description: describe
+          ? "A summary of page " + i + " ".repeat(1) + "x".repeat(200)
+          : "",
+        metadata: {},
+      });
+    }
+    return items;
+  };
+  try {
+    // small: everything, with summaries, and no note
+    site.manifest.items = make(20, true);
+    let text = site.getLLMSTxt("https://org.github.io/static-site/");
+    assert.equal(text.indexOf("too large to list"), -1);
+    assert.ok(text.indexOf("x".repeat(200)) !== -1);
+    // summaries don't fit: every page by title, then the note
+    site.manifest.items = make(600, true);
+    text = site.getLLMSTxt("https://org.github.io/static-site/");
+    assert.ok(Buffer.byteLength(pageSection(text), "utf8") < 80000);
+    assert.equal(text.indexOf("x".repeat(200)), -1);
+    assert.ok(text.indexOf("[Page number 599]") !== -1);
+    assert.ok(
+      text.indexOf(
+        "- [Every page](https://org.github.io/static-site/llms-full.txt): This site is too large to list in full here",
+      ) !== -1,
+    );
+    // titles don't fit either: the top level only
+    site.manifest.items = make(3000, false);
+    text = site.getLLMSTxt("https://org.github.io/static-site/");
+    assert.ok(Buffer.byteLength(pageSection(text), "utf8") < 80000);
+    assert.ok(text.indexOf("[Page number 2990]") !== -1);
+    assert.equal(text.indexOf("[Page number 2991]"), -1);
+    assert.ok(text.indexOf("too large to list") !== -1);
+    assert.ok(Buffer.byteLength(text, "utf8") < 90000);
+  } finally {
+    site.manifest.items = before;
+  }
+});
