@@ -1,6 +1,5 @@
 const { isLocked } = require("../../../lib/outlineUpkeep.js");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
-const filter_var = require("../../../lib/filter_var.js");
 const path = require("path");
 const { reserveSlugRoutes } = require("../../../lib/slugRules.js");
 const { stripTags } = require("../../../lib/phpStrings.js");
@@ -14,6 +13,7 @@ const {
   sanitizeHTMLForStorage,
   sanitizeURLValue,
   sanitizeMetadataValue,
+  sanitizeSettingText,
 } = require("../../../lib/sanitizeContent.js");
 const {
   getRequestHeaderValue,
@@ -270,9 +270,8 @@ async function saveNode(req, res) {
               data["attributes"]["developer-theme"] != ""
             ) {
               let themes = HAXCMS.getThemes();
-              let value = filter_var(
+              let value = sanitizeSettingText(
                 data["attributes"]["developer-theme"],
-                "FILTER_SANITIZE_STRING",
               );
               // support for removing the custom theme or applying none
               if (

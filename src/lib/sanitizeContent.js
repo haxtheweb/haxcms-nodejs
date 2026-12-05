@@ -363,6 +363,83 @@ function escapeHTMLAttribute(value, doubleEncode = true) {
     .replace(/'/g, "&#039;");
 }
 
+// Site settings (saveManifest, saveSeoSettings, saveAppearanceSettings and
+// the developer-theme page attribute). Each helper has a same-named twin in
+// haxcms-php SanitizeContent, and both read
+// test/fixtures/settings-value-vectors.json, so a setting is stored the same
+// way by either backend.
+
+// A request value as setting text: strings as sent, numbers in decimal,
+// true as "1" and false as "" (PHP's string cast), anything else (null,
+// arrays, objects) as "".
+function settingString(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  if (typeof value === "boolean") {
+    return value ? "1" : "";
+  }
+  return "";
+}
+
+/**
+ * Setting text (author name, description, tags, ids, palette...): escapes
+ * < > " ' and any & that does not already start an entity. Letters in any
+ * language are stored as typed, spaces are kept, and saving the same value
+ * again changes nothing ("Tom &amp; Jerry" stays as it is).
+ */
+function sanitizeSettingText(value) {
+  return escapeHTMLAttribute(settingString(value), false);
+}
+
+/**
+ * Setting URL characters, the same as PHP's
+ * filter_var($value, FILTER_SANITIZE_URL): keeps ASCII letters, digits and
+ * $-_.+!*'(),{}|\^~[]`<>#%";/?:@&= and removes everything else (spaces,
+ * control and non-ASCII characters). Callers still pass the result through
+ * sanitizeURLValue for the protocol allowlist.
+ */
+function sanitizeURLChars(value) {
+  return settingString(value).replace(
+    /[^A-Za-z0-9$\-_.+!*'(),{}|\\^~[\]`<>#%";/?:@&=]/g,
+    "",
+  );
+}
+
+/**
+ * Setting email, the same as PHP's filter_var($value, FILTER_SANITIZE_EMAIL):
+ * keeps ASCII letters, digits and !#$%&'*+-=?^_`{|}~@.[] and removes
+ * everything else.
+ */
+function sanitizeEmailChars(value) {
+  return settingString(value).replace(
+    /[^A-Za-z0-9!#$%&'*+\-=?^_`{|}~@.[\]]/g,
+    "",
+  );
+}
+
+/**
+ * Setting on/off flag, the same as PHP's
+ * filter_var($value, FILTER_VALIDATE_BOOLEAN): true for true, 1 and the
+ * strings "1", "true", "on", "yes" (any case, surrounding spaces, tabs and
+ * newlines ignored); false for everything else.
+ */
+function settingBoolean(value) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value !== "string" && typeof value !== "number") {
+    return false;
+  }
+  const text = settingString(value)
+    .replace(/^[ \t\n\r\v]+|[ \t\n\r\v]+$/g, "")
+    .toLowerCase();
+  return text === "1" || text === "true" || text === "on" || text === "yes";
+}
+
 function escapeXMLValue(value) {
   return (
     String(value === null || value === undefined ? "" : value)
@@ -812,4 +889,9 @@ module.exports = {
   sanitizeMetadataValue,
   escapeHTMLAttribute,
   escapeXMLValue,
+  settingString,
+  sanitizeSettingText,
+  sanitizeURLChars,
+  sanitizeEmailChars,
+  settingBoolean,
 };

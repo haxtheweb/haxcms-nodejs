@@ -13,7 +13,6 @@ const {
   isAllRightsReserved,
 } = require("./licenses.js");
 const { discoverConfigPath } = require("./discoverConfigPath.js");
-const filter_var = require("./filter_var.js");
 const {
   applyManagedPolicy,
   getManagedFilePolicy,
@@ -2850,7 +2849,7 @@ class HAXCMSSite {
       } catch {
         return "";
       }
-      return filter_var(raw);
+      return raw;
     }
   }
   /**
@@ -6318,7 +6317,7 @@ class HAXCMSClass {
           "utf8",
         );
         if (vFile) {
-          return filter_var(vFile);
+          return vFile;
         }
       }
     }
