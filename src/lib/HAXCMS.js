@@ -3356,6 +3356,13 @@ class HAXCMSSite {
       title = this.manifest.title;
       siteTitle = this.manifest.title;
     }
+    // a page named the same as its site (usually the homepage) gets the
+    // site title once, never "Site | Site"; kept the same in haxcms-php
+    else if (
+      String(page.title).trim() === String(this.manifest.title || "").trim()
+    ) {
+      siteTitle = this.manifest.title;
+    }
     if (
       this.manifest.metadata.theme &&
       this.manifest.metadata.theme.variables &&
