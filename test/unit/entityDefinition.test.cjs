@@ -109,7 +109,7 @@ describe('EntityDefinition — Phase 1 (#3043)', () => {
     assert.equal(def.getStorageType(), 'jos')
     // site is jos (non-datastore) => read-only + not implemented this plan.
     assert.equal(def.isReadOnly(), true)
-    assert.equal(def.isImplemented(), false)
+    assert.equal(def.isImplemented(), true)
     assert.deepEqual(def.getEndpoints(), ['/system/api/v1/sites'])
     // site declares no filterable/sortable fields in entities.yaml.
     assert.deepEqual(def.getFilterableFields(), [])
@@ -142,7 +142,7 @@ describe('EntityDefinition — Phase 1 (#3043)', () => {
     assert.deepEqual(descriptor.uniqueKeys, ['id', 'slug'])
     assert.deepEqual(descriptor.requiredFields, ['id', 'title', 'slug', 'location'])
     assert.equal(descriptor.storage.type, 'jos.items')
-    assert.equal(descriptor.storage.enabled, false)
+    assert.equal(descriptor.storage.enabled, true)
     assert.ok(descriptor.endpoints.indexOf('/x/api/v1/items') !== -1)
     assert.ok(descriptor.supportedOperations.indexOf('load') !== -1)
     assert.equal(descriptor.enabled, true)

@@ -111,11 +111,11 @@ describe('EntityRegistry — Phase 1 (#3043)', () => {
 
   const READ_ONLY_STATES = [
     ['file', false, true],
-    ['item', true, false],
-    ['theme', true, false],
-    ['skeleton', true, false],
-    ['site', true, false],
-    ['system', true, false],
+    ['item', true, true],
+    ['theme', true, true],
+    ['skeleton', true, true],
+    ['site', true, true],
+    ['system', true, true],
   ]
 
   for (const [type, expectedReadOnly, expectedImplemented] of READ_ONLY_STATES) {

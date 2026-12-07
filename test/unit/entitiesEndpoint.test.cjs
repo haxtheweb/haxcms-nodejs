@@ -243,7 +243,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.deepEqual(themeEntity.uniqueKeys, ["element"]);
       assert.deepEqual(themeEntity.requiredFields, ["element"]);
       assert.equal(themeEntity.storage.type, "webcomponent");
-      assert.equal(themeEntity.storage.enabled, false);
+      assert.equal(themeEntity.storage.enabled, true);
       assert.equal(themeEntity.storage.source, "themeSettings");
       assert.deepEqual(themeEntity.endpoints, ["/system/api/v1/themes"]);
       assert.equal(themeEntity.enabled, true);

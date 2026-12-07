@@ -2779,6 +2779,37 @@ test("system API conformance for skeleton resource semantics", async (t) => {
   }
 
   await t.test(
+    "systemEntityRecordsGet / systemEntityRecordGet read entity records with a bearer token (#3055)",
+    async () => {
+      const list = await assertSystemReadBearerOnlyAccess(
+        "systemEntityRecordsGet",
+        { pathParams: { type: "system" } },
+      );
+      assert.equal(list.bodyJson.data.type, "system");
+      assert.equal(list.bodyJson.data.count, 1);
+      const one = await assertSystemReadBearerOnlyAccess(
+        "systemEntityRecordGet",
+        { pathParams: { type: "system", key: "haxcms" } },
+      );
+      assert.equal(one.bodyJson.data.name, "haxcms");
+      const missing = await invokeSystemOperation(
+        runtime,
+        "systemEntityRecordsGet",
+        {
+          pathParams: { type: "item" },
+          headers: getBearerAuthHeaders(runtime),
+        },
+      );
+      assert.equal(missing.status, 404);
+      assertSystemSchemaConformance(
+        runtime,
+        "systemEntityRecordsGet",
+        404,
+        missing,
+      );
+    },
+  );
+  await t.test(
     "skeleton operations declare bearer security; writes also require user token header",
     async () => {
       const allOps = skeletonReadOps.concat(skeletonWriteOps);
@@ -3239,7 +3270,7 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
         "Expected storage block on system descriptor",
       );
       assert.equal(systemDescriptor.storage.type, "config");
-      assert.equal(systemDescriptor.storage.enabled, false);
+      assert.equal(systemDescriptor.storage.enabled, true);
     },
   );
   await t.test("systemEntitiesPost enforces user token on read", async () => {
