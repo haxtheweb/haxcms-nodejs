@@ -78,7 +78,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       };
     }
 
-    test("returns merged set matching entities.yaml (6 types)", async () => {
+    test("returns merged set matching entities.yaml (8 types)", async () => {
       const req = makeSiteReq();
       const res = mockRes();
       await entities(req, res);
@@ -86,9 +86,9 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.ok(res.body);
       const data = res.body.data;
       assert.ok(data);
-      assert.equal(data.count, 6);
+      assert.equal(data.count, 8);
       assert.ok(Array.isArray(data.entities));
-      assert.equal(data.entities.length, 6);
+      assert.equal(data.entities.length, 8);
       const types = data.entities.map((e) => e.type);
       for (const expected of KNOWN_TYPES) {
         assert.ok(
@@ -108,14 +108,21 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.equal(data.count, 2);
     });
 
-    test("scope=system filters to theme, skeleton, site, system", async () => {
+    test("scope=system filters to config, plugin, theme, skeleton, site, system", async () => {
       const req = makeSiteReq({ scope: "system" });
       const res = mockRes();
       await entities(req, res);
       const data = res.body.data;
       const types = data.entities.map((e) => e.type).sort();
-      assert.deepEqual(types, ["site", "skeleton", "system", "theme"]);
-      assert.equal(data.count, 4);
+      assert.deepEqual(types, [
+        "config",
+        "plugin",
+        "site",
+        "skeleton",
+        "system",
+        "theme",
+      ]);
+      assert.equal(data.count, 6);
     });
 
     test("file descriptor shape matches extended EntityDescriptor", async () => {
@@ -176,7 +183,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       };
     }
 
-    test("returns merged set matching entities.yaml (6 types)", async () => {
+    test("returns merged set matching entities.yaml (8 types)", async () => {
       const req = makeSystemReq();
       const res = mockRes();
       await systemEntities(req, res);
@@ -184,9 +191,9 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.ok(res.body);
       const data = res.body.data;
       assert.ok(data);
-      assert.equal(data.count, 6);
+      assert.equal(data.count, 8);
       assert.ok(Array.isArray(data.entities));
-      assert.equal(data.entities.length, 6);
+      assert.equal(data.entities.length, 8);
       const types = data.entities.map((e) => e.type);
       for (const expected of KNOWN_TYPES) {
         assert.ok(
@@ -206,14 +213,21 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.equal(data.count, 2);
     });
 
-    test("scope=system filters to theme, skeleton, site, system", async () => {
+    test("scope=system filters to config, plugin, theme, skeleton, site, system", async () => {
       const req = makeSystemReq({ scope: "system" });
       const res = mockRes();
       await systemEntities(req, res);
       const data = res.body.data;
       const types = data.entities.map((e) => e.type).sort();
-      assert.deepEqual(types, ["site", "skeleton", "system", "theme"]);
-      assert.equal(data.count, 4);
+      assert.deepEqual(types, [
+        "config",
+        "plugin",
+        "site",
+        "skeleton",
+        "system",
+        "theme",
+      ]);
+      assert.equal(data.count, 6);
     });
 
     test("theme descriptor shape matches extended EntityDescriptor", async () => {
@@ -229,7 +243,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.deepEqual(themeEntity.uniqueKeys, ["element"]);
       assert.deepEqual(themeEntity.requiredFields, ["element"]);
       assert.equal(themeEntity.storage.type, "webcomponent");
-      assert.equal(themeEntity.storage.enabled, false);
+      assert.equal(themeEntity.storage.enabled, true);
       assert.equal(themeEntity.storage.source, "themeSettings");
       assert.deepEqual(themeEntity.endpoints, ["/system/api/v1/themes"]);
       assert.equal(themeEntity.enabled, true);
@@ -367,11 +381,18 @@ describe("/x/api/v1/entities listing scope (#3220)", () => {
     const merged = mockRes();
     await entities(req({}, signedIn, headers), merged);
     assert.equal(merged.statusCode, 200);
-    assert.equal(merged.body.data.count, 6);
+    assert.equal(merged.body.data.count, 8);
     const system = mockRes();
     await entities(req({ scope: "system" }, signedIn, headers), system);
     const types = system.body.data.entities.map((e) => e.type).sort();
-    assert.deepEqual(types, ["site", "skeleton", "system", "theme"]);
+    assert.deepEqual(types, [
+      "config",
+      "plugin",
+      "site",
+      "skeleton",
+      "system",
+      "theme",
+    ]);
   });
 
   test("the site spec lets anonymous callers in and names the site token", () => {

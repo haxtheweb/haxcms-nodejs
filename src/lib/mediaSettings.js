@@ -1,5 +1,6 @@
-const fs = require("fs-extra");
 const path = require("path");
+const EntityRegistry = require("./EntityRegistry.js");
+const ConfigStorage = require("./ConfigStorage.js");
 
 const MIN_JPEG_QUALITY = 1;
 const MAX_JPEG_QUALITY = 100;
@@ -210,46 +211,49 @@ function hasSupportedMediaSettingsPayload(input = {}) {
   );
 }
 
+// media.json is the first config entity (haxtheweb/issues#3467): the same
+// file as before, read and written through ConfigStorage, so the write is
+// now atomic and the path comes from the one storage resolver.
+function mediaConfigStorage(haxcms) {
+  const definition = new EntityRegistry().getDefinition("config");
+  return new ConfigStorage(definition, {
+    systemDirectory: path.dirname(
+      path.dirname(getMediaSettingsFilePath(haxcms)),
+    ),
+  });
+}
+
 async function readMediaSettings(haxcms) {
-  const filePath = getMediaSettingsFilePath(haxcms);
-  let existing = {};
-  if (await fs.pathExists(filePath)) {
-    try {
-      existing = JSON.parse(await fs.readFile(filePath, "utf8"));
-    } catch {
-      existing = {};
-    }
-  }
-  return normalizeMediaSettings(existing);
+  const existing = mediaConfigStorage(haxcms).read("media");
+  return normalizeMediaSettings(existing === null ? {} : existing);
 }
 
 async function writeMediaSettings(haxcms, settings = {}) {
-  const filePath = getMediaSettingsFilePath(haxcms);
   const source =
     settings && typeof settings === "object" && !Array.isArray(settings)
       ? settings
       : {};
-  const nextSettings = await readMediaSettings(haxcms);
-  if (Object.prototype.hasOwnProperty.call(source, "jpegQuality")) {
-    nextSettings.jpegQuality = normalizeJpegQuality(source.jpegQuality);
-  }
-  if (Object.prototype.hasOwnProperty.call(source, "maxUploadSizeMb")) {
-    nextSettings.maxUploadSizeMb = normalizeMaxUploadSizeMb(
-      source.maxUploadSizeMb,
+  // load, change and save in one step, so two saves never lose each
+  // other's fields
+  return mediaConfigStorage(haxcms).update("media", (existing) => {
+    const nextSettings = normalizeMediaSettings(
+      existing === null ? {} : existing,
     );
-  }
-  if (Object.prototype.hasOwnProperty.call(source, "acceptedFormats")) {
-    nextSettings.acceptedFormats = normalizeAcceptedFormats(
-      source.acceptedFormats,
-    );
-  }
-  await fs.ensureDir(path.dirname(filePath));
-  await fs.writeFile(
-    filePath,
-    `${JSON.stringify(nextSettings, null, 2)}\n`,
-    "utf8",
-  );
-  return nextSettings;
+    if (Object.prototype.hasOwnProperty.call(source, "jpegQuality")) {
+      nextSettings.jpegQuality = normalizeJpegQuality(source.jpegQuality);
+    }
+    if (Object.prototype.hasOwnProperty.call(source, "maxUploadSizeMb")) {
+      nextSettings.maxUploadSizeMb = normalizeMaxUploadSizeMb(
+        source.maxUploadSizeMb,
+      );
+    }
+    if (Object.prototype.hasOwnProperty.call(source, "acceptedFormats")) {
+      nextSettings.acceptedFormats = normalizeAcceptedFormats(
+        source.acceptedFormats,
+      );
+    }
+    return nextSettings;
+  });
 }
 
 module.exports = {

@@ -2779,6 +2779,37 @@ test("system API conformance for skeleton resource semantics", async (t) => {
   }
 
   await t.test(
+    "systemEntityRecordsGet / systemEntityRecordGet read entity records with a bearer token (#3055)",
+    async () => {
+      const list = await assertSystemReadBearerOnlyAccess(
+        "systemEntityRecordsGet",
+        { pathParams: { type: "system" } },
+      );
+      assert.equal(list.bodyJson.data.type, "system");
+      assert.equal(list.bodyJson.data.count, 1);
+      const one = await assertSystemReadBearerOnlyAccess(
+        "systemEntityRecordGet",
+        { pathParams: { type: "system", key: "haxcms" } },
+      );
+      assert.equal(one.bodyJson.data.name, "haxcms");
+      const missing = await invokeSystemOperation(
+        runtime,
+        "systemEntityRecordsGet",
+        {
+          pathParams: { type: "item" },
+          headers: getBearerAuthHeaders(runtime),
+        },
+      );
+      assert.equal(missing.status, 404);
+      assertSystemSchemaConformance(
+        runtime,
+        "systemEntityRecordsGet",
+        404,
+        missing,
+      );
+    },
+  );
+  await t.test(
     "skeleton operations declare bearer security; writes also require user token header",
     async () => {
       const allOps = skeletonReadOps.concat(skeletonWriteOps);
@@ -3204,8 +3235,8 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
       // #3043: both /x/api/v1/entities and /system/api/v1/entities now source
       // from the single merged entities.yaml registry (EntityRegistry).
       // The old hand-maintained integration descriptor is no longer present;
-      // the response now contains the 6 registry types: file, item, theme,
-      // skeleton, site, system.
+      // the response now contains the 8 registry types: file, item, theme,
+      // skeleton, site, system, config, plugin.
       const types = result.bodyJson.data.entities.map(
         (entity) => entity && entity.type,
       );
@@ -3224,8 +3255,8 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
       }
       assert.equal(
         result.bodyJson.data.count,
-        6,
-        "Expected 6 entity descriptors from the merged registry",
+        8,
+        "Expected 8 entity descriptors from the merged registry",
       );
       // Verify the system entity descriptor has the extended EntityDescriptor
       // shape (storage block + scope).
@@ -3239,7 +3270,7 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
         "Expected storage block on system descriptor",
       );
       assert.equal(systemDescriptor.storage.type, "config");
-      assert.equal(systemDescriptor.storage.enabled, false);
+      assert.equal(systemDescriptor.storage.enabled, true);
     },
   );
   await t.test("systemEntitiesPost enforces user token on read", async () => {

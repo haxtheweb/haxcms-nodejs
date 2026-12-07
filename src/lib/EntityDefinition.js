@@ -149,7 +149,13 @@ class EntityDefinition {
   // writable; every other storage.type (jos.items/webcomponent/file/jos/
   // config) is read-only. This drives the save()/delete() guard on Entity.
   isReadOnly() {
-    return this.getStorageType() !== 'datastore';
+    const type = this.getStorageType();
+    if (type === 'datastore') {
+      return false;
+    }
+    // a config entity stores its own documents unless it is a view of an
+    // existing store (a storage.source, like the system entity)
+    return !(type === 'config' && !this.getStorageBlock().source);
   }
 
   // Build/return the storage adapter for this definition. If the registry

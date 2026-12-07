@@ -248,6 +248,18 @@ addRouteHandler(
 addRouteHandler(
   SystemRoutesMap,
   "get",
+  "entities/:type",
+  settingsRoutes.systemEntityRecords,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "entities/:type/:key",
+  settingsRoutes.systemEntityRecords,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
   "schemas",
   settingsRoutes.systemSchemas,
 );

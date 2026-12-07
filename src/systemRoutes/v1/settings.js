@@ -19,6 +19,7 @@ const getLanguageRoute = require('./routes/getLanguage.js');
 const languageTranslationsRoute = require('./routes/languageTranslations.js');
 const systemVersionRoute = require('./routes/systemVersion.js');
 const systemEntitiesRoute = require('./routes/systemEntities.js');
+const systemEntityRecordsRoute = require('./routes/systemEntityRecords.js');
 const systemSchemasRoute = require('./routes/systemSchemas.js');
 
 function ensureRequestQuery(req) {
@@ -190,6 +191,10 @@ async function systemEntities(req, res, next) {
   return systemEntitiesRoute(req, res, next);
 }
 
+async function systemEntityRecords(req, res, next) {
+  return systemEntityRecordsRoute(req, res, next);
+}
+
 async function systemSchemas(req, res, next) {
   return systemSchemasRoute(req, res, next);
 }
@@ -199,6 +204,7 @@ module.exports = {
   systemStatus,
   systemVersion,
   systemEntities,
+  systemEntityRecords,
   systemSchemas,
   getApiKeys,
   configurationApiKeys,

@@ -1,7 +1,5 @@
-const fs = require("fs-extra");
-const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
-const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
+const { listSiteRecords } = require("../../../lib/siteRecords.js");
 /**
  * @OA\Get(
  *    path="/listSites",
@@ -26,50 +24,7 @@ async function listSites(req, res) {
     items: [],
   };
   // Loop through all the files in the temp directory
-  if (!fs.existsSync(path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory))) {
-    fs.mkdirSync(path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory));
-  }
-  const files = fs.readdirSync(
-    path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory),
-  );
-  // Need to use a for loop to remain syncronous
-  for (const item of files) {
-    const stat = fs.statSync(
-      path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory, item),
-    );
-    if (stat.isDirectory() && item != ".git") {
-      try {
-        let site = JSON.parse(
-          await fs.readFileSync(
-            path.join(
-              HAXCMS.HAXCMS_ROOT,
-              `${HAXCMS.sitesDirectory}/${item}/site.json`,
-            ),
-            "utf8",
-          ),
-        );
-        site.location = `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${item}/`;
-        site.slug = `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${item}/`;
-        site.metadata.pageCount = site.items.length;
-        // what needs attention, for the workbench (haxtheweb/issues#3455)
-        const pageCheck = pageCheckStatus.summarize(
-          pageCheckStatus.readRecord(HAXCMS.configDirectory, site.id),
-          site.items,
-        );
-        if (pageCheck) {
-          if (!site.metadata.site || typeof site.metadata.site !== "object") {
-            site.metadata.site = {};
-          }
-          site.metadata.site.status = { pageCheck: pageCheck };
-        }
-        delete site.items;
-        returnData.items.push(site);
-      } catch {
-        // something without a site.json
-        //console.error(err);
-      }
-    }
-  }
+  returnData.items = listSiteRecords(HAXCMS);
   res.send({
     status: 200,
     data: returnData,
