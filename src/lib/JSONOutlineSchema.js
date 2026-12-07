@@ -466,11 +466,7 @@ class JSONOutlineSchema {
     // which pages later feeds and saves list first among pages that share
     // an order
     const byOrder = Array.isArray(items) ? items.slice() : Object.values(items);
-    byOrder.sort(function (a, b) {
-      // a signed numeric comparator (<0, 0, >0), as PHP's usort expects; a
-      // boolean return would never sort below 0, so children kept file order
-      return a.order - b.order;
-    });
+    byOrder.sort(compareByOrder);
     const childIndex = byOrder.every(
       (item) => item && typeof item.id === "string",
     )
@@ -507,9 +503,7 @@ class JSONOutlineSchema {
           }
         }
         // sort the kids
-        children.sort(function (a, b) {
-          return a.order - b.order;
-        });
+        children.sort(compareByOrder);
         // only walk deeper if there were children for this page
         if (children.length > 0) {
           this.orderRecurse(children, sorted, idList);
@@ -563,14 +557,35 @@ class JSONOutlineSchema {
         if (indexed && indexed.length > 0) {
           // copy before sorting: the index is shared across the walk
           const children = indexed.slice();
-          children.sort(function (a, b) {
-            return a.order - b.order;
-          });
+          children.sort(compareByOrder);
           this.orderRecurseIndexed(children, sorted, placed, childIndex);
         }
       }
     }
   }
+}
+// A page's order as a number for sorting: a number or a numeric string
+// counts as itself, anything else (missing, null, "x", true) counts as 0.
+// haxcms-php JSONOutlineSchema::orderValue keeps the same rule, so pages
+// with an unusable order land in the same place on both backends and on
+// every Node version (a comparator that answered NaN let the engine decide).
+const NUMERIC_ORDER =
+  /^[ \t\n\r\v\f]*[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \t\n\r\v\f]*$/;
+function orderValue(order) {
+  if (typeof order === "number") {
+    return Number.isFinite(order) ? order : 0;
+  }
+  if (typeof order === "string" && NUMERIC_ORDER.test(order)) {
+    const value = Number(order);
+    return Number.isFinite(value) ? value : 0;
+  }
+  return 0;
+}
+// signed comparator (<0, 0, >0) by order; equal orders keep their place
+function compareByOrder(a, b) {
+  const aOrder = orderValue(a.order);
+  const bOrder = orderValue(b.order);
+  return aOrder === bOrder ? 0 : aOrder < bOrder ? -1 : 1;
 }
 function normalizeInteger(value) {
   if (typeof value === "string" && /^-?[0-9]+$/.test(value.trim())) {
@@ -625,4 +640,6 @@ JSONOutlineSchema.TOP_LEVEL_KEYS = Object.freeze([
   "metadata",
   "location",
 ]);
+// the sort rule, shared with haxcms-php (test/fixtures/outline-order-vectors.json)
+JSONOutlineSchema.orderValue = orderValue;
 module.exports = JSONOutlineSchema;

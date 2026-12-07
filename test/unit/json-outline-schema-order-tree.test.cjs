@@ -51,7 +51,10 @@ test("orderTree leaves the array it is given in its order", () => {
 // The reference below is the pre-change orderTree/orderRecurse, apart from
 // being free functions and using native sort and a loose includes where it
 // used locutus' usort and !array_search (php-strings-parity.test.cjs holds
-// those to locutus' recorded output).
+// those to locutus' recorded output), and comparing orders with
+// JSONOutlineSchema.orderValue: a missing or non-numeric order now sorts as 0
+// (outline-order-parity.test.cjs), where a NaN comparison used to let the
+// JavaScript engine decide.
 // ---------------------------------------------------------------------------
 function usort(list, comparator) {
   list.sort(comparator);
@@ -75,7 +78,10 @@ function referenceOrderRecurse(manifestItems, currentItems, sorted, idList) {
         }
       }
       usort(children, function (a, b) {
-        return a.order - b.order;
+        return (
+          JSONOutlineSchema.orderValue(a.order) -
+          JSONOutlineSchema.orderValue(b.order)
+        );
       });
       if (children.length > 0) {
         referenceOrderRecurse(manifestItems, children, sorted, idList);
@@ -87,7 +93,10 @@ function referenceOrderTree(manifestItems, items) {
   let sorted = [];
   const byOrder = Array.isArray(items) ? items.slice() : Object.values(items);
   usort(byOrder, function (a, b) {
-    return a.order - b.order;
+    return (
+      JSONOutlineSchema.orderValue(a.order) -
+      JSONOutlineSchema.orderValue(b.order)
+    );
   });
   referenceOrderRecurse(manifestItems, byOrder, sorted, []);
   if (sorted.length == items.length) {
