@@ -311,6 +311,25 @@ const {
 } = require("./sanitizePageMetadata.js");
 const { readDefaultStarterItems } = require("./skeletonSettings.js");
 const { normalizeSameAsList } = require("./sameAs.js");
+/**
+ * Whether a describe.before result is still a schema.org graph core can
+ * write: a list of plain objects that each have an @type (spec/06)
+ * @param {*} graph
+ * @returns {boolean}
+ */
+function isDescribedGraph(graph) {
+  return (
+    Array.isArray(graph) &&
+    graph.every(
+      (node) =>
+        node !== null &&
+        typeof node === "object" &&
+        !Array.isArray(node) &&
+        typeof node["@type"] === "string" &&
+        node["@type"] !== "",
+    )
+  );
+}
 // Security (SEC-EXEC): argument-array git calls (no shell string)
 const execFile = util.promisify(child_process.execFile);
 // scrypt parameters for stored password hashes (hashPassword / verify*)
@@ -1691,6 +1710,23 @@ class HAXCMSSite {
       if (scope === "parent") {
         return true;
       }
+      // DRAFT plugin platform: git.before.commit / git.after.commit (spec/06). A veto leaves the work tree
+      // uncommitted; the message a hook returns is not used, so plugin text never reaches git.
+      const pluginSystem = require("./plugins/pluginSystem.js");
+      const pluginCommit = {
+        siteId: this.manifest && this.manifest.id ? this.manifest.id : null,
+        message: safeMsg,
+        files: [],
+        author: null,
+      };
+      const pluginPre = await pluginSystem.event(
+        this,
+        "git.before.commit",
+        pluginCommit,
+      );
+      if (pluginPre.veto) {
+        return true;
+      }
       const git = new GitPlus({
         dir: this.siteDirectory,
         cliVersion: await this.gitTest(),
@@ -1712,6 +1748,7 @@ class HAXCMSSite {
       } finally {
         restoreGitIdentity();
       }
+      await pluginSystem.event(this, "git.after.commit", pluginCommit);
       // commit should execute the automatic push flag if it's on
       if (
         this.manifest.metadata.site.git.autoPush &&
@@ -2109,6 +2146,21 @@ class HAXCMSSite {
         }
       } catch {
         // never hard fail a save on the discovery catalog
+      }
+    }
+    // DRAFT plugin platform: rebuild.before / rebuild.after so plugins write their managed files
+    // (https://github.com/haxtheweb/haxcms-plugins/pull/15). A plugin failure never fails the save.
+    if (process.env.HAXCMS_PLUGINS !== "off" && !this.__pluginRebuilding) {
+      this.__pluginRebuilding = true;
+      try {
+        await require("./plugins/pluginSystem.js").rebuild(
+          this,
+          format || "save",
+        );
+      } catch {
+        // logged by the plugin engine; core keeps going
+      } finally {
+        this.__pluginRebuilding = false;
       }
     }
   }
@@ -3531,6 +3583,7 @@ class HAXCMSSite {
     domain = null,
     cdn = "",
     canonicalPath = "",
+    mode = "dynamic",
   ) {
     const escapeHtml = (value) => escapeHTMLAttribute(value);
     const sanitizeUrl = (value) => sanitizeURLValue(value, "");
@@ -4340,6 +4393,41 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
       }
       jsonLdGraph.push(webPageNode);
     }
+    // describe.before (spec/06): plugins say what the site sells (a Service
+    // or Product with its own Offer) or how it can be read (a paywall changes
+    // the free-access flag and Offer). Core keeps their graph only while it is
+    // a list of typed nodes, and writes it escaped below either way
+    const pluginSystem = require("./plugins/pluginSystem.js");
+    const describeSubject = {
+      siteId: this.manifest && this.manifest.id ? this.manifest.id : null,
+      page: page && page.id ? { id: page.id, slug: page.slug || null } : null,
+      mode: mode,
+      private: !!(
+        this.manifest.metadata.site.settings &&
+        this.manifest.metadata.site.settings.private
+      ),
+      graph: jsonLdGraph,
+    };
+    const described = await pluginSystem.alter(
+      this,
+      "describe.before",
+      describeSubject,
+    );
+    if (described !== describeSubject) {
+      if (isDescribedGraph(described && described.graph)) {
+        jsonLdGraph = described.graph;
+      } else {
+        await pluginSystem.log(
+          this,
+          "warn",
+          "describe.before: a hook returned a graph that is not a list of typed nodes; core's graph is used",
+        );
+      }
+    }
+    await pluginSystem.event(this, "describe.after", {
+      ...describeSubject,
+      graph: jsonLdGraph,
+    });
     if (jsonLdGraph.length > 0) {
       let jsonLdMetadata = {
         "@context": "https://schema.org",
