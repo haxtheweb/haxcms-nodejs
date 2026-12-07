@@ -1193,6 +1193,24 @@ test("getSiteMetadata renders head tags, structured data, and social metadata", 
   assert.ok(metadata.indexOf("robots") !== -1);
 });
 
+test("getSiteMetadata titles a page named like its site once, not 'Site | Site'", async () => {
+  const site = await HAXCMS.loadSite("unit-import");
+  const page = site.manifest.items[0];
+  const before = page.title;
+  try {
+    page.title = ` ${site.manifest.title} `;
+    const metadata = await site.getSiteMetadata(page, "https://unit.example");
+    const match = metadata.match(/<title>([\s\S]*?)<\/title>/);
+    assert.ok(match, "title present");
+    assert.equal(match[1].indexOf(" | "), -1);
+    page.title = "Another page";
+    const other = await site.getSiteMetadata(page, "https://unit.example");
+    assert.ok(other.indexOf(" | Another page</title>") !== -1);
+  } finally {
+    page.title = before;
+  }
+});
+
 test("getSiteMetadata publishes site and author sameAs in JSON-LD (#3367)", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const page = site.manifest.items[0];
