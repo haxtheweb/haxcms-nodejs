@@ -95,6 +95,7 @@ const {
 } = require("./systemRoutes/v1/routes/connectionSettings.js");
 const { isDashboardRoutePath } = require("./lib/dashboardRoutes.js");
 const { legacySlugMatches } = require("./lib/slugRules.js");
+const siteWriteLock = require("./lib/siteWriteLock.js");
 const {
   createRequestCommitContext,
   runWithCommitContext,
@@ -2304,15 +2305,37 @@ const appReady = systemStructureContext().then((site) => {
           }
           // haxtheweb/issues#3191: commits made by this request carry its
           // actor + operationId + txn
-          return runCommitScopedHandler(
-            req,
-            "site",
-            siteMethod,
-            siteRoute,
-            siteRouteRegistry[siteMethod][siteRoute],
-            res,
-            next,
+          const runSiteRoute = () =>
+            runCommitScopedHandler(
+              req,
+              "site",
+              siteMethod,
+              siteRoute,
+              siteRouteRegistry[siteMethod][siteRoute],
+              res,
+              next,
+            );
+          if (siteWriteLock.isReadMethod(siteMethod)) {
+            return runSiteRoute();
+          }
+          // haxtheweb/issues#3466: one write at a time per site
+          const lockKey =
+            (req.haxcmsSiteApiAuth && req.haxcmsSiteApiAuth.siteName) ||
+            "__site__";
+          const outcome = await siteWriteLock.withSiteWriteLock(
+            lockKey,
+            runSiteRoute,
           );
+          if (outcome && outcome.busy === true && !res.headersSent) {
+            res.set("Retry-After", String(siteWriteLock.RETRY_AFTER_SECONDS));
+            return res.status(503).json({
+              status: 503,
+              data: {
+                message: "This site is busy saving another change; try again",
+              },
+            });
+          }
+          return outcome;
         } catch {
           return res.status(500).json({
             status: 500,

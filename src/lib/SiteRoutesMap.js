@@ -86,6 +86,7 @@ const discoveryApiRoute = require("../siteRoutes/discovery/api.js");
 const discoveryOpenApiRoute = require("../siteRoutes/discovery/openapi.js");
 const v1ExportRoutes = require("../siteRoutes/v1/exports.js");
 const v1RevisionRoutes = require("../siteRoutes/v1/revisions.js");
+const v1TrashRoutes = require("../siteRoutes/v1/trash.js");
 const v1ViewsRoutes = require("../siteRoutes/v1/views.js");
 const v1BlocksRoutes = require("../siteRoutes/v1/blocks.js");
 const v1ThemesRoutes = require("../siteRoutes/v1/themes.js");
@@ -305,6 +306,20 @@ addRouteHandler(
   "post",
   "v1/items/:idOrSlug/revisions/:revisionId/restore",
   v1RevisionRoutes.restoreItemRevision,
+);
+addRouteHandler(SiteRoutesMap, "get", "v1/trash", v1TrashRoutes.listTrash);
+addRouteHandler(SiteRoutesMap, "delete", "v1/trash", v1TrashRoutes.emptyTrash);
+addRouteHandler(
+  SiteRoutesMap,
+  "delete",
+  "v1/trash/:trashId",
+  v1TrashRoutes.purgeTrashItem,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/trash/:trashId/restore",
+  v1TrashRoutes.restoreTrashItem,
 );
 addRouteHandler(
   SiteRoutesMap,

@@ -8,6 +8,7 @@ const { reslugPageAndBranch } = require("../../../lib/nodeDetailOperations.js");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 // DRAFT plugin platform: page.before.delete / page.after.delete around the delete
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
+const siteTrash = require("../../../lib/siteTrash.js");
 const {
   getRequestHeaderValue,
   assertSiteFeature,
@@ -89,7 +90,37 @@ async function deleteNode(req, res) {
           });
         }
       }
-      if ((await site.deleteNode(page)) === false) {
+      // the page's folder goes to the site's trash first; if the outline
+      // then cannot be saved it comes back, so the page is never half
+      // deleted (haxtheweb/issues#3466)
+      const folder = siteTrash.pageFolder(site, page, site.manifest.items);
+      let trashId = null;
+      try {
+        trashId = siteTrash.trashPage(
+          site,
+          page,
+          "deleteNode",
+          site.manifest.items,
+          activeUserName,
+        );
+      } catch {
+        return res
+          .status(500)
+          .json({ status: 500, data: { message: "Server error" } });
+      }
+      let removed;
+      try {
+        removed = await site.deleteNode(page);
+      } catch (e) {
+        if (trashId !== null) {
+          siteTrash.undoTrashPage(site, trashId, folder);
+        }
+        throw e;
+      }
+      if (removed === false) {
+        if (trashId !== null) {
+          siteTrash.undoTrashPage(site, trashId, folder);
+        }
         res
           .status(500)
           .json({ status: 500, data: { message: "Server error" } });
@@ -140,6 +171,9 @@ async function deleteNode(req, res) {
         res.send({
           status: 200,
           data: page,
+          // the trash entry that can bring the page back (null when the
+          // page had no folder of its own to keep)
+          trashId: trashId,
         });
       }
     } else {

@@ -11,8 +11,11 @@ const {
 const {
   adoptChildren,
   isLocked,
+  MAX_MENU_DEPTH,
+  parentOf,
   syncIndentToDepth,
 } = require("../../../lib/outlineUpkeep.js");
+const siteTrash = require("../../../lib/siteTrash.js");
 const {
   getRequestHeaderValue,
   assertSiteFeature,
@@ -180,6 +183,8 @@ async function saveOutline(req, res) {
     const deleted = [];
     // ids of the pages that were locked and stay locked through this save
     const keptLocked = new Set();
+    // page id => the trash entry its folder went to
+    const trashed = {};
     let pageAlternateContentMap = {};
     var page, bytes, cleanTitle;
     // Security (SEC-SANITIZE): incoming theme metadata is validated against this
@@ -201,6 +206,17 @@ async function saveOutline(req, res) {
         if (keepTitle) {
           keptLocked.add(String(page.id));
         }
+        // an existing page keeps the slug it has unless this save changes
+        // its title or its parent (haxtheweb/issues#3466): outline-designer
+        // sends every page, and regenerating untouched pages' slugs from
+        // their titles changed addresses nobody asked to change
+        const previousState = page
+          ? {
+              title: typeof page.title === "string" ? page.title : "",
+              parent: String(parentOf(page) == null ? "" : parentOf(page)),
+              slug: typeof page.slug === "string" ? page.slug : "",
+            }
+          : null;
         // get a fake item of the existing
         if (!page) {
           page = HAXCMS.outlineSchema.newItem();
@@ -258,8 +274,17 @@ async function saveOutline(req, res) {
           overridePathauto = true;
         }
         let pathautoEnabled = isPathautoEnabled(site);
+        const slugUnchanged =
+          previousState !== null &&
+          previousState.slug !== "" &&
+          previousState.title === String(page.title) &&
+          previousState.parent ===
+            String(parentOf(page) == null ? "" : parentOf(page));
         // Determine slug based on pathauto and overridePathauto
-        if (pathautoEnabled && !overridePathauto) {
+        if (slugUnchanged && pathautoEnabled && !overridePathauto) {
+          // nothing that builds the address changed: keep it
+          page.slug = previousState.slug;
+        } else if (pathautoEnabled && !overridePathauto) {
           // Pathauto is on and user has not overridden: auto-generate from title
           page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
         } else {
@@ -286,7 +311,9 @@ async function saveOutline(req, res) {
             // see if this is something moving as opposed to brand new
             if (tmpItem.id == page.id && tmpItem.slug != "") {
               // core support for automatically managing paths to make them nice
-              if (pathautoEnabled && !overridePathauto) {
+              if (slugUnchanged && pathautoEnabled && !overridePathauto) {
+                moved = true;
+              } else if (pathautoEnabled && !overridePathauto) {
                 moved = true;
                 page.slug = normalizeOutlineSlug(
                   site,
@@ -557,7 +584,33 @@ async function saveOutline(req, res) {
             page = site.loadNode(itemMap[item.id]);
           }
           deleted.push({ id: page.id, parent: page.parent, order: page.order });
-          await site.deleteNode(page);
+          // its folder goes to the site's trash first and comes back if the
+          // outline cannot be saved (haxtheweb/issues#3466). A folder that
+          // cannot be moved leaves the page where it was, as before.
+          const folder = siteTrash.pageFolder(site, page, site.manifest.items);
+          let trashId = null;
+          try {
+            trashId = siteTrash.trashPage(
+              site,
+              page,
+              "saveOutline",
+              site.manifest.items,
+              activeUserName,
+            );
+          } catch {
+            trashId = null;
+          }
+          try {
+            await site.deleteNode(page);
+          } catch (deleteError) {
+            if (trashId !== null) {
+              siteTrash.undoTrashPage(site, trashId, folder);
+            }
+            throw deleteError;
+          }
+          if (trashId !== null) {
+            trashed[String(page.id)] = trashId;
+          }
           await site.gitCommit(
             "Page deleted: " + page.title + " (" + page.id + ")",
           );
@@ -685,7 +738,8 @@ async function saveOutline(req, res) {
     // clients update their own references to the pages they created
     res.json({
       status: 200,
-      data: { items: site.manifest.items, idMap: itemMap },
+      // trashed: page id => trash entry id for each page this save deleted
+      data: { items: site.manifest.items, idMap: itemMap, trashed: trashed },
     });
   } else {
     res
@@ -845,7 +899,61 @@ function validateOutlineItems(site, items) {
       current = String(parent);
     }
   }
+  // Invariant: a save never makes the outline deeper than MAX_MENU_DEPTH
+  // levels. An outline already deeper than that (made before the cap) can
+  // still be saved as long as the save does not make it deeper still, so no
+  // existing site is locked out. Same rule in haxcms-php.
+  const before = new Map();
+  site.manifest.items.forEach((existing) => {
+    before.set(String(existing.id), existing.parent);
+  });
+  // pages this save deletes leave; their children move up into their place
+  const after = new Map(parents);
+  items.forEach((item) => {
+    if (item.delete === true) {
+      const id = String(item.id);
+      const up = after.has(id) ? after.get(id) : null;
+      after.delete(id);
+      for (const [childId, childParent] of after) {
+        if (!isTop(childParent) && String(childParent) === id) {
+          after.set(childId, up);
+        }
+      }
+    }
+  });
+  const deepestAfter = deepestLevel(after, isTop);
+  if (
+    deepestAfter > MAX_MENU_DEPTH &&
+    deepestAfter > deepestLevel(before, isTop)
+  ) {
+    // the number is MAX_MENU_DEPTH
+    return "Pages can be nested at most 10 levels deep";
+  }
   return null;
+}
+// the level of the deepest page in a map of page id => parent id (1 for a
+// flat outline); a parent not in the map ends the chain there. Cycles are
+// rejected before this runs.
+function deepestLevel(parents, isTop) {
+  let deepest = 0;
+  for (const [id, first] of parents) {
+    let level = 1;
+    let parent = first;
+    const seen = new Set([String(id)]);
+    while (
+      !isTop(parent) &&
+      parents.has(String(parent)) &&
+      !seen.has(String(parent))
+    ) {
+      seen.add(String(parent));
+      level++;
+      parent = parents.get(String(parent));
+    }
+    if (level > deepest) {
+      deepest = level;
+    }
+  }
+  return deepest;
 }
 // an outline item's id is a non-blank string (what every client sends: the
 // ids the server gave existing pages, "item-<uuid>" for new ones). Ids are
