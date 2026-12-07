@@ -263,7 +263,11 @@ function startHeartbeat(lockPath) {
       // the lock is gone; release handles it
     }
   }, HEARTBEAT_MS);
-  timer.unref();
+  // Node's timers can be told not to keep the process running; a browser's
+  // (haxcms-browser runs this in a Worker) are plain numbers
+  if (timer && typeof timer.unref === "function") {
+    timer.unref();
+  }
   return timer;
 }
 
