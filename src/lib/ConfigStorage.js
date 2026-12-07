@@ -1,13 +1,16 @@
 "use strict";
 
-// Config entities (CMI): one JSON document per declared key, stored at the
-// entity's storage.location under the folder its scope resolves to
+// Config entities (CMI): one JSON document per key, stored at the entity's
+// storage.location under the folder its scope resolves to
 // (haxtheweb/issues#3447, #3467). Spec and conformance cases:
 // https://github.com/haxtheweb/json-outline-schema/blob/master/ENTITIES.md#config-entities-storagetype-config
 //
 // Invariants:
-// - keys are declared in entities.yaml (storage.keys); any other key is
-//   refused, so a key can never be a path;
+// - keys are declared in entities.yaml (storage.keys) or must be machine
+//   names (storage.keyPattern: machine-name, the plugin id form); any other
+//   key is refused, so a key can never be a path;
+// - an entity with storage.scopes can store in each listed scope and the
+//   caller picks one ({ scope }); any other scope is refused;
 // - every write is atomic (a temp file in the same folder, renamed over the
 //   target): a failed save leaves the previous file and no temp file;
 // - secret entities are written 0600;
@@ -20,6 +23,10 @@ const EntityStorage = require("./EntityStorage.js");
 const Entity = require("./Entity.js");
 const { resolveStorage } = require("./storageResolver.js");
 const { transaction } = require("./siteWriteLock.js");
+
+// the plugin id form, so a key can never be a path
+const MACHINE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const MACHINE_NAME_MAX = 128;
 
 class ConfigStorageError extends Error {
   constructor(code, message) {
@@ -83,8 +90,16 @@ class ConfigStorage extends EntityStorage {
     this.scope = String(
       storage.scope || (definition && definition.getScope()) || "",
     );
+    this.scopes = Array.isArray(storage.scopes)
+      ? storage.scopes.map(String)
+      : [this.scope];
     this.location = String(storage.location || "");
     this.keys = Array.isArray(storage.keys) ? storage.keys.map(String) : [];
+    this.keyPattern =
+      storage.keyPattern === "machine-name" ? MACHINE_NAME : null;
+    this.primaryKey =
+      (definition && definition.getPrimaryKey && definition.getPrimaryKey()) ||
+      "key";
     this.secret = storage.secret === true;
   }
 
@@ -111,24 +126,78 @@ class ConfigStorage extends EntityStorage {
     return registered;
   }
 
-  directory() {
-    return resolveStorage(this.scope, this.context).directory;
-  }
-
-  pathFor(key) {
-    key = String(key);
-    if (this.keys.indexOf(key) === -1) {
+  // the scope one call uses: the default, or another the entity lists
+  scopeFor(options = {}) {
+    const scope = options && options.scope ? String(options.scope) : this.scope;
+    if (this.scopes.indexOf(scope) === -1) {
       throw new ConfigStorageError(
-        "unknown-key",
-        `"${key}" is not a declared key`,
+        "scope-not-allowed",
+        `"${this.definition.getType()}" is not stored at scope "${scope}"`,
       );
     }
-    return path.join(this.directory(), this.location.split("{key}").join(key));
+    return scope;
+  }
+
+  isKey(key) {
+    if (typeof key !== "string") {
+      return false;
+    }
+    if (this.keyPattern) {
+      return key.length <= MACHINE_NAME_MAX && this.keyPattern.test(key);
+    }
+    return this.keys.indexOf(key) !== -1;
+  }
+
+  directory(options = {}) {
+    return resolveStorage(this.scopeFor(options), this.context).directory;
+  }
+
+  pathFor(key, options = {}) {
+    if (!this.isKey(key)) {
+      throw new ConfigStorageError(
+        "unknown-key",
+        `"${String(key)}" is not an accepted key`,
+      );
+    }
+    return path.join(
+      this.directory(options),
+      this.location.split("{key}").join(key),
+    );
+  }
+
+  // keys that have a document: declared keys, or for a key pattern the
+  // matching file names in the location's folder, in key order
+  storedKeys(options = {}) {
+    if (!this.keyPattern) {
+      return this.keys.filter((key) => this.read(key, options) !== null);
+    }
+    const [before, after] = this.location.split("{key}");
+    const folder = path.join(
+      this.directory(options),
+      path.dirname(`${before}x`),
+    );
+    const prefix = path.basename(`${before}x`).slice(0, -1);
+    let names = [];
+    try {
+      names = fs.readdirSync(folder);
+    } catch {
+      return [];
+    }
+    return names
+      .filter(
+        (name) =>
+          name.length > prefix.length + after.length &&
+          name.startsWith(prefix) &&
+          name.endsWith(after),
+      )
+      .map((name) => name.slice(prefix.length, name.length - after.length))
+      .filter((key) => this.isKey(key))
+      .sort();
   }
 
   // the stored document for key, {} when it does not parse, null when none
-  read(key) {
-    const file = this.pathFor(key);
+  read(key, options = {}) {
+    const file = this.pathFor(key, options);
     let text;
     try {
       text = fs.readFileSync(file, "utf8");
@@ -146,18 +215,18 @@ class ConfigStorage extends EntityStorage {
     }
   }
 
-  async write(key, value) {
-    const file = this.pathFor(key);
+  async write(key, value, options = {}) {
+    const file = this.pathFor(key, options);
     const contents = serialize(value);
-    await this.locked(() =>
+    await this.locked(this.scopeFor(options), () =>
       writeFileAtomic(file, contents, this.secret ? 0o600 : undefined),
     );
     return value;
   }
 
-  async remove(key) {
-    const file = this.pathFor(key);
-    await this.locked(() => {
+  async remove(key, options = {}) {
+    const file = this.pathFor(key, options);
+    await this.locked(this.scopeFor(options), () => {
       try {
         fs.unlinkSync(file);
       } catch (e) {
@@ -169,8 +238,8 @@ class ConfigStorage extends EntityStorage {
   }
 
   // site and siteData writes take the site lock; system and user don't
-  locked(work) {
-    if (this.scope === "site" || this.scope === "siteData") {
+  locked(scope, work) {
+    if (scope === "site" || scope === "siteData") {
       return transaction(this.context.site, work, {
         systemDirectory: this.context.systemDirectory,
         timeoutMs: this.context.lockTimeoutMs,
@@ -179,35 +248,35 @@ class ConfigStorage extends EntityStorage {
     return Promise.resolve().then(work);
   }
 
-  // EntityStorage interface: entities carry { key, value }
-  load(key) {
-    const value = this.read(key);
-    return value === null
-      ? null
-      : new Entity(this.definition, { key: String(key), value });
+  // EntityStorage interface: entities carry { <primaryKey>: key, value }
+  toEntity(key, value) {
+    return new Entity(this.definition, { [this.primaryKey]: key, value });
   }
 
-  list() {
-    const entities = [];
-    for (const key of this.keys) {
-      const value = this.read(key);
-      if (value !== null) {
-        entities.push(new Entity(this.definition, { key, value }));
-      }
-    }
-    return entities;
+  load(key, options = {}) {
+    const value = this.read(key, options);
+    return value === null ? null : this.toEntity(String(key), value);
   }
 
-  save(entity) {
-    const key =
-      entity && typeof entity.get === "function" ? entity.get("key") : null;
-    const value =
-      entity && typeof entity.get === "function" ? entity.get("value") : null;
-    return this.write(key, value == null ? {} : value);
+  list(options = {}) {
+    return this.storedKeys(options).map((key) =>
+      this.toEntity(key, this.read(key, options)),
+    );
   }
 
-  delete(key) {
-    return this.remove(key);
+  save(entity, options = {}) {
+    const get = (field) =>
+      entity && typeof entity.get === "function" ? entity.get(field) : null;
+    const value = get("value");
+    return this.write(
+      get(this.primaryKey),
+      value == null ? {} : value,
+      options,
+    );
+  }
+
+  delete(key, options = {}) {
+    return this.remove(key, options);
   }
 }
 
@@ -215,3 +284,4 @@ module.exports = ConfigStorage;
 module.exports.ConfigStorage = ConfigStorage;
 module.exports.ConfigStorageError = ConfigStorageError;
 module.exports.writeFileAtomic = writeFileAtomic;
+module.exports.MACHINE_NAME = MACHINE_NAME;

@@ -11,7 +11,7 @@ const NotImplementedStorage = require('../../src/lib/NotImplementedStorage.js')
 const EntityReadOnlyException = require('../../src/lib/EntityReadOnlyException.js')
 const EntityStorageNotImplementedException = require('../../src/lib/EntityStorageNotImplementedException.js')
 
-const KNOWN_TYPES = ['file', 'item', 'theme', 'skeleton', 'site', 'system', 'config']
+const KNOWN_TYPES = ['file', 'item', 'theme', 'skeleton', 'site', 'system', 'config', 'plugin']
 
 describe('EntityRegistry — Phase 1 (#3043)', () => {
   test('getDefinitions returns all six types merged', () => {
@@ -21,7 +21,7 @@ describe('EntityRegistry — Phase 1 (#3043)', () => {
     for (const expected of KNOWN_TYPES) {
       assert.ok(types.indexOf(expected) !== -1, `Expected type "${expected}" in definitions`)
     }
-    assert.equal(definitions.length, 7)
+    assert.equal(definitions.length, 8)
   })
 
   for (const type of KNOWN_TYPES) {
@@ -138,7 +138,7 @@ describe('EntityRegistry — Phase 1 (#3043)', () => {
     const registry = new EntityRegistry()
     const definitions = registry.getDefinitions('system')
     const types = definitions.map((d) => d.getType()).sort()
-    assert.deepEqual(types, ['config', 'site', 'skeleton', 'system', 'theme'])
+    assert.deepEqual(types, ['config', 'plugin', 'site', 'skeleton', 'system', 'theme'])
   })
 
   test('registerStorage returns real adapter for file type', () => {

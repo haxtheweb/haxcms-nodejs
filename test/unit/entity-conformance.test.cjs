@@ -151,7 +151,9 @@ describe("conformance: config entities", () => {
         return;
       }
       const roots = makeRoots();
-      const entry = JSON.parse(JSON.stringify(doc.definition));
+      const entry = JSON.parse(
+        JSON.stringify(c.pattern ? doc.patternDefinition : doc.definition),
+      );
       if (c.scope) {
         entry.scope = c.scope;
         entry.storage.scope = c.scope;
@@ -164,16 +166,19 @@ describe("conformance: config entities", () => {
       try {
         for (const step of c.steps) {
           const expect = step.expect || {};
+          const scoped = step.scope ? { scope: step.scope } : {};
           const run = async () => {
             switch (step.op) {
               case "save":
-                return storage.write(step.key, step.value);
+                return storage.write(step.key, step.value, scoped);
               case "load":
-                return storage.read(step.key);
+                return storage.read(step.key, scoped);
               case "delete":
-                return storage.remove(step.key);
+                return storage.remove(step.key, scoped);
               case "list":
-                return storage.list().map((entity) => entity.get("key"));
+                return storage
+                  .list(scoped)
+                  .map((entity) => entity.get(storage.primaryKey));
               default:
                 return undefined;
             }
