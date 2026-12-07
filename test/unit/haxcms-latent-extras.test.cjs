@@ -157,15 +157,6 @@ test("sortItems orders numeric keys with NaN-shape values", async () => {
   assert.equal(sorted.length, site.manifest.items.length);
 });
 
-test("treeToNodes renders no links for an empty outline", () => {
-  const site = new HAXCMSSite();
-  site.manifest = { items: [] };
-  // Characterization: treeToNodes indexes this.manifest.items with for-in
-  // keys ('0' of an empty array is absent), so an empty outline answers ''
-  const rendered = site.treeToNodes([], []);
-  assert.equal(rendered, "");
-});
-
 test("loadNode answers false for a missing id and the item for a hit", async () => {
   const site = await HAXCMS.loadSite("extras-site");
   const first = site.manifest.items[0];

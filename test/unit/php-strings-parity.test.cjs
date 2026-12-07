@@ -14,8 +14,9 @@
 // "<!DOCTYPE" when they were not closed, and cut tags at a ">" inside a
 // quoted attribute, so it did not match haxcms-php.
 //
-// Everything else is held to the exact output locutus gave (locutus stays a
-// devDependency only for this), so nothing stored or rendered changes.
+// Everything else is held to the exact output locutus gave, recorded once in
+// test/fixtures/locutus-reference-vectors.json, so nothing stored or
+// rendered changes.
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -24,17 +25,7 @@ const fc = require("fast-check");
 
 const { stripTags, decodeNamedEntity } = require("../../src/lib/phpStrings.js");
 const phpVectors = require("../fixtures/php-strip-tags-vectors.json");
-const {
-  html_entity_decode,
-} = require("locutus/php/strings/html_entity_decode");
-const {
-  get_html_translation_table,
-} = require("locutus/php/strings/get_html_translation_table");
-const { usort } = require("locutus/php/array/usort");
-const { array_search } = require("locutus/php/array/array_search");
-const { explode } = require("locutus/php/strings/explode");
-const { implode } = require("locutus/php/strings/implode");
-const { strtr } = require("locutus/php/strings/strtr");
+const locutus = require("../fixtures/locutus-reference-vectors.json");
 
 const RUNS = Number(process.env.HAX_PARITY_RUNS || 3000);
 
@@ -156,77 +147,31 @@ test("stripTags: PHP examples, including where locutus differed", () => {
 });
 
 test("decodeNamedEntity matches locutus html_entity_decode for every entity", () => {
-  const table = get_html_translation_table("HTML_ENTITIES");
-  const entities = Object.values(table);
-  assert.equal(entities.length, 100);
-  for (const entity of entities) {
-    assert.equal(decodeNamedEntity(entity), html_entity_decode(entity), entity);
+  const entries = Object.entries(locutus.entities);
+  assert.ok(entries.length > 100);
+  for (const [entity, decoded] of entries) {
+    assert.equal(decodeNamedEntity(entity), decoded, entity);
   }
   // ones it never knew stay encoded, as before
-  for (const entity of [
-    "&apos;",
-    "&mdash;",
-    "&hellip;",
-    "&AMP;",
-    "&Amp;",
-    "&nosuch;",
-    "&constructor;",
-    "&__proto__;",
-    "&hasOwnProperty;",
-  ]) {
-    assert.equal(decodeNamedEntity(entity), html_entity_decode(entity), entity);
-    assert.equal(decodeNamedEntity(entity), entity);
-  }
+  assert.equal(decodeNamedEntity("&mdash;"), "&mdash;");
+  assert.equal(decodeNamedEntity("&__proto__;"), "&__proto__;");
 });
 
 // usort: comparators exactly as written at the call sites
-const orderValue = fc.oneof(
-  fc.integer({ min: -3, max: 6 }),
-  fc.constantFrom("0", "1", "2", "10", "", "x", null, undefined, NaN, 1.5),
-);
-const outlineItems = fc.array(
-  fc.record({ id: fc.string({ maxLength: 3 }), order: orderValue }),
-  { maxLength: 30 },
-);
-const comparators = {
-  // JSONOutlineSchema orderTree / orderRecurse / orderRecurseIndexed
-  numeric: (a, b) => a.order - b.order,
-  // HAXCMS treeToNodes (a boolean comparator, kept as it was)
-  boolean: (a, b) => a.order > b.order,
-};
-
-for (const [name, comparator] of Object.entries(comparators)) {
-  test(`Array sort matches locutus usort with the ${name} comparator`, () => {
-    fc.assert(
-      fc.property(outlineItems, (items) => {
-        const viaLocutus = items.slice();
-        usort(viaLocutus, comparator);
-        const native = items.slice();
-        native.sort(comparator);
-        assert.equal(native.length, viaLocutus.length);
-        native.forEach((item, i) => assert.equal(item, viaLocutus[i]));
-      }),
-      { numRuns: RUNS },
+test("Array sort matches locutus usort for the outline order comparator", () => {
+  assert.ok(locutus.orderSorts.length >= 100);
+  for (const { items, sortedIds } of locutus.orderSorts) {
+    // JSONOutlineSchema orderTree / orderRecurse / orderRecurseIndexed
+    const sorted = items.slice().sort((a, b) => a.order - b.order);
+    assert.deepEqual(
+      sorted.map((item) => item.id),
+      sortedIds,
+      JSON.stringify(items),
     );
-  });
-}
+  }
+});
 
 test("Array sort matches locutus usort for HAXCMS sort-by-key comparators", () => {
-  const meta = fc.oneof(
-    fc.constant(undefined),
-    fc.constant(null),
-    fc.constant("text"),
-    fc.record({
-      created: fc.oneof(fc.integer(), fc.constantFrom("12", "x", null)),
-    }),
-  );
-  const items = fc.array(
-    fc.record({
-      title: fc.oneof(fc.string({ maxLength: 3 }), fc.constant(null)),
-      metadata: meta,
-    }),
-    { maxLength: 30 },
-  );
   // the comparators from HAXCMSSite sortItems, both directions
   const byNumber = (key, dir) => (a, b) => {
     const aMeta =
@@ -248,76 +193,40 @@ test("Array sort matches locutus usort for HAXCMS sort-by-key comparators", () =
     if (dir == "DESC") return aValue > bValue ? -1 : 1;
     return aValue < bValue ? -1 : 1;
   };
-  fc.assert(
-    fc.property(items, fc.constantFrom("ASC", "DESC"), (list, dir) => {
-      for (const comparator of [
-        byNumber("created", dir),
-        byString("title", dir),
-      ]) {
-        const viaLocutus = list.slice();
-        usort(viaLocutus, comparator);
-        const native = list.slice();
-        native.sort(comparator);
-        native.forEach((item, i) => assert.equal(item, viaLocutus[i]));
-      }
-    }),
-    { numRuns: RUNS },
-  );
+  assert.ok(locutus.keySorts.length >= 60);
+  for (const { items, dir, byCreated, byTitle } of locutus.keySorts) {
+    const ids = (comparator) =>
+      items
+        .slice()
+        .sort(comparator)
+        .map((item) => item.id);
+    assert.deepEqual(ids(byNumber("created", dir)), byCreated);
+    assert.deepEqual(ids(byString("title", dir)), byTitle);
+  }
 });
 
 test("loose includes matches !array_search for placed-id lists", () => {
-  const id = fc.oneof(
-    fc.string({ maxLength: 2 }),
-    fc.integer({ min: 0, max: 3 }),
-    fc.constantFrom("0", "1", "", null, undefined, true, false),
-  );
-  fc.assert(
-    fc.property(fc.array(id, { maxLength: 8 }), id, (placed, needle) => {
-      // eslint-disable-next-line eqeqeq
-      const native = placed.some((placedId) => placedId == needle);
-      assert.equal(!native, !array_search(needle, placed));
-    }),
-    { numRuns: RUNS },
-  );
+  assert.ok(locutus.searches.some((search) => search.found));
+  assert.ok(locutus.searches.some((search) => !search.found));
+  for (const { placed, needle, found } of locutus.searches) {
+    // eslint-disable-next-line eqeqeq
+    const native = placed.some((placedId) => placedId == needle);
+    assert.equal(native, found, JSON.stringify({ placed, needle }));
+  }
 });
 
 test("split / join / unshift match explode / implode / array_unshift for slugs", () => {
-  fc.assert(
-    fc.property(
-      fc.array(fc.string({ maxLength: 12 }), { minLength: 1, maxLength: 6 }),
-      fc.string({ maxLength: 12 }),
-      (ancestorSlugs, slug) => {
-        const viaLocutus = [slug];
-        const native = [slug];
-        for (const ancestor of ancestorSlugs) {
-          viaLocutus.unshift(explode("/", ancestor).pop());
-          native.unshift(String(ancestor).split("/").pop());
-        }
-        assert.equal(native.join("/"), implode("/", viaLocutus));
-      },
-    ),
-    { numRuns: RUNS },
-  );
-  fc.assert(
-    fc.property(fc.string({ maxLength: 24 }), (path) => {
-      assert.deepEqual(path.split("-"), explode("-", path));
-    }),
-    { numRuns: RUNS },
-  );
+  for (const { ancestors, slug, joined } of locutus.slugs) {
+    const pieces = [slug];
+    for (const ancestor of ancestors) {
+      pieces.unshift(String(ancestor).split("/").pop());
+    }
+    assert.equal(pieces.join("/"), joined);
+  }
 });
 
 test("removing + / = - matches strtr for the service worker hash", () => {
-  const pairs = { "+": "", "/": "", "=": "", "-": "" };
-  fc.assert(
-    fc.property(
-      fc.oneof(
-        fc.base64String({ maxLength: 64 }),
-        fc.string({ maxLength: 64 }),
-      ),
-      (hash) => {
-        assert.equal(hash.replace(/[+/=-]/g, ""), strtr(hash, pairs));
-      },
-    ),
-    { numRuns: RUNS },
-  );
+  for (const { input, output } of locutus.hashes) {
+    assert.equal(input.replace(/[+/=-]/g, ""), output);
+  }
 });

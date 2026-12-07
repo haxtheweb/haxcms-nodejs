@@ -223,6 +223,14 @@ test('applyNodeDetailOperation setIcon stores a sanitized icon string on metadat
   assert.strictEqual(r.item.metadata.icon, 'icons:star')
 })
 
+test('applyNodeDetailOperation setIcon saved again is not encoded twice', async () => {
+  const site = mkSite([node('n1', 0, '', 0)])
+  const r = await applyNodeDetailOperation(site, 'n1', { operation: 'setIcon', icon: 'a & "b"' })
+  assert.strictEqual(r.item.metadata.icon, 'a &amp; &quot;b&quot;')
+  const r2 = await applyNodeDetailOperation(site, 'n1', { operation: 'setIcon', icon: r.item.metadata.icon })
+  assert.strictEqual(r2.item.metadata.icon, 'a &amp; &quot;b&quot;')
+})
+
 test('applyNodeDetailOperation setMedia stores a sanitized image URL on metadata.image', async () => {
   const site = mkSite([node('n1', 0, '', 0)])
   const r = await applyNodeDetailOperation(site, 'n1', { operation: 'setMedia', media: 'https://example.com/y.jpg' })

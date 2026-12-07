@@ -2583,40 +2583,6 @@ class HAXCMSSite {
     return items;
   }
   /**
-   * Build a JOS into a tree of links recursively
-   */
-  treeToNodes(current, rendered = [], html = "") {
-    let loc = "";
-    for (var key in current) {
-      let item = this.manifest.items[key];
-      if (!rendered.some((placedId) => placedId == item.id)) {
-        loc += `<li><a href="${item.location}" target="content">${item.title}</a>`;
-        rendered.push(item.id);
-        let children = [];
-        for (var key2 in this.manifest.items) {
-          let child = this.manifest.items[key2];
-          if (child.parent == item.id) {
-            children.push(child);
-          }
-        }
-        // sort the kids
-        children.sort(function (a, b) {
-          return a.order > b.order;
-        });
-        // only walk deeper if there were children for this page
-        if (children.length > 0) {
-          loc += this.treeToNodes(children, rendered);
-        }
-        loc += "</li>";
-      }
-    }
-    // make sure we aren't empty here before wrapping
-    if (loc != "") {
-      loc = "<ul>" + loc + "</ul>";
-    }
-    return html + loc;
-  }
-  /**
    * Load node by unique id
    */
   loadNode(uuid) {
