@@ -65,6 +65,10 @@ const LEGACY_AGENTS_MD_HASHES = [
 // package.json objects merged one level deep (HAXcms entries win, owner
 // entries the boilerplate does not define are kept)
 const JSON_MERGE_NESTED_KEYS = ["scripts", "dependencies", "devDependencies"];
+// json-merge keys the boilerplate only seeds: a new site gets the rendered
+// value, an existing site keeps its own (a site's package.json "version" is
+// the owner's, and a rebuild must never reset it to the boilerplate's 0.0.0)
+const SEED_JSON_KEYS = ["version"];
 // json-merge keys an earlier boilerplate rendered and HAXcms no longer owns,
 // with the exact values (JSON-encoded) it wrote into every site. An existing
 // file still holding one of those values has the key removed, since the site
@@ -234,6 +238,14 @@ function mergeManagedJson(existing, rendered) {
         }
       });
       merged[key] = nested;
+    } else if (
+      SEED_JSON_KEYS.indexOf(key) !== -1 &&
+      Object.prototype.hasOwnProperty.call(current, key)
+    ) {
+      merged[key] = current[key];
+      if (JSON.stringify(current[key]) !== JSON.stringify(next[key])) {
+        hasOwnerKeys = true;
+      }
     } else {
       merged[key] = next[key];
     }

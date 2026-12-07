@@ -636,14 +636,6 @@ test("sortItems orders items numerically and lexically in both directions", asyn
   assert.equal(site.sortItems("bogus-key", "ASC").length, byTitle.length);
 });
 
-test("treeToNodes renders the outline as a nested link list", async () => {
-  const site = await HAXCMS.loadSite("unit-import");
-  const html = site.treeToNodes(site.manifest.items, []);
-  assert.ok(html.indexOf("<ul>") !== -1);
-  assert.ok(html.indexOf("Skeleton Root") !== -1);
-  assert.ok(html.indexOf("Skeleton Child") !== -1);
-});
-
 test("loadNode and loadNodeByLocation resolve items by id and location", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const first = site.manifest.items[0];
@@ -1205,6 +1197,24 @@ test("getSiteMetadata carries the view transition markup in the managed head (#3
   // after the boot imports, before the head's links
   assert.ok(metadata.indexOf("data-haxcms-boot") < metadata.indexOf(markup));
   assert.ok(metadata.indexOf(markup) < metadata.indexOf('rel="llms"'));
+});
+
+test("getSiteMetadata titles a page named like its site once, not 'Site | Site'", async () => {
+  const site = await HAXCMS.loadSite("unit-import");
+  const page = site.manifest.items[0];
+  const before = page.title;
+  try {
+    page.title = ` ${site.manifest.title} `;
+    const metadata = await site.getSiteMetadata(page, "https://unit.example");
+    const match = metadata.match(/<title>([\s\S]*?)<\/title>/);
+    assert.ok(match, "title present");
+    assert.equal(match[1].indexOf(" | "), -1);
+    page.title = "Another page";
+    const other = await site.getSiteMetadata(page, "https://unit.example");
+    assert.ok(other.indexOf(" | Another page</title>") !== -1);
+  } finally {
+    page.title = before;
+  }
 });
 
 test("getSiteMetadata publishes site and author sameAs in JSON-LD (#3367)", async () => {

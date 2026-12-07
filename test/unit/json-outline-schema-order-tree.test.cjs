@@ -1,8 +1,9 @@
 "use strict";
 
 // orderTree() gives the same order as the PHP backend for the same items,
-// and leaves the array it is given alone. locutus' usort sorts in place
-// (PHP's sorts its own copy), so orderTree(site.manifest.items), which
+// and leaves the array it is given alone. Array sort (and locutus' usort
+// before it) sorts in place while PHP's sorts its own copy, so
+// orderTree(site.manifest.items), which
 // building llms.txt does, used to re-sort the live manifest by order and
 // change which pages later feeds and saves listed first among ties. Mirrors
 // haxcms-php JSONOutlineSchemaTest::testOrderTreeWhenTheFirstPageIsASubPage.
@@ -47,13 +48,18 @@ test("orderTree leaves the array it is given in its order", () => {
 // Characterization: the indexed orderTree walk must return exactly what the
 // original O(n^2) orderRecurse returned (same objects, same order) for any
 // outline, including ties, orphans, cycles, duplicate ids and filtered lists.
-// The reference below is the pre-change orderTree/orderRecurse, verbatim
-// apart from being free functions.
+// The reference below is the pre-change orderTree/orderRecurse, apart from
+// being free functions and using native sort and a loose includes where it
+// used locutus' usort and !array_search (php-strings-parity.test.cjs holds
+// those to locutus' recorded output).
 // ---------------------------------------------------------------------------
-const usortImport = require("locutus/php/array/usort");
-const arraySearchImport = require("locutus/php/array/array_search");
-const usort = usortImport.usort || usortImport;
-const array_search = arraySearchImport.array_search || arraySearchImport;
+function usort(list, comparator) {
+  list.sort(comparator);
+}
+function array_search(needle, list) {
+  // eslint-disable-next-line eqeqeq
+  return list.some((value) => value == needle);
+}
 
 function referenceOrderRecurse(manifestItems, currentItems, sorted, idList) {
   for (var key in currentItems) {
