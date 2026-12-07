@@ -2754,9 +2754,9 @@ domino@^2.1.6:
   integrity sha512-3rcXhx0ixJV2nj8J0tljzejTF73A35LVVdnTQu79UAqTBFEgYPMgGtykMuu/BDqaOZphATku1ddRUn/RtqUHYQ==
 
 dompurify@^3.4.16:
-  version "3.4.17"
-  resolved "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz"
-  integrity sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==
+  version "3.5.1"
+  resolved "https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz"
+  integrity sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==
   optionalDependencies:
     "@types/trusted-types" "^2.0.7"
 
@@ -4459,7 +4459,7 @@ locate-path@^6.0.0:
   dependencies:
     p-locate "^5.0.0"
 
-locutus@^3.0.34, locutus@^3.0.9:
+locutus@^3.0.9:
   version "3.0.34"
   resolved "https://registry.npmjs.org/locutus/-/locutus-3.0.34.tgz"
   integrity sha512-q8sKVNKHc9g5nv3g1cHf5H1Nw2ciRYrv0Zl5SnCauX9mvkKG1RxWnB5JhYDlfxUJcRDcZ7IoeqjMLVSW+uwLAA==

@@ -193,7 +193,10 @@ describe("createSite route handler", () => {
     assert.equal(res.sent.data.metadata.site.settings.publishPagesOn, true);
     assert.equal(res.sent.data.metadata.site.settings.canonical, true);
     assert.equal(res.sent.data.metadata.site.settings.pathauto, true);
-    assert.equal(res.sent.data.metadata.site.logo, "assets/banner.jpg");
+    assert.equal(
+      res.sent.data.metadata.site.logo,
+      "assets/future-traveler.png",
+    );
     assert.equal(res.sent.data.metadata.platform.audience, "expert");
     assert.equal(res.sent.data.description, "Plain desc");
     assert.equal(res.sent.link, "/_sites/basic-site/");
@@ -201,7 +204,7 @@ describe("createSite route handler", () => {
     // the real site was created under the isolated root with a saved manifest
     const manifest = readSiteJson("basic-site");
     assert.equal(manifest.metadata.site.settings.lang, expectedLang);
-    assert.equal(manifest.metadata.site.logo, "assets/banner.jpg");
+    assert.equal(manifest.metadata.site.logo, "assets/future-traveler.png");
     assert.equal(typeof manifest.metadata.theme.element, "string");
     // no configured git vendor -> an empty publishing scaffold on the manifest
     assert.deepEqual(manifest.metadata.site.git, {});

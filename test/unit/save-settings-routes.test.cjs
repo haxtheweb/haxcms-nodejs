@@ -748,6 +748,45 @@ describe("saveSeoSettings", () => {
     assert.equal(site.calls.gitCommits.length, 2);
   });
 
+  test("settings keep accented letters, URL query strings, and do not re-encode on a second save", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    const payload = {
+      site: { name: "demo" },
+      author: {
+        name: "José & Tom",
+        website: "https://example.com/?a=1&b=2",
+        email: "jose @example.com",
+      },
+      seo: { description: 'Café "crème"' },
+    };
+    let res = stubRes();
+    await saveSeoSettings(siteReq(payload), res);
+    assert.equal(res.body.status, 200);
+    const author = site.manifest.metadata.author;
+    assert.equal(author.name, "José &amp; Tom");
+    assert.equal(author.website, "https://example.com/?a=1&b=2");
+    assert.equal(author.email, "jose@example.com");
+    assert.equal(site.manifest.description, "Café &quot;crème&quot;");
+    // the editor sends the stored values back: nothing changes
+    res = stubRes();
+    await saveSeoSettings(
+      siteReq({
+        site: { name: "demo" },
+        author: { name: author.name, website: author.website },
+        seo: { description: site.manifest.description },
+      }),
+      res,
+    );
+    assert.equal(res.body.status, 200);
+    assert.equal(site.manifest.metadata.author.name, "José &amp; Tom");
+    assert.equal(
+      site.manifest.metadata.author.website,
+      "https://example.com/?a=1&b=2",
+    );
+    assert.equal(site.manifest.description, "Café &quot;crème&quot;");
+  });
+
   test("seo.sameAs is normalized into metadata.site.sameAs; empty removes it", async (t) => {
     const site = makeFakeSite();
     mockSiteAuth(t, site);

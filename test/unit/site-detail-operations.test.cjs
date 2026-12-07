@@ -100,6 +100,18 @@ test("setIcon sets and clears theme.variables.icon only", async () => {
   assert.equal(site.manifest.metadata.theme.variables.image, "x.jpg");
 });
 
+test("setIcon saved again is not encoded twice", async () => {
+  const site = fakeSite();
+  await applySiteDetailOperation(site, {
+    operation: "setIcon",
+    icon: 'a & "b"',
+  });
+  const stored = site.manifest.metadata.theme.variables.icon;
+  assert.equal(stored, "a &amp; &quot;b&quot;");
+  await applySiteDetailOperation(site, { operation: "setIcon", icon: stored });
+  assert.equal(site.manifest.metadata.theme.variables.icon, stored);
+});
+
 test("unknown or missing operations are refused", async () => {
   for (const operation of ["", "setLicense", undefined]) {
     const site = fakeSite();

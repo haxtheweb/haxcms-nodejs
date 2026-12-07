@@ -1636,20 +1636,25 @@ const appReady = systemStructureContext().then((site) => {
     app.use("/", requestRateLimiter, async (req, res, next) => {
       setApiCorsHeaders(req, res);
       res.setHeader("Content-Type", "application/json");
+      // Security (SEC-ROUTE): which branch a request takes is decided from its
+      // path only; a query string cannot route a request to the raw static
+      // file branch.
+      const staticRoutePath = getRequestPathWithoutQuery(req.url);
       const pageOwnsPath =
-        (req.url.includes("/pages/") || req.url.includes("/files/")) &&
-        !req.url.includes("/x/") &&
+        (staticRoutePath.includes("/pages/") ||
+          staticRoutePath.includes("/files/")) &&
+        !staticRoutePath.includes("/x/") &&
         requestPathIsPageSlug(await currentSingleSite(), req.url);
       if (req.url.includes("/system/api/") || isSiteApiRequestPath(req.url)) {
         next();
       }
       // previous will catch as json, undo that
       else if (
-        !req.url.includes("/custom/build/") &&
-        (req.url.includes("/build/") ||
-          req.url.includes("wc-registry.json") ||
-          req.url.includes("build.js") ||
-          req.url.includes("build-haxcms.js"))
+        !staticRoutePath.includes("/custom/build/") &&
+        (staticRoutePath.includes("/build/") ||
+          staticRoutePath.includes("wc-registry.json") ||
+          staticRoutePath.includes("build.js") ||
+          staticRoutePath.includes("build-haxcms.js"))
       ) {
         if (rejectStaticWriteMethod(req, res)) {
           return;
@@ -1658,26 +1663,26 @@ const appReady = systemStructureContext().then((site) => {
         serveBuildAssetFile(req, res, path.join(__dirname, "/public"));
       } else if (
         !pageOwnsPath &&
-        !req.url.includes("/x/") &&
-        (req.url.includes("custom/build") ||
-          req.url.includes("/theme/") ||
-          req.url.includes("/assets/") ||
-          req.url.includes("/manifest.json") ||
-          req.url.includes("/robots.txt") ||
-          req.url.includes("/llms.txt") ||
-          req.url.includes("/rss.xml") ||
-          req.url.includes("/atom.xml") ||
-          req.url.includes("/sitemap.xml") ||
-          req.url.includes("/sitemap-index.xml") ||
-          req.url.includes("/.well-known/") ||
-          req.url.includes("/files/") ||
-          req.url.includes("/pages/") ||
-          req.url.includes("/site.json") ||
-          req.url.includes("/lunrSearchIndex.json") ||
-          req.url.includes("/service-worker.js") ||
-          req.url.includes("/offline.html") ||
-          req.url.includes("/browserconfig.xml") ||
-          req.url.includes("/push-manifest.json"))
+        !staticRoutePath.includes("/x/") &&
+        (staticRoutePath.includes("custom/build") ||
+          staticRoutePath.includes("/theme/") ||
+          staticRoutePath.includes("/assets/") ||
+          staticRoutePath.includes("/manifest.json") ||
+          staticRoutePath.includes("/robots.txt") ||
+          staticRoutePath.includes("/llms.txt") ||
+          staticRoutePath.includes("/rss.xml") ||
+          staticRoutePath.includes("/atom.xml") ||
+          staticRoutePath.includes("/sitemap.xml") ||
+          staticRoutePath.includes("/sitemap-index.xml") ||
+          staticRoutePath.includes("/.well-known/") ||
+          staticRoutePath.includes("/files/") ||
+          staticRoutePath.includes("/pages/") ||
+          staticRoutePath.includes("/site.json") ||
+          staticRoutePath.includes("/lunrSearchIndex.json") ||
+          staticRoutePath.includes("/service-worker.js") ||
+          staticRoutePath.includes("/offline.html") ||
+          staticRoutePath.includes("/browserconfig.xml") ||
+          staticRoutePath.includes("/push-manifest.json"))
       ) {
         if (rejectStaticWriteMethod(req, res)) {
           return;
@@ -1907,8 +1912,9 @@ const appReady = systemStructureContext().then((site) => {
         }
         let pageOwnsPath = false;
         if (
-          (req.url.includes("/pages/") || req.url.includes("/files/")) &&
-          !req.url.includes("/x/")
+          (multisiteRequestPath.includes("/pages/") ||
+            multisiteRequestPath.includes("/files/")) &&
+          !multisiteRequestPath.includes("/x/")
         ) {
           const owningSiteName = getMultisiteSiteName(multisiteRequestPath);
           pageOwnsPath =
@@ -1923,11 +1929,11 @@ const appReady = systemStructureContext().then((site) => {
         }
         // previous will catch as json, undo that
         else if (
-          !req.url.includes("/custom/build/") &&
-          (req.url.includes("/build/") ||
-            req.url.includes("wc-registry.json") ||
-            req.url.includes("build.js") ||
-            req.url.includes("build-haxcms.js"))
+          !multisiteRequestPath.includes("/custom/build/") &&
+          (multisiteRequestPath.includes("/build/") ||
+            multisiteRequestPath.includes("wc-registry.json") ||
+            multisiteRequestPath.includes("build.js") ||
+            multisiteRequestPath.includes("build-haxcms.js"))
         ) {
           if (rejectStaticWriteMethod(req, res)) {
             return;
@@ -1936,26 +1942,26 @@ const appReady = systemStructureContext().then((site) => {
           serveBuildAssetFile(req, res, publicDir);
         } else if (
           !pageOwnsPath &&
-          !req.url.includes("/x/") &&
-          (req.url.includes("custom/build") ||
-            req.url.includes("/theme/") ||
-            req.url.includes("/assets/") ||
-            req.url.includes("/manifest.json") ||
-            req.url.includes("/robots.txt") ||
-            req.url.includes("/llms.txt") ||
-            req.url.includes("/rss.xml") ||
-            req.url.includes("/atom.xml") ||
-            req.url.includes("/sitemap.xml") ||
-            req.url.includes("/sitemap-index.xml") ||
-            req.url.includes("/.well-known/") ||
-            req.url.includes("/files/") ||
-            req.url.includes("/pages/") ||
-            req.url.includes("/site.json") ||
-            req.url.includes("/lunrSearchIndex.json") ||
-            req.url.includes("/service-worker.js") ||
-            req.url.includes("/offline.html") ||
-            req.url.includes("/browserconfig.xml") ||
-            req.url.includes("/push-manifest.json"))
+          !multisiteRequestPath.includes("/x/") &&
+          (multisiteRequestPath.includes("custom/build") ||
+            multisiteRequestPath.includes("/theme/") ||
+            multisiteRequestPath.includes("/assets/") ||
+            multisiteRequestPath.includes("/manifest.json") ||
+            multisiteRequestPath.includes("/robots.txt") ||
+            multisiteRequestPath.includes("/llms.txt") ||
+            multisiteRequestPath.includes("/rss.xml") ||
+            multisiteRequestPath.includes("/atom.xml") ||
+            multisiteRequestPath.includes("/sitemap.xml") ||
+            multisiteRequestPath.includes("/sitemap-index.xml") ||
+            multisiteRequestPath.includes("/.well-known/") ||
+            multisiteRequestPath.includes("/files/") ||
+            multisiteRequestPath.includes("/pages/") ||
+            multisiteRequestPath.includes("/site.json") ||
+            multisiteRequestPath.includes("/lunrSearchIndex.json") ||
+            multisiteRequestPath.includes("/service-worker.js") ||
+            multisiteRequestPath.includes("/offline.html") ||
+            multisiteRequestPath.includes("/browserconfig.xml") ||
+            multisiteRequestPath.includes("/push-manifest.json"))
         ) {
           if (rejectStaticWriteMethod(req, res)) {
             return;

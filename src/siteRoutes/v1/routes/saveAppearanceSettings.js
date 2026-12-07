@@ -1,7 +1,10 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
-const filter_var = require("../../../lib/filter_var.js");
-const { sanitizeURLValue } = require("../../../lib/sanitizeContent.js");
+const {
+  sanitizeURLValue,
+  sanitizeSettingText,
+  sanitizeURLChars,
+} = require("../../../lib/sanitizeContent.js");
 const {
   rebuildAlternateFormatsLogged,
 } = require("../../../lib/rebuildAlternateFormatsLogged.js");
@@ -67,7 +70,7 @@ function normalizeCssVariable(value) {
   if (typeof value !== "string") {
     return null;
   }
-  const normalized = filter_var(value, "FILTER_SANITIZE_STRING")
+  const normalized = sanitizeSettingText(value)
     .replace("--simple-colors-default-theme-", "")
     .replace(/-7$/g, "")
     .trim()
@@ -87,7 +90,7 @@ function sanitizeRegionIds(value) {
     if (typeof rawId !== "string") {
       return null;
     }
-    const cleanId = filter_var(rawId, "FILTER_SANITIZE_STRING").trim();
+    const cleanId = sanitizeSettingText(rawId).trim();
     if (!cleanId) {
       return null;
     }
@@ -215,10 +218,7 @@ async function saveAppearanceSettings(req, res) {
         .json({ status: 400, data: { message: "invalid theme element" } });
       return;
     }
-    const themeElement = filter_var(
-      themeElementValue,
-      "FILTER_SANITIZE_STRING",
-    ).trim();
+    const themeElement = sanitizeSettingText(themeElementValue).trim();
     const themes = await HAXCMS.getThemes();
     if (
       !themeElement ||
@@ -293,7 +293,7 @@ async function saveAppearanceSettings(req, res) {
       return;
     }
     site.manifest.metadata.theme.variables.image = sanitizeURLValue(
-      filter_var(imageValue, "FILTER_SANITIZE_STRING"),
+      sanitizeURLChars(imageValue),
       "",
     );
   }
@@ -311,10 +311,8 @@ async function saveAppearanceSettings(req, res) {
         .json({ status: 400, data: { message: "invalid imageAlt value" } });
       return;
     }
-    site.manifest.metadata.theme.variables.imageAlt = filter_var(
-      imageAltValue,
-      "FILTER_SANITIZE_STRING",
-    );
+    site.manifest.metadata.theme.variables.imageAlt =
+      sanitizeSettingText(imageAltValue);
   }
   if (
     Object.prototype.hasOwnProperty.call(
@@ -331,7 +329,7 @@ async function saveAppearanceSettings(req, res) {
       return;
     }
     site.manifest.metadata.theme.variables.imageLink = sanitizeURLValue(
-      filter_var(imageLinkValue, "FILTER_SANITIZE_STRING"),
+      sanitizeURLChars(imageLinkValue),
       "",
     );
   }
@@ -375,7 +373,7 @@ async function saveAppearanceSettings(req, res) {
         .json({ status: 400, data: { message: "invalid palette value" } });
       return;
     }
-    let palette = filter_var(paletteValue, "FILTER_SANITIZE_STRING");
+    let palette = sanitizeSettingText(paletteValue);
     if (typeof palette === "string") {
       palette = palette.trim().toLowerCase();
       if (palette === "") {
@@ -410,10 +408,8 @@ async function saveAppearanceSettings(req, res) {
         .json({ status: 400, data: { message: "invalid icon value" } });
       return;
     }
-    site.manifest.metadata.theme.variables.icon = filter_var(
-      iconValue,
-      "FILTER_SANITIZE_STRING",
-    );
+    site.manifest.metadata.theme.variables.icon =
+      sanitizeSettingText(iconValue);
   }
 
   for (const regionField of Object.keys(REGION_FIELD_MAP)) {

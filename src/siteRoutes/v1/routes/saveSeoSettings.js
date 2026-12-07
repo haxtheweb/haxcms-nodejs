@@ -1,7 +1,11 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
-const filter_var = require("../../../lib/filter_var.js");
-const { sanitizeURLValue } = require("../../../lib/sanitizeContent.js");
+const {
+  sanitizeURLValue,
+  sanitizeSettingText,
+  sanitizeURLChars,
+  sanitizeEmailChars,
+} = require("../../../lib/sanitizeContent.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const { normalizeSameAsList } = require("../../../lib/sameAs.js");
 const {
@@ -98,10 +102,7 @@ async function saveSeoSettings(req, res) {
       licenseValue = normalizeString(manifestAuthor["manifest.license"]);
     }
     if (typeof licenseValue !== "undefined") {
-      site.manifest.license = filter_var(
-        licenseValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.license = sanitizeSettingText(licenseValue);
     }
 
     let authorImageValue;
@@ -113,10 +114,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorImageValue !== "undefined") {
-      site.manifest.metadata.author.image = filter_var(
-        authorImageValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.image = sanitizeURLChars(authorImageValue);
       site.manifest.metadata.author.image = sanitizeURLValue(
         site.manifest.metadata.author.image,
         "",
@@ -132,10 +130,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorNameValue !== "undefined") {
-      site.manifest.metadata.author.name = filter_var(
-        authorNameValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.name = sanitizeSettingText(authorNameValue);
     }
 
     let authorEmailValue;
@@ -147,10 +142,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorEmailValue !== "undefined") {
-      site.manifest.metadata.author.email = filter_var(
-        authorEmailValue,
-        "FILTER_SANITIZE_EMAIL",
-      );
+      site.manifest.metadata.author.email =
+        sanitizeEmailChars(authorEmailValue);
     }
 
     let authorPhoneValue;
@@ -162,10 +155,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorPhoneValue !== "undefined") {
-      site.manifest.metadata.author.phone = filter_var(
-        authorPhoneValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.phone =
+        sanitizeSettingText(authorPhoneValue);
     }
 
     let authorLocationValue;
@@ -177,10 +168,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorLocationValue !== "undefined") {
-      site.manifest.metadata.author.location = filter_var(
-        authorLocationValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.location =
+        sanitizeSettingText(authorLocationValue);
     }
 
     let authorWebsiteValue;
@@ -192,10 +181,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorWebsiteValue !== "undefined") {
-      site.manifest.metadata.author.website = filter_var(
-        authorWebsiteValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.website =
+        sanitizeURLChars(authorWebsiteValue);
       site.manifest.metadata.author.website = sanitizeURLValue(
         site.manifest.metadata.author.website,
         "",
@@ -211,10 +198,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorWebsite2Value !== "undefined") {
-      site.manifest.metadata.author.website2 = filter_var(
-        authorWebsite2Value,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.author.website2 =
+        sanitizeURLChars(authorWebsite2Value);
       site.manifest.metadata.author.website2 = sanitizeURLValue(
         site.manifest.metadata.author.website2,
         "",
@@ -230,9 +215,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorSocialLinkValue !== "undefined") {
-      site.manifest.metadata.author.socialLink = filter_var(
+      site.manifest.metadata.author.socialLink = sanitizeURLChars(
         authorSocialLinkValue,
-        "FILTER_SANITIZE_STRING",
       );
       site.manifest.metadata.author.socialLink = sanitizeURLValue(
         site.manifest.metadata.author.socialLink,
@@ -249,9 +233,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorSocialLink2Value !== "undefined") {
-      site.manifest.metadata.author.socialLink2 = filter_var(
+      site.manifest.metadata.author.socialLink2 = sanitizeURLChars(
         authorSocialLink2Value,
-        "FILTER_SANITIZE_STRING",
       );
       site.manifest.metadata.author.socialLink2 = sanitizeURLValue(
         site.manifest.metadata.author.socialLink2,
@@ -266,10 +249,7 @@ async function saveSeoSettings(req, res) {
       descriptionValue = normalizeString(manifestSeo["manifest.description"]);
     }
     if (typeof descriptionValue !== "undefined") {
-      site.manifest.description = filter_var(
-        descriptionValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.description = sanitizeSettingText(descriptionValue);
     }
 
     let logoValue;
@@ -279,10 +259,7 @@ async function saveSeoSettings(req, res) {
       logoValue = normalizeString(manifestSeo["manifest.metadata.site.logo"]);
     }
     if (typeof logoValue !== "undefined") {
-      const submittedLogo = sanitizeURLValue(
-        filter_var(logoValue, "FILTER_SANITIZE_STRING"),
-        "",
-      );
+      const submittedLogo = sanitizeURLValue(sanitizeURLChars(logoValue), "");
       // Security: logo is a site-relative path that is later read and
       // resized from disk; refuse traversal / absolute paths
       if (submittedLogo && isUnsafeRelativePath(submittedLogo)) {
@@ -303,10 +280,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof domainValue !== "undefined") {
-      site.manifest.metadata.site.domain = filter_var(
-        domainValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.site.domain = sanitizeURLChars(domainValue);
       site.manifest.metadata.site.domain = sanitizeURLValue(
         site.manifest.metadata.site.domain,
         "",
@@ -338,10 +312,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof langValue !== "undefined") {
-      site.manifest.metadata.site.settings.lang = filter_var(
-        langValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.site.settings.lang =
+        sanitizeSettingText(langValue);
     }
 
     let gaIDValue;
@@ -353,10 +325,8 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof gaIDValue !== "undefined") {
-      site.manifest.metadata.site.settings.gaID = filter_var(
-        gaIDValue,
-        "FILTER_SANITIZE_STRING",
-      );
+      site.manifest.metadata.site.settings.gaID =
+        sanitizeSettingText(gaIDValue);
     }
 
     let privateInput;

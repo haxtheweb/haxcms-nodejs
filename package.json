@@ -1,6 +1,6 @@
 {
   "name": "@haxtheweb/haxcms-nodejs",
-  "version": "26.11.0",
+  "version": "26.12.0",
   "publishConfig": {
     "access": "public"
   },
@@ -93,9 +93,8 @@
     "htmlparser2": "^7.1.2",
     "js-yaml": "^4.3.2",
     "jsdom": "26.1.0",
-    "jszip": "^3.10.1",
     "jsonwebtoken": "9.0.3",
-    "locutus": "^3.0.34",
+    "jszip": "^3.10.1",
     "mammoth": "^1.12.0",
     "markdown-it": "^14.3.1",
     "markdown-it-container": "^4.0.0",

@@ -1,5 +1,4 @@
-const stripTagsImport = require("locutus/php/strings/strip_tags");
-const strip_tags = stripTagsImport.strip_tags || stripTagsImport;
+const { stripTags } = require("./phpStrings.js");
 const { HAXCMS } = require("./HAXCMS.js");
 const { reserveSlugRoutes } = require("./slugRules.js");
 const {
@@ -130,7 +129,7 @@ function applyMetadataMutation(
       ) {
         // stored without leading or trailing white space, like every
         // other write path and the CLI
-        page.title = strip_tags(details.title).trim();
+        page.title = stripTags(details.title).trim();
         // white space or the text "null" is no title
         if (isBlankPageTitle(page.title)) {
           page.title = DEFAULT_PAGE_TITLE;
@@ -149,7 +148,7 @@ function applyMetadataMutation(
     case "setDescription":
       if (Object.prototype.hasOwnProperty.call(details, "description")) {
         if (details.description !== "") {
-          page.description = strip_tags(details.description);
+          page.description = stripTags(details.description);
         } else {
           page.description = "";
         }
@@ -169,7 +168,7 @@ function applyMetadataMutation(
       ensureMetadataObject(page);
       if (Object.prototype.hasOwnProperty.call(details, "icon")) {
         if (details.icon !== "" && details.icon !== null) {
-          page.metadata.icon = sanitizeMetadataValue(details.icon);
+          page.metadata.icon = sanitizeMetadataValue(details.icon, false);
         } else {
           delete page.metadata.icon;
         }

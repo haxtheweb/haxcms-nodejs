@@ -182,3 +182,20 @@ describe("archived sites", () => {
     assert.equal(fs.existsSync(path.join(root, "_published")), false);
   });
 });
+
+test("archived-sites routes are dashboard-only, like the site lifecycle routes", () => {
+  // Security (SEC-ROUTE): they act on whole sites, so the same
+  // site-scoped-referer gate applies (haxcms-php getSystemV1AdminRoutes too)
+  const {
+    SystemV1AdminRoutes,
+    SystemV1OpenRoutes,
+  } = require("../../src/lib/SystemRoutesMap.js");
+  for (const route of [
+    "archived-sites",
+    "archived-sites/:archivedName/restore",
+    "archived-sites/:archivedName/download",
+  ]) {
+    assert.ok(SystemV1AdminRoutes.includes(route), route);
+    assert.ok(!SystemV1OpenRoutes.includes(route), route);
+  }
+});

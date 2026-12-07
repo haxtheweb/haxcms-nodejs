@@ -89,6 +89,16 @@ const DATA_IMAGE_URL_ATTRIBUTE_NAMES = new Set([
   "tracks",
 ]);
 const SCHEME_PREFIX_RE = /^([a-z][a-z0-9+.-]*):/;
+// Security (SEC-SANITIZE): a script-capable scheme that starts a value
+// packed inside the attribute: a "title,url" list (vocab-term links), a JSON
+// array or object (video-player sources), a key=value pair. Elements split
+// these and render each part as a link, so the scheme check has to look past
+// the first character. The delimiter is required so ordinary prose such as
+// heading="Intro to JavaScript: part 1" is not matched. Applied to the
+// normalised value. Parity contract with PHP
+// SanitizeContent::EMBEDDED_SCRIPT_SCHEME_RE.
+const EMBEDDED_SCRIPT_SCHEME_RE =
+  /[,;|"'`([{=][\u0000-\u0020]*(javascript|vbscript|livescript|mocha):/;
 // browsers' URL parser removes TAB/LF/CR anywhere and C0/space at the start
 const SCHEME_TAB_NEWLINE_RE = /[\t\n\r]+/g;
 const SCHEME_LEADING_RE = /^[\u0000-\u0020]+/;
@@ -267,6 +277,11 @@ function hasScriptCapableScheme(value) {
   return SCRIPT_CAPABLE_SCHEMES.has(getNormalizedScheme(value));
 }
 
+// a script-capable scheme after a list, JSON or key=value delimiter
+function hasEmbeddedScriptScheme(value) {
+  return EMBEDDED_SCRIPT_SCHEME_RE.test(normalizeSchemeValue(value));
+}
+
 // data: URI with an explicit media type that is not a safe raster image
 // (data:text/html, data:image/svg+xml, ...). "Data: 2024 results" and
 // data:image/png survive.
@@ -295,7 +310,9 @@ function isTextAttribute(attributeName) {
 //  - text attributes (alt, title, label, caption, placeholder, summary,
 //    aria-*): kept as-is.
 //  - everything else: removed when the scheme is javascript/vbscript/
-//    livescript/mocha or a data: URI with a non-raster media type.
+//    livescript/mocha or a data: URI with a non-raster media type, or when
+//    one of those script schemes starts a value packed after a delimiter
+//    (comma, semicolon, pipe, quote, bracket, brace, parenthesis or =).
 function sanitizeAttributeValue(attributeName, value) {
   let safeValue = value === null || value === undefined ? "" : String(value);
   if (isURLLikeAttribute(attributeName)) {
@@ -313,7 +330,11 @@ function sanitizeAttributeValue(attributeName, value) {
   } else if (isTextAttribute(attributeName)) {
     return safeValue;
   }
-  if (hasScriptCapableScheme(safeValue) || hasUnsafeDataMediaType(safeValue)) {
+  if (
+    hasScriptCapableScheme(safeValue) ||
+    hasUnsafeDataMediaType(safeValue) ||
+    hasEmbeddedScriptScheme(safeValue)
+  ) {
     return null;
   }
   return safeValue;
@@ -340,6 +361,83 @@ function escapeHTMLAttribute(value, doubleEncode = true) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+// Site settings (saveManifest, saveSeoSettings, saveAppearanceSettings and
+// the developer-theme page attribute). Each helper has a same-named twin in
+// haxcms-php SanitizeContent, and both read
+// test/fixtures/settings-value-vectors.json, so a setting is stored the same
+// way by either backend.
+
+// A request value as setting text: strings as sent, numbers in decimal,
+// true as "1" and false as "" (PHP's string cast), anything else (null,
+// arrays, objects) as "".
+function settingString(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  if (typeof value === "boolean") {
+    return value ? "1" : "";
+  }
+  return "";
+}
+
+/**
+ * Setting text (author name, description, tags, ids, palette...): escapes
+ * < > " ' and any & that does not already start an entity. Letters in any
+ * language are stored as typed, spaces are kept, and saving the same value
+ * again changes nothing ("Tom &amp; Jerry" stays as it is).
+ */
+function sanitizeSettingText(value) {
+  return escapeHTMLAttribute(settingString(value), false);
+}
+
+/**
+ * Setting URL characters, the same as PHP's
+ * filter_var($value, FILTER_SANITIZE_URL): keeps ASCII letters, digits and
+ * $-_.+!*'(),{}|\^~[]`<>#%";/?:@&= and removes everything else (spaces,
+ * control and non-ASCII characters). Callers still pass the result through
+ * sanitizeURLValue for the protocol allowlist.
+ */
+function sanitizeURLChars(value) {
+  return settingString(value).replace(
+    /[^A-Za-z0-9$\-_.+!*'(),{}|\\^~[\]`<>#%";/?:@&=]/g,
+    "",
+  );
+}
+
+/**
+ * Setting email, the same as PHP's filter_var($value, FILTER_SANITIZE_EMAIL):
+ * keeps ASCII letters, digits and !#$%&'*+-=?^_`{|}~@.[] and removes
+ * everything else.
+ */
+function sanitizeEmailChars(value) {
+  return settingString(value).replace(
+    /[^A-Za-z0-9!#$%&'*+\-=?^_`{|}~@.[\]]/g,
+    "",
+  );
+}
+
+/**
+ * Setting on/off flag, the same as PHP's
+ * filter_var($value, FILTER_VALIDATE_BOOLEAN): true for true, 1 and the
+ * strings "1", "true", "on", "yes" (any case, surrounding spaces, tabs and
+ * newlines ignored); false for everything else.
+ */
+function settingBoolean(value) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value !== "string" && typeof value !== "number") {
+    return false;
+  }
+  const text = settingString(value)
+    .replace(/^[ \t\n\r\v]+|[ \t\n\r\v]+$/g, "")
+    .toLowerCase();
+  return text === "1" || text === "true" || text === "on" || text === "yes";
 }
 
 function escapeXMLValue(value) {
@@ -791,4 +889,9 @@ module.exports = {
   sanitizeMetadataValue,
   escapeHTMLAttribute,
   escapeXMLValue,
+  settingString,
+  sanitizeSettingText,
+  sanitizeURLChars,
+  sanitizeEmailChars,
+  settingBoolean,
 };

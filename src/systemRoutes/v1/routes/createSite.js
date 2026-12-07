@@ -964,7 +964,8 @@ async function createSite(req, res) {
       schema.title = requestedTitle;
       site.manifest.title = requestedTitle;
     }
-    // background image / banner (request does not control this)
+    // site logo (request does not control this): a skeleton's own logo,
+    // else the Future Traveler as he looks today (hax:future-traveler)
     if (
       useTrustedSkeleton &&
       trustedSkeleton &&
@@ -974,7 +975,7 @@ async function createSite(req, res) {
     ) {
       schema.metadata.site.logo = trustedSkeleton.site.logo;
     } else {
-      schema.metadata.site.logo = "assets/banner.jpg";
+      schema.metadata.site.logo = "assets/future-traveler.png";
     }
     let icon = DEFAULT_CREATE_SITE_THEME_ICON;
     if (

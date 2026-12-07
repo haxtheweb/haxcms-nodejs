@@ -359,10 +359,9 @@ describe("saveAppearanceSettings — theme fields", () => {
     );
     assert.equal(res.sent.status, 200);
     const variables = site.manifest.metadata.theme.variables;
-    // image/imageLink pass through sanitizeURLValue (empty string) while
-    // imageAlt stores the filter's null passthrough
+    // all three store an empty string for null, as haxcms-php does
     assert.equal(variables.image, "");
-    assert.equal(variables.imageAlt, null);
+    assert.equal(variables.imageAlt, "");
     assert.equal(variables.imageLink, "");
   });
 
@@ -521,14 +520,14 @@ describe("saveAppearanceSettings — theme fields", () => {
       resNumber,
     );
     assert.equal(resNumber.statusCode, 400);
-    // a null icon stores as the filter's null passthrough
+    // a null icon stores an empty string, as haxcms-php does
     const resNull = stubRes();
     await saveAppearanceSettings(
       appearanceReq({ "manifest-metadata-theme-variables-icon": null }),
       resNull,
     );
     assert.equal(resNull.sent.status, 200);
-    assert.equal(site.manifest.metadata.theme.variables.icon, null);
+    assert.equal(site.manifest.metadata.theme.variables.icon, "");
   });
 
   test("regions reject non-arrays, non-strings, and empty ids", async (t) => {

@@ -19,7 +19,7 @@ const {
 } = require("../siteRouteUtils.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
-const strip_tags = require("locutus/php/strings/strip_tags").strip_tags;
+const { stripTags } = require("../../../lib/phpStrings.js");
 const {
   toPlainText,
   applyPageMetadata,
@@ -223,7 +223,7 @@ async function saveOutline(req, res) {
         // as the setDescription node operation
         if (typeof item.description === "string") {
           page.description =
-            item.description === "" ? "" : strip_tags(item.description);
+            item.description === "" ? "" : stripTags(item.description);
         }
         cleanTitle = HAXCMS.cleanTitle(page.title);
         if (item.parent == null) {

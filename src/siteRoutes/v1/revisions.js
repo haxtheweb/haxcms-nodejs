@@ -3,8 +3,7 @@ const path = require("path");
 const util = require("node:util");
 const child_process = require("node:child_process");
 const execFile = util.promisify(child_process.execFile);
-const stripTagsImport = require("locutus/php/strings/strip_tags");
-const strip_tags = stripTagsImport.strip_tags || stripTagsImport;
+const { stripTags } = require("../../lib/phpStrings.js");
 const {
   sanitizeURLValue,
   sanitizeHTMLForStorage,
@@ -244,7 +243,7 @@ function normalizeTextValue(value) {
   if (value === null || typeof value === "undefined") {
     return "";
   }
-  return strip_tags(String(value));
+  return stripTags(String(value));
 }
 
 function setBooleanMetadataValue(page, sourceMetadata, fieldName) {

@@ -1,7 +1,6 @@
-const stripTagsImport = require("locutus/php/strings/strip_tags");
-const strip_tags = stripTagsImport.strip_tags || stripTagsImport;
+const { stripTags } = require("./phpStrings.js");
 const {
-  sanitizeMetadataValue,
+  sanitizeSettingText,
   sanitizeURLValue,
 } = require("./sanitizeContent.js");
 const { createStatusError } = require("./nodeDetailOperations.js");
@@ -188,7 +187,7 @@ async function applySiteDetailOperation(site, details = {}) {
     case "setTitle": {
       const title =
         has("title") && typeof details.title === "string"
-          ? strip_tags(details.title).trim()
+          ? stripTags(details.title).trim()
           : "";
       if (title === "" || title.toLowerCase() === "null") {
         throw createStatusError(400, "A site title is required");
@@ -203,7 +202,7 @@ async function applySiteDetailOperation(site, details = {}) {
           "description is required for setDescription",
         );
       }
-      site.manifest.description = strip_tags(details.description).trim();
+      site.manifest.description = stripTags(details.description).trim();
       break;
     case "setIcon": {
       if (!has("icon")) {
@@ -211,7 +210,9 @@ async function applySiteDetailOperation(site, details = {}) {
       }
       const variables = ensureThemeVariables(site);
       if (details.icon !== "" && details.icon !== null) {
-        variables.icon = sanitizeMetadataValue(String(details.icon));
+        // the same rule as the appearance settings icon: saving it again
+        // never encodes an & twice
+        variables.icon = sanitizeSettingText(details.icon);
       } else {
         delete variables.icon;
       }
@@ -231,9 +232,9 @@ async function applySiteDetailOperation(site, details = {}) {
         delete variables.imageAlt;
         break;
       }
-      // strip_tags then the shared URL allow-list, the same steps as
+      // stripTags then the shared URL allow-list, the same steps as
       // haxcms-php (the two full saves filter differently; this does not)
-      const image = sanitizeURLValue(strip_tags(raw).trim(), "");
+      const image = sanitizeURLValue(stripTags(raw).trim(), "");
       if (!image) {
         throw createStatusError(
           400,
@@ -250,7 +251,7 @@ async function applySiteDetailOperation(site, details = {}) {
       const variables = ensureThemeVariables(site);
       // plain text like setDescription: tags stripped, not entity-encoded
       // (the theme escapes it when it draws the alt attribute)
-      variables.imageAlt = strip_tags(details.imageAlt).trim();
+      variables.imageAlt = stripTags(details.imageAlt).trim();
       break;
     }
     case "setAuthorName": {
@@ -265,9 +266,7 @@ async function applySiteDetailOperation(site, details = {}) {
       }
       const author = ensureAuthor(site);
       const name =
-        details.authorName === null
-          ? ""
-          : strip_tags(details.authorName).trim();
+        details.authorName === null ? "" : stripTags(details.authorName).trim();
       if (name === "") {
         delete author.name;
       } else {
@@ -293,7 +292,7 @@ async function applySiteDetailOperation(site, details = {}) {
         delete author.image;
         break;
       }
-      const image = sanitizeURLValue(strip_tags(raw).trim(), "");
+      const image = sanitizeURLValue(stripTags(raw).trim(), "");
       if (!image) {
         throw createStatusError(
           400,
@@ -310,7 +309,7 @@ async function applySiteDetailOperation(site, details = {}) {
         delete site.manifest.metadata.site.logo;
         break;
       }
-      const logo = sanitizeURLValue(strip_tags(raw).trim(), "");
+      const logo = sanitizeURLValue(stripTags(raw).trim(), "");
       // the logo is read from disk to size the site's icons: it never
       // names a path outside the site
       if (!logo || isUnsafeRelativePath(logo)) {
@@ -325,7 +324,7 @@ async function applySiteDetailOperation(site, details = {}) {
     case "setLicense": {
       const code = normalizeLicenseValue(
         has("license") && typeof details.license === "string"
-          ? strip_tags(details.license)
+          ? stripTags(details.license)
           : "",
       );
       if (!code) {
@@ -337,7 +336,7 @@ async function applySiteDetailOperation(site, details = {}) {
     case "setAuthorEmail": {
       const raw = optionalString(details, "authorEmail");
       const author = ensureAuthor(site);
-      const email = strip_tags(raw).trim();
+      const email = stripTags(raw).trim();
       if (email === "") {
         delete author.email;
         break;
@@ -362,7 +361,7 @@ async function applySiteDetailOperation(site, details = {}) {
         delete author[key];
         break;
       }
-      const link = sanitizeURLValue(strip_tags(raw).trim(), "");
+      const link = sanitizeURLValue(stripTags(raw).trim(), "");
       if (!link) {
         throw createStatusError(400, `${field} must be a web address`);
       }
