@@ -9,6 +9,14 @@
 // folder inside the site folder, so nothing private is ever written where a
 // clone, commit or static build would pick it up. The resolver creates
 // nothing; storage creates the folders it writes to.
+//
+// Invariant: a path under the site scope stays in the site. A site folder
+// arrives from a clone, an import or an upload, so pathIn() refuses a
+// location when the site's _config, any folder under it on the way to the
+// file, or the file itself is a symbolic link. A link in a site's _config
+// can never make a read return a private file or a write land outside the
+// site. The private scopes belong to whoever runs HAXcms; links there are
+// theirs to make.
 
 const fs = require("fs");
 const path = require("path");
@@ -150,8 +158,65 @@ function resolveStorage(scope, context = {}) {
   return { scope, directory, public: !isPrivate };
 }
 
+// a location is a plain relative path: no empty, "." or ".." segment
+function locationSegments(relativePath) {
+  const location = String(relativePath == null ? "" : relativePath);
+  const segments = location.split("/");
+  if (
+    location === "" ||
+    location.includes("\0") ||
+    location.includes("\\") ||
+    /^[A-Za-z]:/.test(location) ||
+    segments.some((s) => s === "" || s === "." || s === "..")
+  ) {
+    throw new StorageResolverError(
+      "unsafe-path",
+      "a storage location is a relative path inside its scope",
+    );
+  }
+  return segments;
+}
+
+/**
+ * The file at relativePath under the folder a scope resolves to. The only
+ * way storage turns a location into a file.
+ * @param {string} scope site | siteData | system | user
+ * @param {string} relativePath "/"-separated, relative to the scope folder
+ * @param {object} context as for resolveStorage
+ * @returns {string} the absolute path
+ */
+function pathIn(scope, relativePath, context = {}) {
+  const resolved = resolveStorage(scope, context);
+  const segments = locationSegments(relativePath);
+  const target = path.join(resolved.directory, ...segments);
+  if (scope === "site") {
+    // walk from the site folder down: _config, each folder, the file
+    let current = path.resolve(siteDirectoryOf((context || {}).site));
+    for (const segment of ["_config", ...segments]) {
+      current = path.join(current, segment);
+      let stat;
+      try {
+        stat = fs.lstatSync(current);
+      } catch (e) {
+        if (e && e.code === "ENOENT") {
+          break;
+        }
+        throw e;
+      }
+      if (stat.isSymbolicLink()) {
+        throw new StorageResolverError(
+          "unsafe-path",
+          "a link inside a site's _config is never followed",
+        );
+      }
+    }
+  }
+  return target;
+}
+
 module.exports = {
   resolveStorage,
+  pathIn,
   StorageResolverError,
   SCOPES,
   PRIVATE_SCOPES,

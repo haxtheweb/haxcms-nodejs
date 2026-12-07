@@ -13,16 +13,23 @@
 //   caller picks one ({ scope }); any other scope is refused;
 // - every write is atomic (a temp file in the same folder, renamed over the
 //   target): a failed save leaves the previous file and no temp file;
-// - secret entities are written 0600;
-// - site and siteData scope writes run inside the site write lock.
+// - a document saved again without a change keeps its bytes;
+// - update() loads, changes and saves inside the lock, so two writers never
+//   lose each other's change;
+// - secret entities are written 0600, and so is their temp file from the
+//   first byte; folders made for a private scope are owner only (0700);
+// - a link inside a site's _config is never read, listed or written
+//   through (storageResolver pathIn);
+// - site and siteData scope writes run inside the site write lock, system
+//   and user scope writes inside the system write lock.
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const EntityStorage = require("./EntityStorage.js");
 const Entity = require("./Entity.js");
-const { resolveStorage } = require("./storageResolver.js");
-const { transaction } = require("./siteWriteLock.js");
+const { resolveStorage, pathIn } = require("./storageResolver.js");
+const { transaction, systemTransaction } = require("./siteWriteLock.js");
 
 // the plugin id form, so a key can never be a path
 const MACHINE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -41,9 +48,13 @@ function serialize(value) {
 }
 
 // atomic write: temp file in the same folder, flushed, renamed over target
-function writeFileAtomic(target, contents, mode) {
+// dirMode is the mode for folders this write has to make
+function writeFileAtomic(target, contents, mode, dirMode) {
   const dir = path.dirname(target);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(
+    dir,
+    dirMode == null ? { recursive: true } : { recursive: true, mode: dirMode },
+  );
   const temp = path.join(
     dir,
     `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`,
@@ -159,10 +170,18 @@ class ConfigStorage extends EntityStorage {
         `"${String(key)}" is not an accepted key`,
       );
     }
-    return path.join(
-      this.directory(options),
+    return pathIn(
+      this.scopeFor(options),
       this.location.split("{key}").join(key),
+      this.context,
     );
+  }
+
+  // folders made for a private scope are for the owner only
+  directoryMode(options = {}) {
+    return resolveStorage(this.scopeFor(options), this.context).public
+      ? undefined
+      : 0o700;
   }
 
   // keys that have a document: declared keys, or for a key pattern the
@@ -172,9 +191,9 @@ class ConfigStorage extends EntityStorage {
       return this.keys.filter((key) => this.read(key, options) !== null);
     }
     const [before, after] = this.location.split("{key}");
-    const folder = path.join(
-      this.directory(options),
-      path.dirname(`${before}x`),
+    // through pathIn, so a linked folder in a site's _config is not listed
+    const folder = path.dirname(
+      pathIn(this.scopeFor(options), `${before}x${after}`, this.context),
     );
     const prefix = path.basename(`${before}x`).slice(0, -1);
     let names = [];
@@ -215,18 +234,48 @@ class ConfigStorage extends EntityStorage {
     }
   }
 
+  // write inside the lock; the path is worked out there too, so it is the
+  // folder as the lock holder sees it
+  store(key, value, options) {
+    writeFileAtomic(
+      this.pathFor(key, options),
+      serialize(value),
+      this.secret ? 0o600 : undefined,
+      this.directoryMode(options),
+    );
+  }
+
   async write(key, value, options = {}) {
-    const file = this.pathFor(key, options);
-    const contents = serialize(value);
+    this.pathFor(key, options);
     await this.locked(this.scopeFor(options), () =>
-      writeFileAtomic(file, contents, this.secret ? 0o600 : undefined),
+      this.store(key, value, options),
     );
     return value;
   }
 
+  /**
+   * Load the document, pass it to change (null when there is none) and save
+   * what change returns, all inside the lock. Use this for any change to
+   * part of a document.
+   * @param {string} key
+   * @param {Function} change (current) => next, sync or async
+   * @param {object} options { scope }
+   * @returns the saved document
+   */
+  async update(key, change, options = {}) {
+    this.pathFor(key, options);
+    return this.locked(this.scopeFor(options), async () => {
+      const next = await change(this.read(key, options));
+      const value = next == null ? {} : next;
+      this.store(key, value, options);
+      return value;
+    });
+  }
+
   async remove(key, options = {}) {
-    const file = this.pathFor(key, options);
+    this.pathFor(key, options);
     await this.locked(this.scopeFor(options), () => {
+      const file = this.pathFor(key, options);
       try {
         fs.unlinkSync(file);
       } catch (e) {
@@ -237,7 +286,8 @@ class ConfigStorage extends EntityStorage {
     });
   }
 
-  // site and siteData writes take the site lock; system and user don't
+  // site and siteData writes take the site lock; system and user writes
+  // take the system lock
   locked(scope, work) {
     if (scope === "site" || scope === "siteData") {
       return transaction(this.context.site, work, {
@@ -245,7 +295,10 @@ class ConfigStorage extends EntityStorage {
         timeoutMs: this.context.lockTimeoutMs,
       });
     }
-    return Promise.resolve().then(work);
+    return systemTransaction(work, {
+      systemDirectory: this.context.systemDirectory,
+      timeoutMs: this.context.lockTimeoutMs,
+    });
   }
 
   // EntityStorage interface: entities carry { <primaryKey>: key, value }

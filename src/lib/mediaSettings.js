@@ -233,22 +233,27 @@ async function writeMediaSettings(haxcms, settings = {}) {
     settings && typeof settings === "object" && !Array.isArray(settings)
       ? settings
       : {};
-  const nextSettings = await readMediaSettings(haxcms);
-  if (Object.prototype.hasOwnProperty.call(source, "jpegQuality")) {
-    nextSettings.jpegQuality = normalizeJpegQuality(source.jpegQuality);
-  }
-  if (Object.prototype.hasOwnProperty.call(source, "maxUploadSizeMb")) {
-    nextSettings.maxUploadSizeMb = normalizeMaxUploadSizeMb(
-      source.maxUploadSizeMb,
+  // load, change and save in one step, so two saves never lose each
+  // other's fields
+  return mediaConfigStorage(haxcms).update("media", (existing) => {
+    const nextSettings = normalizeMediaSettings(
+      existing === null ? {} : existing,
     );
-  }
-  if (Object.prototype.hasOwnProperty.call(source, "acceptedFormats")) {
-    nextSettings.acceptedFormats = normalizeAcceptedFormats(
-      source.acceptedFormats,
-    );
-  }
-  await mediaConfigStorage(haxcms).write("media", nextSettings);
-  return nextSettings;
+    if (Object.prototype.hasOwnProperty.call(source, "jpegQuality")) {
+      nextSettings.jpegQuality = normalizeJpegQuality(source.jpegQuality);
+    }
+    if (Object.prototype.hasOwnProperty.call(source, "maxUploadSizeMb")) {
+      nextSettings.maxUploadSizeMb = normalizeMaxUploadSizeMb(
+        source.maxUploadSizeMb,
+      );
+    }
+    if (Object.prototype.hasOwnProperty.call(source, "acceptedFormats")) {
+      nextSettings.acceptedFormats = normalizeAcceptedFormats(
+        source.acceptedFormats,
+      );
+    }
+    return nextSettings;
+  });
 }
 
 module.exports = {
