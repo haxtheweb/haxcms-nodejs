@@ -17,9 +17,18 @@
 // can never make a read return a private file or a write land outside the
 // site. The private scopes belong to whoever runs HAXcms; links there are
 // theirs to make.
+//
+// Invariant: private site data belongs to one site folder. siteData/<uuid>
+// is keyed by the id in site.json, which is public and authored, so an id
+// alone never reaches it: the folder that first took the site's lock is
+// recorded in siteData/<uuid>/.haxcms-owner.json, and resolving siteData
+// for another site folder with that id is refused while the recorded
+// folder still exists. A renamed or moved site keeps its data, because a
+// record whose folder is gone can be taken over.
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const SCOPES = ["site", "siteData", "system", "user"];
 const PRIVATE_SCOPES = ["siteData", "system", "user"];
@@ -155,7 +164,88 @@ function resolveStorage(scope, context = {}) {
       `private scope "${scope}" would be stored inside the site folder`,
     );
   }
+  if (scope === "siteData" && claimedByAnother(directory, siteDirectory)) {
+    throw claimedError();
+  }
   return { scope, directory, public: !isPrivate };
+}
+
+const OWNER_FILE_NAME = ".haxcms-owner.json";
+
+// the same folder, whatever way each path names it
+function sameFolder(a, b) {
+  return realPathOf(a) === realPathOf(b);
+}
+
+// the site folder a siteData folder is recorded for, or null
+function recordedOwner(siteDataDirectory) {
+  try {
+    const record = JSON.parse(
+      fs.readFileSync(path.join(siteDataDirectory, OWNER_FILE_NAME), "utf8"),
+    );
+    return record && typeof record.directory === "string" && record.directory
+      ? record.directory
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// true when another site folder that still exists holds this site's id
+function claimedByAnother(siteDataDirectory, siteDirectory) {
+  const owner = recordedOwner(siteDataDirectory);
+  if (owner === null || sameFolder(owner, siteDirectory)) {
+    return false;
+  }
+  try {
+    return fs.statSync(owner).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function claimedError() {
+  return new StorageResolverError(
+    "site-id-claimed",
+    "another site already uses this site's id; this site needs an id of its own",
+  );
+}
+
+/**
+ * Record a site folder as the owner of its siteData folder. Storage calls
+ * this once it holds the site's lock, so two folders with one id cannot
+ * both become the owner.
+ * @param {object} site
+ * @param {object} context as for resolveStorage
+ */
+function claimSiteData(site, context = {}) {
+  const { directory } = resolveStorage(
+    "siteData",
+    Object.assign({}, context, { site }),
+  );
+  const siteDirectory = path.resolve(siteDirectoryOf(site));
+  const owner = recordedOwner(directory);
+  if (owner !== null && sameFolder(owner, siteDirectory)) {
+    return;
+  }
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const record = path.join(directory, OWNER_FILE_NAME);
+  const temp = `${record}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(
+      temp,
+      `${JSON.stringify({ directory: siteDirectory }, null, 2)}\n`,
+      { flag: "wx", mode: 0o600 },
+    );
+    fs.renameSync(temp, record);
+  } catch (e) {
+    try {
+      fs.unlinkSync(temp);
+    } catch {
+      // never made
+    }
+    throw e;
+  }
 }
 
 // a location is a plain relative path: no empty, "." or ".." segment
@@ -217,6 +307,8 @@ function pathIn(scope, relativePath, context = {}) {
 module.exports = {
   resolveStorage,
   pathIn,
+  claimSiteData,
+  OWNER_FILE_NAME,
   StorageResolverError,
   SCOPES,
   PRIVATE_SCOPES,

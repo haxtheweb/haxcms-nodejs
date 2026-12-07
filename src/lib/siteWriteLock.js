@@ -21,13 +21,15 @@
 //   when it has not been refreshed for STALE_MS;
 // - waiting for a lock never keeps the process running after its work;
 // - inside one process, writers for the same lock queue on a promise chain,
-//   and a nested transaction for the same lock runs without taking it again.
+//   and a nested transaction for the same lock runs without taking it again;
+// - the first writer to take a site's lock records its site folder as the
+//   owner of the site's private data (storageResolver claimSiteData).
 
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { AsyncLocalStorage } = require("async_hooks");
-const { resolveStorage } = require("./storageResolver.js");
+const { resolveStorage, claimSiteData } = require("./storageResolver.js");
 
 const LOCK_FILE_NAME = ".haxcms-write.lock";
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -317,6 +319,9 @@ async function transactionAt(lockPath, work, options = {}) {
     );
     const heartbeat = startHeartbeat(lockPath);
     try {
+      if (options.onAcquired) {
+        options.onAcquired();
+      }
       const nested = new Set(holding);
       nested.add(lockPath);
       return await held.run(nested, () => work());
@@ -345,7 +350,12 @@ function transaction(site, work, options = {}) {
   } catch (e) {
     return Promise.reject(e);
   }
-  return transactionAt(lockPath, work, { timeoutMs: options.timeoutMs });
+  return transactionAt(lockPath, work, {
+    timeoutMs: options.timeoutMs,
+    // the lock holder records this site folder as the owner of its private
+    // data; a second folder with the same id is refused here
+    onAcquired: () => claimSiteData(site, options),
+  });
 }
 
 /**

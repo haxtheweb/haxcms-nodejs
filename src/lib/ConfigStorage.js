@@ -13,6 +13,12 @@
 //   caller picks one ({ scope }); any other scope is refused;
 // - every write is atomic (a temp file in the same folder, renamed over the
 //   target): a failed save leaves the previous file and no temp file;
+// - a document is checked before anything is written (configDocument.js):
+//   an object, not too deep or large, no whole-number keys, and following
+//   the entity's value schema; a refused document leaves the file as it was;
+// - an entity with storage.version stamps schemaVersion on every save,
+//   upgrades older documents in memory on load, and never writes over a
+//   document with a newer version than it knows;
 // - a document saved again without a change keeps its bytes;
 // - update() loads, changes and saves inside the lock, so two writers never
 //   lose each other's change;
@@ -30,18 +36,30 @@ const EntityStorage = require("./EntityStorage.js");
 const Entity = require("./Entity.js");
 const { resolveStorage, pathIn } = require("./storageResolver.js");
 const { transaction, systemTransaction } = require("./siteWriteLock.js");
+const {
+  shapeProblem,
+  schemaProblem,
+  MAX_BYTES,
+} = require("./configDocument.js");
 
 // the plugin id form, so a key can never be a path
 const MACHINE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const MACHINE_NAME_MAX = 128;
+
+// the HTTP status a route answers each refusal with
+const STATUS = { "newer-version": 409 };
 
 class ConfigStorageError extends Error {
   constructor(code, message) {
     super(message || code);
     this.name = "ConfigStorageError";
     this.code = code;
+    this.status = STATUS[code] || 400;
   }
 }
+
+// upgrade steps by entity type, then by the version they upgrade from
+const upgrades = new Map();
 
 function serialize(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
@@ -112,6 +130,99 @@ class ConfigStorage extends EntityStorage {
       (definition && definition.getPrimaryKey && definition.getPrimaryKey()) ||
       "key";
     this.secret = storage.secret === true;
+    this.version =
+      Number.isInteger(storage.version) && storage.version >= 1
+        ? storage.version
+        : null;
+    this.valueSchema = storage.valueSchema || null;
+    this.valueSchemas = storage.valueSchemas || {};
+  }
+
+  /**
+   * Register the change that takes a document of an entity type from one
+   * version to the next. A version without a step changes nothing.
+   * @param {string} type entity type
+   * @param {number} fromVersion the version the step upgrades from
+   * @param {Function} change (document, key) => document
+   */
+  static registerUpgrade(type, fromVersion, change) {
+    if (!upgrades.has(type)) {
+      upgrades.set(type, new Map());
+    }
+    upgrades.get(type).set(fromVersion, change);
+  }
+
+  static clearUpgrades(type) {
+    upgrades.delete(type);
+  }
+
+  // the version a document says it is; one without a version is version 1
+  static versionOf(doc) {
+    return doc &&
+      !Array.isArray(doc) &&
+      Number.isInteger(doc.schemaVersion) &&
+      doc.schemaVersion >= 1
+      ? doc.schemaVersion
+      : 1;
+  }
+
+  // an older document brought up to this entity's version, in memory; a
+  // newer one is returned as it is
+  upgraded(key, doc) {
+    if (!this.version || Array.isArray(doc)) {
+      return doc;
+    }
+    const from = ConfigStorage.versionOf(doc);
+    if (from > this.version) {
+      return doc;
+    }
+    const steps = upgrades.get(this.definition.getType());
+    let next = doc;
+    for (let version = from; version < this.version; version++) {
+      const change = steps && steps.get(version);
+      if (change) {
+        next = change(next, key) || next;
+      }
+    }
+    return Object.assign({}, next, { schemaVersion: this.version });
+  }
+
+  // the value to store and its bytes, or the refusal. Nothing is written
+  // before this passes.
+  prepare(key, value, options) {
+    let problem = shapeProblem(value);
+    for (const schema of [this.valueSchema, this.valueSchemas[key]]) {
+      problem =
+        problem ||
+        schemaProblem(
+          schema,
+          value,
+          "document",
+          this.version ? ["schemaVersion"] : [],
+        );
+    }
+    if (problem) {
+      throw new ConfigStorageError("invalid-document", problem);
+    }
+    let stored = value;
+    if (this.version) {
+      const current = this.raw(key, options);
+      if (current !== null && ConfigStorage.versionOf(current) > this.version) {
+        throw new ConfigStorageError(
+          "newer-version",
+          "this document was saved by a newer HAXcms and is not written over",
+        );
+      }
+      stored = Object.assign({}, value, { schemaVersion: this.version });
+    }
+    const contents = serialize(stored);
+    if (Buffer.byteLength(contents, "utf8") > MAX_BYTES) {
+      throw new ConfigStorageError(
+        "document-too-large",
+        `a config document is at most ${MAX_BYTES} bytes`,
+      );
+    }
+    return { stored, contents };
   }
 
   // register a ConfigStorage for every enabled config entity in a registry
@@ -214,8 +325,15 @@ class ConfigStorage extends EntityStorage {
       .sort();
   }
 
-  // the stored document for key, {} when it does not parse, null when none
+  // the stored document for key, upgraded to this entity's version; {} when
+  // it does not parse, null when none
   read(key, options = {}) {
+    const doc = this.raw(key, options);
+    return doc === null ? null : this.upgraded(key, doc);
+  }
+
+  // the document as the file has it
+  raw(key, options = {}) {
     const file = this.pathFor(key, options);
     let text;
     try {
@@ -237,20 +355,21 @@ class ConfigStorage extends EntityStorage {
   // write inside the lock; the path is worked out there too, so it is the
   // folder as the lock holder sees it
   store(key, value, options) {
+    const { stored, contents } = this.prepare(key, value, options);
     writeFileAtomic(
       this.pathFor(key, options),
-      serialize(value),
+      contents,
       this.secret ? 0o600 : undefined,
       this.directoryMode(options),
     );
+    return stored;
   }
 
   async write(key, value, options = {}) {
     this.pathFor(key, options);
-    await this.locked(this.scopeFor(options), () =>
+    return this.locked(this.scopeFor(options), () =>
       this.store(key, value, options),
     );
-    return value;
   }
 
   /**
@@ -266,9 +385,7 @@ class ConfigStorage extends EntityStorage {
     this.pathFor(key, options);
     return this.locked(this.scopeFor(options), async () => {
       const next = await change(this.read(key, options));
-      const value = next == null ? {} : next;
-      this.store(key, value, options);
-      return value;
+      return this.store(key, next == null ? {} : next, options);
     });
   }
 

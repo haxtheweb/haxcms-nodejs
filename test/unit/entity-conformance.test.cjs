@@ -49,6 +49,10 @@ function makeRoots({ systemInsideSite = false, siteUuid = SITE_UUID } = {}) {
     : path.join(base, "_config");
   fs.mkdirSync(system, { recursive: true });
   const site = { siteDirectory, manifest: { id: siteUuid } };
+  const otherSite = {
+    siteDirectory: path.join(base, "sites", "demo-copy"),
+    manifest: { id: siteUuid },
+  };
   const fill = (template) =>
     template
       .split("{system}")
@@ -62,6 +66,7 @@ function makeRoots({ systemInsideSite = false, siteUuid = SITE_UUID } = {}) {
     system,
     siteDirectory,
     site,
+    otherSite,
     fill,
     cleanup: () => fs.rmSync(base, { recursive: true, force: true }),
   };
@@ -186,115 +191,139 @@ describe("conformance: storage resolver", () => {
   }
 });
 
-describe("conformance: config entities", () => {
-  const doc = readCases("config");
-  for (const c of doc.cases) {
-    test(`${c.id} ${c.title}`, async (t) => {
-      if ((c.secret || c.modes) && process.platform === "win32") {
-        t.skip("file modes are not kept on Windows");
-        return;
-      }
-      if (c.links && process.platform === "win32") {
-        t.skip("making a link needs a privilege on Windows");
-        return;
-      }
-      const roots = makeRoots();
-      const entry = JSON.parse(
-        JSON.stringify(c.pattern ? doc.patternDefinition : doc.definition),
-      );
-      if (c.scope) {
-        entry.scope = c.scope;
-        entry.storage.scope = c.scope;
-      }
-      if (c.secret) entry.storage.secret = true;
-      const storage = new ConfigStorage(new EntityDefinition(entry), {
-        systemDirectory: roots.system,
-        site: roots.site,
-      });
-      try {
-        for (const step of c.steps) {
-          const expect = step.expect || {};
-          const scoped = step.scope ? { scope: step.scope } : {};
-          const run = async () => {
-            switch (step.op) {
-              case "save":
-                return storage.write(step.key, step.value, scoped);
-              case "load":
-                return storage.read(step.key, scoped);
-              case "delete":
-                return storage.remove(step.key, scoped);
-              case "update":
-                return storage.update(step.key, merge(step), scoped);
-              case "resave":
-                return storage.write(
-                  step.key,
-                  storage.read(step.key, scoped),
-                  scoped,
-                );
-              case "list":
-                return storage
-                  .list(scoped)
-                  .map((entity) => entity.get(storage.primaryKey));
-              default:
-                return undefined;
-            }
-          };
-          if (expect.error) {
-            await assert.rejects(
-              async () => run(),
-              (e) => e.code === expect.error,
-            );
-            continue;
-          }
-          if (step.op === "readFile") {
-            assert.equal(
-              fs.readFileSync(roots.fill(step.path), "utf8"),
-              expect.bytes,
-            );
-          } else if (step.op === "writeFile") {
-            fs.mkdirSync(path.dirname(roots.fill(step.path)), {
-              recursive: true,
-            });
-            fs.writeFileSync(roots.fill(step.path), step.bytes);
-          } else if (step.op === "symlink") {
-            fs.mkdirSync(path.dirname(roots.fill(step.path)), {
-              recursive: true,
-            });
-            fs.symlinkSync(roots.fill(step.target), roots.fill(step.path));
-          } else if (step.op === "fileExists") {
-            assert.equal(fs.existsSync(roots.fill(step.path)), expect.exists);
-          } else if (step.op === "listDir") {
-            assert.deepEqual(
-              fs.readdirSync(roots.fill(step.path)).sort(),
-              expect.names,
-            );
-          } else if (step.op === "fileMode") {
-            assert.equal(
-              (fs.statSync(roots.fill(step.path)).mode & 0o777)
-                .toString(8)
-                .padStart(4, "0"),
-              expect.mode,
-            );
-          } else if (step.op === "siteFolderHasNo") {
-            assert.ok(
-              !siteFiles(roots.siteDirectory).some((f) =>
-                f.endsWith(step.path),
-              ),
-              `${step.path} is under the site folder`,
-            );
-          } else {
-            const result = await run();
-            if (Object.prototype.hasOwnProperty.call(expect, "value"))
-              assert.deepEqual(result, expect.value);
-            if (expect.keys) assert.deepEqual(result, expect.keys);
-          }
+for (const caseFile of ["config", "document"])
+  describe(`conformance: config entities (${caseFile}.json)`, () => {
+    const doc = readCases(caseFile);
+    for (const c of doc.cases) {
+      test(`${c.id} ${c.title}`, async (t) => {
+        if ((c.secret || c.modes) && process.platform === "win32") {
+          t.skip("file modes are not kept on Windows");
+          return;
         }
-      } finally {
-        roots.cleanup();
-      }
-    });
-  }
-});
+        if (c.links && process.platform === "win32") {
+          t.skip("making a link needs a privilege on Windows");
+          return;
+        }
+        const roots = makeRoots();
+        const entry = JSON.parse(
+          JSON.stringify(c.pattern ? doc.patternDefinition : doc.definition),
+        );
+        if (c.scope) {
+          entry.scope = c.scope;
+          entry.storage.scope = c.scope;
+        }
+        if (c.secret) entry.storage.secret = true;
+        const storageFor = (site) =>
+          new ConfigStorage(new EntityDefinition(entry), {
+            systemDirectory: roots.system,
+            site,
+          });
+        const storages = {
+          site: storageFor(roots.site),
+          // a second site folder that carries the same id
+          otherSite: storageFor(roots.otherSite),
+        };
+        for (const upgrade of c.upgrades || []) {
+          ConfigStorage.registerUpgrade(entry.type, upgrade.from, (document) =>
+            Object.assign({}, document, upgrade.set),
+          );
+        }
+        try {
+          for (const step of c.steps) {
+            const expect = step.expect || {};
+            const scoped = step.scope ? { scope: step.scope } : {};
+            const storage = storages[step.as || "site"];
+            const run = async () => {
+              switch (step.op) {
+                case "save":
+                  return storage.write(
+                    step.key,
+                    step.fill
+                      ? Object.assign({}, step.value, {
+                          [step.fill.field]: "x".repeat(step.fill.length),
+                        })
+                      : step.value,
+                    scoped,
+                  );
+                case "load":
+                  return storage.read(step.key, scoped);
+                case "delete":
+                  return storage.remove(step.key, scoped);
+                case "update":
+                  return storage.update(step.key, merge(step), scoped);
+                case "resave":
+                  return storage.write(
+                    step.key,
+                    storage.read(step.key, scoped),
+                    scoped,
+                  );
+                case "list":
+                  return storage
+                    .list(scoped)
+                    .map((entity) => entity.get(storage.primaryKey));
+                default:
+                  return undefined;
+              }
+            };
+            if (expect.error) {
+              await assert.rejects(
+                async () => run(),
+                (e) => e.code === expect.error,
+              );
+              continue;
+            }
+            if (step.op === "readFile") {
+              assert.equal(
+                fs.readFileSync(roots.fill(step.path), "utf8"),
+                expect.bytes,
+              );
+            } else if (step.op === "writeFile") {
+              fs.mkdirSync(path.dirname(roots.fill(step.path)), {
+                recursive: true,
+              });
+              fs.writeFileSync(roots.fill(step.path), step.bytes);
+            } else if (step.op === "symlink") {
+              fs.mkdirSync(path.dirname(roots.fill(step.path)), {
+                recursive: true,
+              });
+              fs.symlinkSync(roots.fill(step.target), roots.fill(step.path));
+            } else if (step.op === "renameSite") {
+              fs.renameSync(roots.siteDirectory, roots.otherSite.siteDirectory);
+            } else if (step.op === "fileExists") {
+              assert.equal(fs.existsSync(roots.fill(step.path)), expect.exists);
+            } else if (step.op === "listDir") {
+              assert.deepEqual(
+                fs.readdirSync(roots.fill(step.path)).sort(),
+                expect.names,
+              );
+            } else if (step.op === "fileMode") {
+              assert.equal(
+                (fs.statSync(roots.fill(step.path)).mode & 0o777)
+                  .toString(8)
+                  .padStart(4, "0"),
+                expect.mode,
+              );
+            } else if (step.op === "siteFolderHasNo") {
+              assert.ok(
+                !siteFiles(roots.siteDirectory).some((f) =>
+                  f.endsWith(step.path),
+                ),
+                `${step.path} is under the site folder`,
+              );
+            } else {
+              const result = await run();
+              if (Object.prototype.hasOwnProperty.call(expect, "value"))
+                assert.deepEqual(result, expect.value);
+              if (expect.keys) assert.deepEqual(result, expect.keys);
+            }
+          }
+        } finally {
+          ConfigStorage.clearUpgrades(entry.type);
+          roots.cleanup();
+        }
+      });
+    }
+  });
 
 describe("conformance: site write lock", () => {
   const doc = readCases("lock");
