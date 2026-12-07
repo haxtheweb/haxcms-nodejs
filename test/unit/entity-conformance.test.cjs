@@ -341,3 +341,21 @@ describe("conformance: site write lock", () => {
     }
   });
 });
+
+describe("public means safe to publish, not served raw", () => {
+  test("the managed site .htaccess answers 404 for any _config path", () => {
+    const htaccess = fs.readFileSync(
+      path.join(
+        __dirname,
+        "..",
+        "..",
+        "src",
+        "boilerplate",
+        "site",
+        ".htaccess",
+      ),
+      "utf8",
+    );
+    assert.ok(htaccess.includes('RewriteRule "(^|/)_config(/|$)" - [R=404,L]'));
+  });
+});
