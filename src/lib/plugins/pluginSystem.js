@@ -15,8 +15,10 @@
 //   - system contrib: <HAXCMS_ROOT>/_plugins/<id>/
 //   - site:           <site>/_plugins/<id>/
 //   - development and tests: HAXCMS_PLUGIN_DIRS (path list); these are on without being listed
-// What is on: <HAXCMS_ROOT>/_config/plugins/plugins.yaml for the system and <site>/_config/plugins/plugins.yaml for
-// one site, each { version: 1, enabled: [ids], plugins: {...} }; the system file also carries locked and blocked.
+// What is on: each plugin's record on the plugin entity (pluginRecords.js): <systemConfig>/plugins/<id>.json
+// for the system, <systemConfig>/siteData/<site uuid>/plugins/<id>.json for one site, never in a site folder;
+// systemConfig is HAXcms's system config folder (configDirOf).
+// The deployment's policy (locked, blocked) is <systemConfig>/plugins/plugins.yaml, which core only reads.
 // A plugin that is installed and not enabled is "available": the engine reads its manifest and loads none of its code.
 //
 // One engine serves every request for its site, so nothing about a request lives on it: host() returns a view made
@@ -24,8 +26,10 @@
 const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
+const records = require("./pluginRecords.js");
 
 const state = {
+  configDirectory: null,
   hosts: new Map(),
   engine: null,
   version: null,
@@ -82,55 +86,65 @@ function haxRootOf(root) {
   return root || state.root || process.env.HAXCMS_ROOT || process.cwd();
 }
 
-// ---- the registry files (spec/03) ----
-function registryFile(scopeRoot) {
-  return path.join(scopeRoot, "_config", "plugins", "plugins.yaml");
+/**
+ * HAXcms's system config folder, where plugin records, secrets, system stores and the deployment config live: the
+ * folder the rest of HAXcms's config uses (HAXCMS.configDirectory: <HAXCMS_ROOT>/_config on a server,
+ * ~/.haxcmsconfig for desktop and npx, the private store in haxcms-browser). A root given by the caller or by
+ * configure() means <that root>/_config, as tests and embedders set it up.
+ */
+function configDirOf(root) {
+  if (root) {
+    return path.join(root, "_config");
+  }
+  if (state.configDirectory) {
+    return state.configDirectory;
+  }
+  if (state.root) {
+    return path.join(state.root, "_config");
+  }
+  try {
+    // required lazily: HAXCMS.js requires the modules that require this one
+    const { HAXCMS } = require("../HAXCMS.js");
+    if (
+      HAXCMS &&
+      typeof HAXCMS.configDirectory === "string" &&
+      HAXCMS.configDirectory
+    ) {
+      return HAXCMS.configDirectory;
+    }
+  } catch {
+    // fall through
+  }
+  return path.join(haxRootOf(), "_config");
+}
+
+// ---- the deployment config (spec/03): locked and blocked, for every site ----
+function deploymentFile(configDir) {
+  return path.join(configDir, "plugins", "plugins.yaml");
 }
 
 const idList = (v) =>
   Array.isArray(v) ? v.filter((x) => typeof x === "string" && ID.test(x)) : [];
 
-/** One scope's registry file, with every list present. A missing or unreadable file is an empty registry. */
-function readRegistryFile(scopeRoot) {
+/** The deployment config, with every list present. A missing or unreadable file locks and blocks nothing. */
+function readDeploymentFile(configDir) {
   let doc = null;
   try {
-    doc = YAML.parse(fs.readFileSync(registryFile(scopeRoot), "utf8"));
+    doc = YAML.parse(fs.readFileSync(deploymentFile(configDir), "utf8"));
   } catch {
     doc = null;
   }
   const d = doc && typeof doc === "object" ? doc : {};
-  return {
-    version: 1,
-    enabled: idList(d.enabled),
-    locked: idList(d.locked),
-    blocked: idList(d.blocked),
-    plugins:
-      d.plugins && typeof d.plugins === "object" && !Array.isArray(d.plugins)
-        ? d.plugins
-        : {},
-  };
+  return { version: 1, locked: idList(d.locked), blocked: idList(d.blocked) };
 }
 
-/** Written whole to a temp file and renamed, so a reader never sees half a registry. */
-function writeRegistryFile(scopeRoot, reg) {
-  const file = registryFile(scopeRoot);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const out = { version: 1, enabled: reg.enabled.slice().sort() };
-  if (reg.locked.length) {
-    out.locked = reg.locked;
-  }
-  if (reg.blocked.length) {
-    out.blocked = reg.blocked;
-  }
-  out.plugins = reg.plugins;
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, YAML.stringify(out));
-  fs.renameSync(tmp, file);
-}
-
-/** What the deployment decided for every site: the system registry (enabled, locked, blocked). */
+/** What the deployment decided for every site: its locks and blocks, and what the system enabled. */
 function deploymentConfig(root) {
-  return readRegistryFile(haxRootOf(root));
+  const config = configDirOf(root);
+  return {
+    ...readDeploymentFile(config),
+    enabled: records.enabledIds(config, null),
+  };
 }
 
 /**
@@ -169,12 +183,12 @@ function pluginDirsFor(site, root) {
 }
 
 /** The ids enabled for a scope: the system's list, that site's own list, locked ones and development folders. */
-function enabledFor(site, root, dev) {
-  const system = readRegistryFile(root);
-  const own =
-    site && site.siteDirectory
-      ? readRegistryFile(site.siteDirectory).enabled
-      : [];
+function enabledFor(site, config, dev) {
+  const system = {
+    ...readDeploymentFile(config),
+    enabled: records.enabledIds(config, null),
+  };
+  const own = site ? records.enabledIds(config, site) : [];
   const ids = new Set([...system.enabled, ...system.locked, ...own, ...dev]);
   return {
     enabled: [...ids].filter((id) => !system.blocked.includes(id)),
@@ -225,53 +239,22 @@ function haxcmsVersion() {
 }
 
 /**
- * Saved plugin settings (spec/13 section 7): schema defaults (the engine adds those), then
- * <HAXCMS_ROOT>/_config/plugins/config/<id>.json, then <site>/_config/plugins/config/<id>.json (site wins), then
- * the secret fields from <HAXCMS_ROOT>/_config/plugins/secrets/<id>.json and, for a site,
- * <HAXCMS_ROOT>/_config/siteData/<site uuid>/plugins/<id>.secrets.json. Secrets never sit in a site folder.
+ * Saved plugin settings (spec/13 section 7): schema defaults (the engine adds those), then the system record's
+ * settings, then the site record's (site wins), then the secret fields from their own files (pluginRecords.secretsFile).
+ * Records and secrets are all at the system level: nothing is read from a site folder.
  */
-function pluginSettings(dirs, site, root) {
+function pluginSettings(dirs, site, config) {
   const out = {};
   for (const d of dirs) {
     const id = path.basename(d.path);
     if (!ID.test(id)) {
       continue;
     }
-    const system = readJson(
-      path.join(root, "_config", "plugins", "config", `${id}.json`),
-      {},
-    );
-    const local =
-      site && site.siteDirectory
-        ? readJson(
-            path.join(
-              site.siteDirectory,
-              "_config",
-              "plugins",
-              "config",
-              `${id}.json`,
-            ),
-            {},
-          )
-        : {};
-    const secrets = readJson(
-      path.join(root, "_config", "plugins", "secrets", `${id}.json`),
-      {},
-    );
-    const siteSecrets =
-      site && site.manifest && site.manifest.id
-        ? readJson(
-            path.join(
-              root,
-              "_config",
-              "siteData",
-              String(site.manifest.id),
-              "plugins",
-              `${id}.secrets.json`,
-            ),
-            {},
-          )
-        : {};
+    const system = records.settingsOf(config, null, id);
+    const local = site ? records.settingsOf(config, site, id) : {};
+    const secrets = readJson(records.secretsFile(config, null, id), {});
+    const siteSecretsFile = site ? records.secretsFile(config, site, id) : null;
+    const siteSecrets = siteSecretsFile ? readJson(siteSecretsFile, {}) : {};
     const all = { ...system, ...local, ...secrets, ...siteSecrets };
     if (Object.keys(all).length) {
       out[id] = all;
@@ -283,6 +266,7 @@ function pluginSettings(dirs, site, root) {
 /** The engine itself for a site or (site null) the system, cached. Requests never work on this directly. */
 async function rootHost(site, root) {
   const haxRoot = haxRootOf(root);
+  const config = configDirOf(root);
   const key = site ? site.siteDirectory : `\0system:${haxRoot}`;
   let h = state.hosts.get(key);
   if (!h) {
@@ -290,6 +274,7 @@ async function rootHost(site, root) {
     h = new HaxcmsPluginHost({
       site: site || null,
       root: haxRoot,
+      configDir: config,
       version: haxcmsVersion(),
       liveNetwork: true,
       liveExec: true,
@@ -298,12 +283,12 @@ async function rootHost(site, root) {
     });
     h.providedModules = state.provided;
     const { dirs, dev } = pluginDirsFor(site, haxRoot);
-    const on = enabledFor(site, haxRoot, dev);
+    const on = enabledFor(site, config, dev);
     await h.load(dirs, {
       enabled: on.enabled,
       blocked: on.blocked,
       required: on.locked,
-      settings: pluginSettings(dirs, site, haxRoot),
+      settings: pluginSettings(dirs, site, config),
     });
     state.hosts.set(key, h);
   }
@@ -720,8 +705,8 @@ async function rebuild(site, reason = "save", opts = {}) {
 }
 
 // ---- the registry (spec/03) ----
-/** Sites that enabled a plugin themselves: { pluginId: [site folder names] }, from each site's registry file. */
-function sitesUsing(root, sitesDirectory) {
+/** Sites that enabled a plugin themselves: { pluginId: [site folder names] }, from each site's plugin records. */
+function sitesUsing(root, config, sitesDirectory) {
   const out = {};
   const base = path.join(root, sitesDirectory || "_sites");
   if (!fs.existsSync(base)) {
@@ -729,10 +714,14 @@ function sitesUsing(root, sitesDirectory) {
   }
   for (const name of fs.readdirSync(base).sort()) {
     const dir = path.join(base, name);
-    if (!fs.existsSync(registryFile(dir))) {
+    const manifest = readJson(path.join(dir, "site.json"), null);
+    if (!manifest || manifest.id == null) {
       continue;
     }
-    for (const id of readRegistryFile(dir).enabled) {
+    for (const id of records.enabledIds(config, {
+      siteDirectory: dir,
+      id: manifest.id,
+    })) {
       out[id] = out[id] || [];
       out[id].push(name);
     }
@@ -750,12 +739,11 @@ async function registry(site, opts = {}) {
   if (!h) {
     return [];
   }
-  const system = readRegistryFile(root);
-  const own =
-    site && site.siteDirectory
-      ? readRegistryFile(site.siteDirectory).enabled
-      : [];
-  const using = site ? {} : sitesUsing(root, opts.sitesDirectory);
+  const system = deploymentConfig(opts.root);
+  const own = site ? records.enabledIds(configDirOf(opts.root), site) : [];
+  const using = site
+    ? {}
+    : sitesUsing(root, configDirOf(opts.root), opts.sitesDirectory);
   return h.registry().map((e) => {
     const entry = {
       ...e,
@@ -784,12 +772,11 @@ async function entryOf(site, id, opts) {
  * Returns { status, body }.
  */
 async function enable(site, id, opts = {}) {
-  const root = haxRootOf(opts.root);
   const refusals = (await engine()).REGISTRY_REFUSALS;
   if (!ID.test(String(id))) {
     return { status: 404, body: { error: refusals.notInstalled } };
   }
-  const system = readRegistryFile(root);
+  const system = deploymentConfig(opts.root);
   if (system.blocked.includes(id)) {
     return { status: 409, body: { error: refusals.blocked } };
   }
@@ -813,17 +800,10 @@ async function enable(site, id, opts = {}) {
   if (r.status !== 200) {
     return r;
   }
-  const scopeRoot = site ? site.siteDirectory : root;
-  const reg = readRegistryFile(scopeRoot);
-  if (!reg.enabled.includes(id)) {
-    reg.enabled.push(id);
-  }
-  reg.plugins[id] = {
-    version: String(p.manifest.version || ""),
-    enabledAt: new Date().toISOString(),
-    by: opts.user && opts.user.name ? String(opts.user.name) : "",
-  };
-  writeRegistryFile(scopeRoot, reg);
+  await records.markEnabled(configDirOf(opts.root), site, id, {
+    version: p.manifest.version,
+    by: opts.user && opts.user.name ? opts.user.name : "",
+  });
   if (!site) {
     // every site's engine has to see the new system list
     reset();
@@ -833,12 +813,11 @@ async function enable(site, id, opts = {}) {
 
 /** Disable a plugin for the system or for one site. Refusals come from the engine (required, dependents). */
 async function disable(site, id, opts = {}) {
-  const root = haxRootOf(opts.root);
   const refusals = (await engine()).REGISTRY_REFUSALS;
   if (!ID.test(String(id))) {
     return { status: 404, body: { error: refusals.notInstalled } };
   }
-  const system = readRegistryFile(root);
+  const system = deploymentConfig(opts.root);
   const h = site ? await host(site, opts) : await systemHost(opts);
   const p = h && h.get(id);
   if (!p) {
@@ -854,11 +833,7 @@ async function disable(site, id, opts = {}) {
   if (r.status !== 200) {
     return r;
   }
-  const scopeRoot = site ? site.siteDirectory : root;
-  const reg = readRegistryFile(scopeRoot);
-  reg.enabled = reg.enabled.filter((x) => x !== id);
-  delete reg.plugins[id];
-  writeRegistryFile(scopeRoot, reg);
+  await records.markDisabled(configDirOf(opts.root), site, id);
   reset();
   const entry = await entryOf(site, id, opts);
   return {
@@ -919,10 +894,13 @@ async function saveSettings(site, id, values, opts = {}) {
 /**
  * Where this backend's HAXcms lives, for an embedding runtime or a test that sets it up before any request. The
  * cached engines are dropped so the next call reads the new place.
- * @param {{root: string}} opts
+ * @param {{root: string, configDirectory?: string}} opts configDirectory: the system config folder, when it is not
+ *   <root>/_config
  */
 function configure(opts = {}) {
   state.root = opts && opts.root ? String(opts.root) : null;
+  state.configDirectory =
+    opts && opts.configDirectory ? String(opts.configDirectory) : null;
   reset();
 }
 
@@ -981,8 +959,9 @@ async function fire(name, subject, opts = {}) {
 }
 
 module.exports = {
-  // where the system plugins.yaml lives for a HAXcms root (an embedding runtime writes its deployment config there)
-  registryFile: (root) => registryFile(haxRootOf(root)),
+  // where the deployment config (locked, blocked) lives for a HAXcms root; an embedding runtime writes its locks there
+  deploymentFile: (root) => deploymentFile(configDirOf(root)),
+  configDirOf,
   configure,
   rescan,
   provideModule,
@@ -1019,5 +998,7 @@ module.exports = {
   target,
   pluginDirsFor,
   deploymentConfig,
-  readRegistryFile,
+  readDeploymentFile,
+  // the plugin records (plugin entity): what each scope enabled and its settings
+  records,
 };

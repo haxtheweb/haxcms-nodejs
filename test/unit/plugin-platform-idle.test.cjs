@@ -24,6 +24,8 @@ const spec = path.dirname(
 );
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+HAXCMS.configDirectory = path.join(testRoot, "_config");
+fs.ensureDirSync(HAXCMS.configDirectory);
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 
 test.after(() => {
@@ -100,11 +102,15 @@ describe("the deployment target decides what an enabled plugin can do (spec/14)"
         path.join(testRoot, "_plugins", id),
       );
     }
-    fs.mkdirpSync(path.join(testRoot, "_config", "plugins"));
-    fs.writeFileSync(
-      path.join(testRoot, "_config", "plugins", "plugins.yaml"),
-      "version: 1\nenabled: [fx-exec, fx-optional]\n",
-    );
+    // both enabled for the system: a record each on the plugin entity
+    for (const id of ["fx-exec", "fx-optional"]) {
+      fs.outputJsonSync(
+        path.join(testRoot, "_config", "plugins", `${id}.json`),
+        {
+          enabled: true,
+        },
+      );
+    }
     process.env.HAXCMS_TARGET = "browser";
     pluginSystem.reset();
     const list = await pluginSystem.registry(site, {});
