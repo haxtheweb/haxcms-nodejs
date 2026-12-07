@@ -1151,6 +1151,7 @@ async function renderStaticPages(site, options = {}) {
       domain,
       "",
       canonicalPath,
+      "publish",
     );
     if (domain === "") {
       metadata = dropRelativeAddresses(metadata);

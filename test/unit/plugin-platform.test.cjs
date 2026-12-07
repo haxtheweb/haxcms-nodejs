@@ -1690,3 +1690,86 @@ describe("settings screens and the other page writes fire the manifest and page 
     assert.equal(fs.readFileSync(file, "utf8"), before);
   });
 });
+
+// describe.before (spec/06): what a site tells machines is core's schema.org graph, and a plugin can add what the
+// site sells. Core keeps a plugin's graph only while it is a list of typed nodes, and writes it escaped.
+describe("describe.before lets a plugin say what a site sells", () => {
+  const JSONOutlineSchemaItem = require("../../src/lib/JSONOutlineSchemaItem.js");
+  const describeSite = () => HAXCMS.loadSite("plugin-describe");
+  const graphOf = (metadata) => {
+    const m = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(
+      metadata,
+    );
+    assert.ok(m, "the page carries a schema.org graph");
+    return JSON.parse(m[1])["@graph"];
+  };
+  const page = (id) => {
+    const item = new JSONOutlineSchemaItem();
+    item.id = id;
+    item.slug = id;
+    item.title = "A page";
+    return item;
+  };
+
+  before(async () => {
+    assert.ok(await HAXCMS.loadSite("plugin-describe", true));
+    fs.copySync(
+      path.join(spec, "conformance", "fixtures", "fx-describe"),
+      path.join(testRoot, "_plugins", "fx-describe"),
+    );
+    pluginSystem.reset();
+    const on = await pluginSystem.enable(null, "fx-describe", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+  });
+
+  test("the plugin's Service and Offer are in the graph, and its text cannot end the script", async () => {
+    const s = await describeSite();
+    const metadata = await s.getSiteMetadata(
+      page("p1"),
+      "https://example.com/",
+    );
+    const graph = graphOf(metadata);
+    const service = graph.find((n) => n["@type"] === "Service");
+    assert.ok(service, JSON.stringify(graph));
+    assert.equal(service.offers.price, "75");
+    assert.ok(graph.some((n) => n["@type"] === "WebSite"));
+    assert.ok(!metadata.includes("</script><b>"));
+    assert.ok(metadata.includes("\\u003c/script>"));
+    const log = (await pluginSystem.host(s, { user: null })).log;
+    assert.ok(
+      log.some((l) => /^fx-describe saw .*Service/.test(String(l.message))),
+      "describe.after sees the final graph",
+    );
+  });
+
+  test("a result that is not a graph is refused and core's graph is written", async () => {
+    const s = await describeSite();
+    const graph = graphOf(
+      await s.getSiteMetadata(page("bad"), "https://example.com/"),
+    );
+    assert.ok(graph.some((n) => n["@type"] === "WebSite"));
+    assert.ok(!graph.some((n) => n["@type"] === "Service"));
+    const log = (await pluginSystem.host(s, { user: null })).log;
+    assert.ok(
+      log.some((l) =>
+        String(l.message).includes(
+          "describe.before: a hook returned a graph that is not a list of typed nodes",
+        ),
+      ),
+    );
+  });
+
+  test("with plugins off the graph is core's own", async () => {
+    process.env.HAXCMS_PLUGINS = "off";
+    try {
+      const graph = graphOf(
+        await (
+          await describeSite()
+        ).getSiteMetadata(page("p1"), "https://example.com/"),
+      );
+      assert.ok(!graph.some((n) => n["@type"] === "Service"));
+    } finally {
+      delete process.env.HAXCMS_PLUGINS;
+    }
+  });
+});

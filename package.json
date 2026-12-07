@@ -115,7 +115,7 @@
     "ws": "^8.21.0",
     "xml2js": "^0.6.2",
     "yaml": "^2.9.0",
-    "@haxtheweb/haxcms-plugin-spec": "github:haxtheweb/haxcms-plugins#30a3f9b1aed33d2f90e21245a0b7ed68ccdd490e"
+    "@haxtheweb/haxcms-plugin-spec": "github:haxtheweb/haxcms-plugins#13b48d2de30f4f120ad82730a5fb3b1a65b68a18"
   },
   "devDependencies": {
     "@babel/cli": "7.28.6",

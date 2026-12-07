@@ -478,6 +478,33 @@ async function event(site, hook, subject, opts = {}) {
   }
 }
 
+/**
+ * A site hook whose subscribers may change what core hands them, and core uses what they leave (describe.before,
+ * spec/06). With plugins off, no engine, or no active plugin the subject comes back as it went in, and a failure in
+ * the engine never fails the caller. Core still checks the result before using it.
+ * @param {object} site the HAXCMSSite
+ * @param {string} hook the hook
+ * @param {object} subject what core hands the subscribers
+ * @param {{root?: string, extra?: object}} [opts]
+ * @returns {Promise<object>} the subject the subscribers leave
+ */
+async function alter(site, hook, subject, opts = {}) {
+  if (process.env.HAXCMS_PLUGINS === "off") {
+    return subject;
+  }
+  try {
+    if (!(await listening(site, opts))) {
+      return subject;
+    }
+    const h = await host(site, opts);
+    const r = await h.fire(hook, subject, opts.extra || {});
+    await settle(h);
+    return r && r.subject !== undefined ? r.subject : subject;
+  } catch {
+    return subject;
+  }
+}
+
 /** The signed-in user as plugins see it (limited fields; spec/08), or null for a visitor. */
 function userRecord(name) {
   return name
@@ -960,6 +987,7 @@ module.exports = {
   rescan,
   provideModule,
   fire,
+  alter,
   SPEC_VERSION: specVersion(),
   pageSave,
   refuse,
