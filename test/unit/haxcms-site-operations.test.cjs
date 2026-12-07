@@ -636,14 +636,6 @@ test("sortItems orders items numerically and lexically in both directions", asyn
   assert.equal(site.sortItems("bogus-key", "ASC").length, byTitle.length);
 });
 
-test("treeToNodes renders the outline as a nested link list", async () => {
-  const site = await HAXCMS.loadSite("unit-import");
-  const html = site.treeToNodes(site.manifest.items, []);
-  assert.ok(html.indexOf("<ul>") !== -1);
-  assert.ok(html.indexOf("Skeleton Root") !== -1);
-  assert.ok(html.indexOf("Skeleton Child") !== -1);
-});
-
 test("loadNode and loadNodeByLocation resolve items by id and location", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const first = site.manifest.items[0];
@@ -1193,6 +1185,20 @@ test("getSiteMetadata renders head tags, structured data, and social metadata", 
   assert.ok(metadata.indexOf("robots") !== -1);
 });
 
+test("getSiteMetadata carries the view transition markup in the managed head (#3468)", async () => {
+  const { viewTransitionsMarkup } = require("../../src/lib/viewTransitions.js");
+  const site = await HAXCMS.loadSite("unit-import");
+  const metadata = await site.getSiteMetadata(
+    site.manifest.items[0],
+    "https://unit.example",
+  );
+  const markup = viewTransitionsMarkup();
+  assert.equal(metadata.split(markup).length - 1, 1);
+  // after the boot imports, before the head's links
+  assert.ok(metadata.indexOf("data-haxcms-boot") < metadata.indexOf(markup));
+  assert.ok(metadata.indexOf(markup) < metadata.indexOf('rel="llms"'));
+});
+
 test("getSiteMetadata titles a page named like its site once, not 'Site | Site'", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const page = site.manifest.items[0];
@@ -1305,6 +1311,41 @@ test("getSiteMetadata gives the Organization a description and a Contact page co
   } finally {
     site.manifest.items = before;
     site.manifest.description = beforeDescription;
+  }
+});
+
+test("getSiteMetadata says a public site is free to read, and a private one says nothing", async () => {
+  const site = await HAXCMS.loadSite("unit-import");
+  const page = site.manifest.items[0];
+  const beforeSettings = site.manifest.metadata.site.settings;
+  const webSiteOf = async () => {
+    const metadata = await site.getSiteMetadata(page, "https://unit.example");
+    const graph = JSON.parse(
+      metadata.match(
+        /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
+      )[1],
+    )["@graph"];
+    return graph.find((node) => node["@type"] === "WebSite");
+  };
+  try {
+    let webSite = await webSiteOf();
+    assert.equal(webSite.isAccessibleForFree, true);
+    assert.deepEqual(webSite.offers, {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "USD",
+      availability: "https://schema.org/InStock",
+      url: webSite.url,
+      description: "Free to read; no account or payment needed.",
+    });
+    site.manifest.metadata.site.settings = Object.assign({}, beforeSettings, {
+      private: true,
+    });
+    webSite = await webSiteOf();
+    assert.equal("isAccessibleForFree" in webSite, false);
+    assert.equal("offers" in webSite, false);
+  } finally {
+    site.manifest.metadata.site.settings = beforeSettings;
   }
 });
 

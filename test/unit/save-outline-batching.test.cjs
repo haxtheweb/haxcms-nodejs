@@ -199,7 +199,17 @@ test("saveOutline output matches the one-save-per-item flow", async (t) => {
   const legacy = await runCounted(t, name, true);
   assert.equal(legacy.res.statusCode, 200, JSON.stringify(legacy.res.body));
 
-  assert.equal(batchedBody, JSON.stringify(legacy.res.body), "same response");
+  // a trash entry id ends in random hex (haxtheweb/issues#3466); the rest
+  // of the response is the same byte for byte
+  const sameTrash = (body) =>
+    body.replace(/("trashed":\{[^}]*\})/, (m) =>
+      m.replace(/-[0-9a-f]{8}"/g, '-random"'),
+    );
+  assert.equal(
+    sameTrash(batchedBody),
+    sameTrash(JSON.stringify(legacy.res.body)),
+    "same response",
+  );
   const legacyFiles = snapshot(name);
   GENERATED.forEach((file) => {
     assert.ok(batchedFiles[file] !== null, file + " is generated");

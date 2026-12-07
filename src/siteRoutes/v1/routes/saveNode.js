@@ -398,6 +398,7 @@ async function saveNode(req, res) {
             ) {
               page.metadata.icon = sanitizeMetadataValue(
                 data["attributes"]["icon"],
+                false,
               );
             }
             // they sent across nothing but we had something previously

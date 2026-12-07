@@ -1,6 +1,6 @@
 const { stripTags } = require("./phpStrings.js");
 const {
-  sanitizeMetadataValue,
+  sanitizeSettingText,
   sanitizeURLValue,
 } = require("./sanitizeContent.js");
 const { createStatusError } = require("./nodeDetailOperations.js");
@@ -210,7 +210,9 @@ async function applySiteDetailOperation(site, details = {}) {
       }
       const variables = ensureThemeVariables(site);
       if (details.icon !== "" && details.icon !== null) {
-        variables.icon = sanitizeMetadataValue(String(details.icon));
+        // the same rule as the appearance settings icon: saving it again
+        // never encodes an & twice
+        variables.icon = sanitizeSettingText(details.icon);
       } else {
         delete variables.icon;
       }

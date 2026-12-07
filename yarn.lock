@@ -4332,7 +4332,7 @@ locate-path@^6.0.0:
   dependencies:
     p-locate "^5.0.0"
 
-locutus@^3.0.34, locutus@^3.0.9:
+locutus@^3.0.9:
   version "3.0.34"
   resolved "https://registry.npmjs.org/locutus/-/locutus-3.0.34.tgz"
   integrity sha512-q8sKVNKHc9g5nv3g1cHf5H1Nw2ciRYrv0Zl5SnCauX9mvkKG1RxWnB5JhYDlfxUJcRDcZ7IoeqjMLVSW+uwLAA==
