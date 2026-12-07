@@ -34,6 +34,7 @@ const {
   lastSiblingOrder,
   syncIndentToDepth,
   isLocked,
+  moveTooDeep,
 } = require("./outlineUpkeep.js");
 
 function createStatusError(
@@ -273,6 +274,14 @@ function reslugPageAndBranch(site, page, items) {
   }
 }
 
+// a move that would nest a page deeper than the outline allows; nothing is
+// written. The number is MAX_MENU_DEPTH (outlineUpkeep.js).
+function tooDeepError() {
+  return createStatusError(400, "Pages can be nested at most 10 levels deep", {
+    reason: "tooDeep",
+  });
+}
+
 function applyOutlineMutation(
   site,
   page,
@@ -308,6 +317,9 @@ function applyOutlineMutation(
     case "indent":
       if (position > 0) {
         const previous = siblings[position - 1];
+        if (moveTooDeep(items, page, previous.id)) {
+          throw tooDeepError();
+        }
         page.parent = previous.id;
         // the page is now one of previous's children: leave it out, or its
         // own old order counts as the last child's
@@ -345,6 +357,9 @@ function applyOutlineMutation(
         : null;
       if (!newParent || newParent === "") {
         newParent = null;
+      }
+      if (moveTooDeep(items, page, newParent)) {
+        throw tooDeepError();
       }
       const requestedOrder = Object.prototype.hasOwnProperty.call(
         details,

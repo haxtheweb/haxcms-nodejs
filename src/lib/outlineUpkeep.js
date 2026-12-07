@@ -15,6 +15,13 @@
  *  - a deleted page's children move up one level, into its place
  */
 
+/**
+ * The deepest a page may sit: a top-level page is level 1, its children
+ * level 2 and so on (haxtheweb/issues#3466). Same cap in haxcms-php
+ * (OutlineUpkeep::MAX_MENU_DEPTH) and outline-designer.
+ */
+const MAX_MENU_DEPTH = 10;
+
 function parentOf(item) {
   if (
     !item ||
@@ -295,7 +302,87 @@ function isLocked(page) {
   );
 }
 
+/**
+ * The level a page with this parent id sits at: 1 at the top level, the
+ * parent's level + 1 below it. A chain that loops or reaches a parent not in
+ * items stops there, so this always ends.
+ */
+function levelUnder(items = [], parentId = null) {
+  const byId = new Map();
+  for (const item of items) {
+    if (item && item.id !== undefined && item.id !== null) {
+      byId.set(String(item.id), item);
+    }
+  }
+  let level = 1;
+  const seen = new Set();
+  let current = parentId;
+  while (
+    current !== null &&
+    current !== undefined &&
+    current !== "" &&
+    byId.has(String(current)) &&
+    !seen.has(String(current))
+  ) {
+    seen.add(String(current));
+    level++;
+    current = parentOf(byId.get(String(current)));
+  }
+  return level;
+}
+
+/**
+ * How many levels page's branch spans: 1 for a page with no children.
+ */
+function branchHeight(items = [], page) {
+  const children = new Map();
+  for (const item of items) {
+    const parentId = parentOf(item);
+    if (parentId !== null) {
+      const key = String(parentId);
+      if (!children.has(key)) {
+        children.set(key, []);
+      }
+      children.get(key).push(item);
+    }
+  }
+  let height = 0;
+  let level = [page];
+  const seen = new Set([String(page.id)]);
+  while (level.length > 0) {
+    height++;
+    const next = [];
+    for (const node of level) {
+      for (const child of children.get(String(node.id)) || []) {
+        if (!seen.has(String(child.id))) {
+          seen.add(String(child.id));
+          next.push(child);
+        }
+      }
+    }
+    level = next;
+  }
+  return height;
+}
+
+/**
+ * True when putting page under newParentId would leave a page of its branch
+ * deeper than MAX_MENU_DEPTH and deeper than that branch sits now, so a
+ * branch already past the cap (made before it) can still move up or
+ * sideways. items is the outline before the move.
+ */
+function moveTooDeep(items, page, newParentId) {
+  const height = branchHeight(items, page);
+  const after = levelUnder(items, newParentId) + height - 1;
+  const now = levelUnder(items, parentOf(page)) + height - 1;
+  return after > MAX_MENU_DEPTH && after > now;
+}
+
 module.exports = {
+  MAX_MENU_DEPTH,
+  levelUnder,
+  branchHeight,
+  moveTooDeep,
   parentOf,
   orderOf,
   sortedSiblings,
