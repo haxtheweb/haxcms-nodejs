@@ -184,6 +184,20 @@ test.before(async () => {
   );
 });
 
+test("every static page carries the view transition markup in its head (#3468)", async () => {
+  const { viewTransitionsMarkup } = require("../../src/lib/viewTransitions.js");
+  const markup = viewTransitionsMarkup();
+  const pages = (await renderStaticPages(site)).filter((page) =>
+    /(^|\/)index\.html$/.test(page.path),
+  );
+  assert.ok(pages.length > 0);
+  for (const page of pages) {
+    const html = page.html;
+    assert.equal(html.split(markup).length - 1, 1, page.path);
+    assert.ok(html.indexOf(markup) < html.indexOf("</head>"), page.path);
+  }
+});
+
 test("renders index.html and one folder page per published page", async () => {
   const pages = await renderStaticPages(site);
   assert.deepEqual(
