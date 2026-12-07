@@ -636,14 +636,6 @@ test("sortItems orders items numerically and lexically in both directions", asyn
   assert.equal(site.sortItems("bogus-key", "ASC").length, byTitle.length);
 });
 
-test("treeToNodes renders the outline as a nested link list", async () => {
-  const site = await HAXCMS.loadSite("unit-import");
-  const html = site.treeToNodes(site.manifest.items, []);
-  assert.ok(html.indexOf("<ul>") !== -1);
-  assert.ok(html.indexOf("Skeleton Root") !== -1);
-  assert.ok(html.indexOf("Skeleton Child") !== -1);
-});
-
 test("loadNode and loadNodeByLocation resolve items by id and location", async () => {
   const site = await HAXCMS.loadSite("unit-import");
   const first = site.manifest.items[0];

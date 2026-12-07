@@ -168,7 +168,7 @@ function applyMetadataMutation(
       ensureMetadataObject(page);
       if (Object.prototype.hasOwnProperty.call(details, "icon")) {
         if (details.icon !== "" && details.icon !== null) {
-          page.metadata.icon = sanitizeMetadataValue(details.icon);
+          page.metadata.icon = sanitizeMetadataValue(details.icon, false);
         } else {
           delete page.metadata.icon;
         }
