@@ -1,8 +1,8 @@
 // Adapter for the plugin spec's runners (spec/13 section 9): every case gets a fresh, real HAXcms site in a temp
 // HAXCMS_ROOT and the HaxcmsPluginHost engine over it, so the spec's conformance cases and any plugin's tests run
 // against HAXcms storage instead of the in-memory reference.
-//   HAXCMS_ROOT=$(mktemp -d)/ node node_modules/@haxtheweb/haxcms-plugin-spec/conformance/run.mjs --backend test/plugins/haxcms-adapter.mjs
-//   HAXCMS_ROOT=$(mktemp -d)/ node node_modules/@haxtheweb/haxcms-plugin-spec/harness/run-cases.mjs <plugin> --runtime nodejs --backend test/plugins/haxcms-adapter.mjs
+//   HAXCMS_ROOT=$(mktemp -d)/ node src/lib/plugins/spec/conformance/run.mjs --backend test/plugins/haxcms-adapter.mjs
+//   HAXCMS_ROOT=$(mktemp -d)/ node src/lib/plugins/spec/harness/run-cases.mjs <plugin> --runtime nodejs --backend test/plugins/haxcms-adapter.mjs
 import { createRequire } from "node:module";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

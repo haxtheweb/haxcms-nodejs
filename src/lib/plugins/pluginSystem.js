@@ -64,14 +64,13 @@ function listPluginDirs(dir) {
     .filter((d) => fs.existsSync(path.join(d, "plugin.yaml")));
 }
 
+/**
+ * The plugin spec this backend carries (spec/, a copy of haxtheweb/haxcms-plugins made by the ubiquity release and
+ * checked by CI; haxtheweb/issues#3450): its schemas, reference engine, conformance suite and core plugins.
+ */
 function specRoot() {
-  try {
-    return path.dirname(
-      require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-    );
-  } catch {
-    return null;
-  }
+  const dir = path.join(__dirname, "spec");
+  return fs.existsSync(path.join(dir, "package.json")) ? dir : null;
 }
 
 /** The plugin spec version this backend implements, from the spec package it runs. */

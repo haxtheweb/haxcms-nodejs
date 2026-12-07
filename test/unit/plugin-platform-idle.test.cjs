@@ -19,9 +19,8 @@ const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-idle-"));
 process.env.HAXCMS_ROOT = testRoot + "/";
 delete process.env.HAXCMS_PLUGIN_DIRS;
 delete process.env.HAXCMS_TARGET;
-const spec = path.dirname(
-  require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-);
+// the plugin spec this backend carries (src/lib/plugins/spec, haxtheweb/issues#3450)
+const spec = path.join(__dirname, "..", "..", "src", "lib", "plugins", "spec");
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 HAXCMS.configDirectory = path.join(testRoot, "_config");

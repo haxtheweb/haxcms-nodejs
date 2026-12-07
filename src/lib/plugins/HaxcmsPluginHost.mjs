@@ -15,7 +15,7 @@
 import {
   MemoryBackend,
   REGISTRY_REFUSALS,
-} from "@haxtheweb/haxcms-plugin-spec/harness/memory-backend.mjs";
+} from "./spec/harness/memory-backend.mjs";
 
 // the registry's refusals, from the engine, so both backends and the reference answer alike
 export { REGISTRY_REFUSALS };
@@ -42,7 +42,7 @@ import JSONOutlineSchemaItem from "../JSONOutlineSchemaItem.js";
 import JSONOutlineSchema from "../JSONOutlineSchema.js";
 import safeFetchModule from "../safeFetch.js";
 import pluginRecords from "./pluginRecords.js";
-import CORE_CONTRACTS_FILE from "@haxtheweb/haxcms-plugin-spec/schema/core-contracts.json" with { type: "json" };
+import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
 
 const clone = (v) =>

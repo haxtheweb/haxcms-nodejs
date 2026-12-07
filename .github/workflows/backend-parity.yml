@@ -8,6 +8,9 @@ name: backend parity
 #                      system/backend/php/lib/siteRoutes/openapi/site-spec.yaml
 #   system API spec    src/openapi/system-spec.yaml
 #                      system/backend/php/lib/systemRoutes/openapi/system-spec.yaml
+#   plugin spec copy   src/lib/plugins/spec
+#                      system/backend/php/lib/plugins/spec (both are copies of
+#                      haxtheweb/haxcms-plugins, haxtheweb/issues#3450)
 #
 # This runs nightly (and on demand), comparing the latest default branch of
 # haxcms-nodejs with the latest default branch of haxcms-php. It does not run
@@ -59,6 +62,7 @@ jobs:
             "block operations vectors|test/fixtures/block-operations-vectors.json|system/backend/php/tests/fixtures/block-operations-vectors.json"
             "slug vectors|test/fixtures/slug-vectors.json|system/backend/php/tests/fixtures/slug-vectors.json"
             "page description vectors|test/fixtures/page-description-vectors.json|system/backend/php/tests/fixtures/page-description-vectors.json"
+            "plugin spec copy|src/lib/plugins/spec|system/backend/php/lib/plugins/spec"
           )
 
           drift=0

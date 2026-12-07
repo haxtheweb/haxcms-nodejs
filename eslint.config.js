@@ -32,6 +32,8 @@ module.exports = [
       "_config/**",
       "src/public/**",
       "src/lib/vendor/**",
+      // a byte-for-byte copy of haxtheweb/haxcms-plugins, linted there (haxtheweb/issues#3450)
+      "src/lib/plugins/spec/**",
       "src/boilerplate/**",
       "screenshots/**",
       // tests are not linted (they are exercised by `npm run test:*`).

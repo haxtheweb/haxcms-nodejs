@@ -75,6 +75,8 @@
     "node": ">=22"
   },
   "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "3.0.1",
     "archiver": "8.0.0",
     "chokidar": "5.0.0",
     "compression": "^1.8.2",
@@ -114,8 +116,7 @@
     "uuid": "11.1.1",
     "ws": "^8.21.0",
     "xml2js": "^0.6.2",
-    "yaml": "^2.9.0",
-    "@haxtheweb/haxcms-plugin-spec": "github:haxtheweb/haxcms-plugins#13b48d2de30f4f120ad82730a5fb3b1a65b68a18"
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "@babel/cli": "7.28.6",
@@ -126,8 +127,6 @@
     "@redocly/cli": "^2.32.2",
     "@stryker-mutator/core": "9.6.1",
     "@stryker-mutator/tap-runner": "9.6.1",
-    "ajv": "^8.20.0",
-    "ajv-formats": "3.0.1",
     "axe-core": "^4.12.1",
     "axios": "^1.20.0",
     "babel-plugin-transform-dynamic-import": "2.1.0",

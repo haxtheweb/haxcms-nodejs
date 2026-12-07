@@ -21,9 +21,8 @@ const path = require("path");
 
 const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-platform-"));
 process.env.HAXCMS_ROOT = testRoot + "/";
-const spec = path.dirname(
-  require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-);
+// the plugin spec this backend carries (src/lib/plugins/spec, haxtheweb/issues#3450)
+const spec = path.join(__dirname, "..", "..", "src", "lib", "plugins", "spec");
 process.env.HAXCMS_PLUGIN_DIRS = [
   path.join(spec, "conformance", "fixtures", "fx-backend"),
   path.join(spec, "conformance", "fixtures", "fx-vetoer"),
