@@ -19,11 +19,12 @@ const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-idle-"));
 process.env.HAXCMS_ROOT = testRoot + "/";
 delete process.env.HAXCMS_PLUGIN_DIRS;
 delete process.env.HAXCMS_TARGET;
-const spec = path.dirname(
-  require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-);
+// the plugin spec this backend carries (src/lib/plugins/spec, haxtheweb/issues#3450)
+const spec = path.join(__dirname, "..", "..", "src", "lib", "plugins", "spec");
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+HAXCMS.configDirectory = path.join(testRoot, "_config");
+fs.ensureDirSync(HAXCMS.configDirectory);
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 
 test.after(() => {
@@ -100,11 +101,15 @@ describe("the deployment target decides what an enabled plugin can do (spec/14)"
         path.join(testRoot, "_plugins", id),
       );
     }
-    fs.mkdirpSync(path.join(testRoot, "_config", "plugins"));
-    fs.writeFileSync(
-      path.join(testRoot, "_config", "plugins", "plugins.yaml"),
-      "version: 1\nenabled: [fx-exec, fx-optional]\n",
-    );
+    // both enabled for the system: a record each on the plugin entity
+    for (const id of ["fx-exec", "fx-optional"]) {
+      fs.outputJsonSync(
+        path.join(testRoot, "_config", "plugins", `${id}.json`),
+        {
+          enabled: true,
+        },
+      );
+    }
     process.env.HAXCMS_TARGET = "browser";
     pluginSystem.reset();
     const list = await pluginSystem.registry(site, {});

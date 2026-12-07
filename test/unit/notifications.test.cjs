@@ -148,15 +148,10 @@ function addPlugin(root, id, hooks, manifest = {}) {
       ...manifest,
     }),
   );
-  const file = path.join(root, "_config", "plugins", "plugins.yaml");
-  const reg = fs.existsSync(file)
-    ? YAML.parse(fs.readFileSync(file, "utf8"))
-    : {};
+  // enabled for the system: its record on the plugin entity
+  const file = path.join(root, "_config", "plugins", `${id}.json`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(
-    file,
-    YAML.stringify({ enabled: [...(reg.enabled || []), id] }),
-  );
+  fs.writeFileSync(file, JSON.stringify({ enabled: true }));
   pluginSystem.provideModule(id, { hooks });
   pluginSystem.rescan();
 }

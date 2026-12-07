@@ -8,6 +8,11 @@ module.exports = {
     "./src/lib/vendor/xlsx/**/*",
     "./src/lib/ssr/**/*",
     "./src/lib/shared/**/*",
+    // the plugin spec this backend carries is copied as it is (haxtheweb/issues#3450)
+    "./src/lib/plugins/spec/**/*",
+    // an ES module the plugin system imports by its .mjs name: copied as it is,
+    // or babel renames it to .js and dist runs with plugins off
+    "./src/lib/plugins/HaxcmsPluginHost.mjs",
   ],
   presets: [
     [

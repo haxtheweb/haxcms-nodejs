@@ -21,12 +21,9 @@ const pluginSystem = require("./pluginSystem.js");
 const fs = require("fs");
 const path = require("path");
 
-// yaml comes with the spec package; plugin registries and openapi files are YAML or JSON
+// plugin registries and openapi files are YAML or JSON
 function loadYaml() {
-  const spec = path.dirname(
-    require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-  );
-  return require(require.resolve("yaml", { paths: [spec] }));
+  return require("yaml");
 }
 function readYaml(file) {
   try {

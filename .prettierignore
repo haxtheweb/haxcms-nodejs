@@ -9,6 +9,8 @@ package-lock.json
 yarn.lock
 src/public/**
 src/lib/vendor/**
+# a byte-for-byte copy of haxtheweb/haxcms-plugins, checked by its CONTRACT.json (haxtheweb/issues#3450)
+src/lib/plugins/spec/**
 src/boilerplate/**
 screenshots
 *.min.js

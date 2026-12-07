@@ -5,7 +5,9 @@
 // schedules, requirements) and replaces its in-memory storage with this site's real storage:
 //   - page and site records come from site.json and the page files, and saves write them back;
 //   - plugin stores live where spec/04 puts them (site: <site>/_config/data/<plugin>/, siteData:
-//     <HAXCMS_ROOT>/_config/siteData/<site uuid>/<plugin>/, system: <HAXCMS_ROOT>/_config/systemData/<plugin>/);
+//     <systemConfig>/siteData/<site uuid>/<plugin>/ as the storage resolver gives it, system:
+//     <systemConfig>/systemData/<plugin>/), systemConfig being HAXcms's system config folder;
+//   - saved settings go to the plugin's record on the plugin entity (pluginRecords.js), never a site folder;
 //   - managed files are written into the site folder; ctx.fetch goes through core's safeFetch (SSRF guard) one hop
 //     at a time, with the plugin's egress list checked again on every hop;
 //   - ctx.now() is the real clock unless a test freezes it.
@@ -13,7 +15,7 @@
 import {
   MemoryBackend,
   REGISTRY_REFUSALS,
-} from "@haxtheweb/haxcms-plugin-spec/harness/memory-backend.mjs";
+} from "./spec/harness/memory-backend.mjs";
 
 // the registry's refusals, from the engine, so both backends and the reference answer alike
 export { REGISTRY_REFUSALS };
@@ -39,7 +41,8 @@ import { setTimeout, clearTimeout } from "node:timers";
 import JSONOutlineSchemaItem from "../JSONOutlineSchemaItem.js";
 import JSONOutlineSchema from "../JSONOutlineSchema.js";
 import safeFetchModule from "../safeFetch.js";
-import CORE_CONTRACTS_FILE from "@haxtheweb/haxcms-plugin-spec/schema/core-contracts.json" with { type: "json" };
+import pluginRecords from "./pluginRecords.js";
+import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
 
 const clone = (v) =>
@@ -104,7 +107,9 @@ export class HaxcmsPluginHost extends MemoryBackend {
    * @param {object} o
    * @param {object|null} o.site a loaded HAXCMSSite, or null for the system engine: HAXcms-wide work with no site
    *                             (spec/13 section 8b)
-   * @param {string} o.root      HAXCMS_ROOT (for siteData and system stores)
+   * @param {string} o.root      HAXCMS_ROOT
+   * @param {string} [o.configDir] HAXcms's system config folder, for plugin records, secrets, siteData and system
+   *                             stores (default <root>/_config)
    * @param {string} o.version   the running HAXcms version
    * @param {boolean} [o.liveNetwork]  real fetches through safeFetch (HAXcms); off for test adapters
    * @param {boolean} [o.liveExec]  ctx.exec runs the command (HAXcms); off for test adapters, which answer from fakes
@@ -115,6 +120,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
   constructor({
     site,
     root,
+    configDir,
     version,
     user,
     hookTimeout,
@@ -144,6 +150,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     });
     this.haxSite = site;
     this.root = root;
+    this.configDir = configDir || join(root, "_config");
     // live network only when HAXcms runs it; adapters for the spec's runners stay offline (fakes or nothing)
     this.liveNetwork = liveNetwork;
     this.liveExec = liveExec;
@@ -370,32 +377,16 @@ export class HaxcmsPluginHost extends MemoryBackend {
     return info;
   }
 
-  // ---- settings (spec/13 sections 1 and 7): hooks and validation run in the engine; what was saved is written to
-  //   system scope   <HAXCMS_ROOT>/_config/plugins/config/<id>.json
-  //   site scope     <site>/_config/plugins/config/<id>.json          (a plugin whose settingsScope is site or both)
-  // and secret fields (x-secret) never to either: they go to
-  //   system scope   <HAXCMS_ROOT>/_config/plugins/secrets/<id>.json
-  //   site scope     <HAXCMS_ROOT>/_config/siteData/<site uuid>/plugins/<id>.secrets.json
-  // outside every site folder and its git history, readable by the server's user only.
-  settingsFiles(p) {
-    const perSite =
+  // ---- settings (spec/13 sections 1 and 7): hooks and validation run in the engine; what was saved goes to the
+  // plugin's record on the plugin entity (pluginRecords.js), at system scope or, for a plugin whose settingsScope is
+  // site or both, the site's siteData scope; secret fields (x-secret) never go in a record: they are kept in their
+  // own file (pluginRecords.secretsFile), outside every site folder and its git history, readable by the server's
+  // user only.
+  settingsScopeSite(p) {
+    return (
       !!this.haxSite &&
-      ["site", "both"].includes(p.manifest.settingsScope || "system");
-    return {
-      config: perSite
-        ? join(this.site.path, "_config", "plugins", "config", `${p.id}.json`)
-        : join(this.root, "_config", "plugins", "config", `${p.id}.json`),
-      secrets: perSite
-        ? join(
-            this.root,
-            "_config",
-            "siteData",
-            this.site.id,
-            "plugins",
-            `${p.id}.secrets.json`,
-          )
-        : join(this.root, "_config", "plugins", "secrets", `${p.id}.json`),
-    };
+      ["site", "both"].includes(p.manifest.settingsScope || "system")
+    );
   }
   secretFields(p) {
     return new Set(
@@ -407,19 +398,21 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const p = this.get(id);
     if (r.status === 200 && p) {
       const secret = this.secretFields(p);
-      const files = this.settingsFiles(p);
+      const site = this.settingsScopeSite(p) ? this.haxSite : null;
       const plain = {};
       const hidden = {};
       for (const k of p.explicit) {
         (secret.has(k) ? hidden : plain)[k] = p.settings[k];
       }
-      this.writeFile(files.config, JSON.stringify(plain, null, 2) + "\n");
+      await pluginRecords.saveSettings(this.configDir, site, p.id, plain);
       if (secret.size) {
-        this.writeFile(
-          files.secrets,
-          JSON.stringify(hidden, null, 2) + "\n",
-          0o600,
-        );
+        const file = pluginRecords.secretsFile(this.configDir, site, p.id);
+        if (!file) {
+          throw new Error(
+            `${p.id}: this site's private folder is not available for its secret settings`,
+          );
+        }
+        this.writeFile(file, JSON.stringify(hidden, null, 2) + "\n", 0o600);
       }
     }
     return r;
@@ -461,23 +454,17 @@ export class HaxcmsPluginHost extends MemoryBackend {
         p.id,
         s.file || `${s.id}.json`,
       );
-    if (s.scope === "siteData")
-      return join(
-        this.root,
-        "_config",
-        "siteData",
-        this.site.id,
-        p.id,
-        s.file || `${s.id}.json`,
-      );
+    if (s.scope === "siteData") {
+      // through the storage resolver, so a site id claimed by another site folder reaches nothing
+      const dir = pluginRecords.siteDataDirectory(this.configDir, this.haxSite);
+      if (!dir)
+        throw new Error(
+          `${p.id}: store "${s.id}": this site's private folder is not available`,
+        );
+      return join(dir, p.id, s.file || `${s.id}.json`);
+    }
     if (s.scope === "system")
-      return join(
-        this.root,
-        "_config",
-        "systemData",
-        p.id,
-        s.file || `${s.id}.json`,
-      );
+      return join(this.configDir, "systemData", p.id, s.file || `${s.id}.json`);
     return null;
   }
   readStore(p, id) {

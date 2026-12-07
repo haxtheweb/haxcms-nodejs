@@ -236,12 +236,15 @@ test("message literals in routes all have a code", () => {
     for (const name of fs.readdirSync(dir)) {
       const full = path.join(dir, name);
       // shared/ is dependency-free code that runs in browsers (a static
-      // site's WebMCP tools, the site zip checks), not route messages
+      // site's WebMCP tools, the site zip checks), not route messages;
+      // plugins/spec is a copy of haxtheweb/haxcms-plugins whose test
+      // plugins' text is theirs, like any plugin's (haxtheweb/issues#3450)
       if (
         name === "vendor" ||
         name === "public" ||
         name === "boilerplate" ||
-        name === "shared"
+        name === "shared" ||
+        full === path.join(root, "lib", "plugins", "spec")
       )
         continue;
       if (fs.statSync(full).isDirectory()) collect(full);

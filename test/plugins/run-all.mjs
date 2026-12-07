@@ -13,9 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
-const spec = dirname(
-  require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-);
+// the plugin spec this backend carries (src/lib/plugins/spec, haxtheweb/issues#3450)
+const spec = join(here, "..", "..", "src", "lib", "plugins", "spec");
 const adapter = join(here, "haxcms-adapter.mjs");
 const only = process.argv[2];
 const env = {

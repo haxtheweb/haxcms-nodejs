@@ -21,9 +21,8 @@ const path = require("path");
 
 const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-platform-"));
 process.env.HAXCMS_ROOT = testRoot + "/";
-const spec = path.dirname(
-  require.resolve("@haxtheweb/haxcms-plugin-spec/package.json"),
-);
+// the plugin spec this backend carries (src/lib/plugins/spec, haxtheweb/issues#3450)
+const spec = path.join(__dirname, "..", "..", "src", "lib", "plugins", "spec");
 process.env.HAXCMS_PLUGIN_DIRS = [
   path.join(spec, "conformance", "fixtures", "fx-backend"),
   path.join(spec, "conformance", "fixtures", "fx-vetoer"),
@@ -32,6 +31,10 @@ process.env.HAXCMS_PLUGIN_DIRS = [
 ].join(path.delimiter);
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+// plugin records, secrets and the deployment config live in HAXcms's system config folder
+HAXCMS.configDirectory = path.join(testRoot, "_config");
+fs.ensureDirSync(HAXCMS.configDirectory);
+const configDir = HAXCMS.configDirectory;
 const saveNode = require("../../src/siteRoutes/v1/routes/saveNode.js");
 const deleteNode = require("../../src/siteRoutes/v1/routes/deleteNode.js");
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
@@ -382,10 +385,10 @@ describe("plugin operations are mounted under x/api/v1/plugins/<id>/", () => {
     const before = await r.get("/.well-known/oauth-authorization-server");
     // fx-well-known stays inactive until its required issuer has a value, so nothing serves the name yet
     assert.ok(before.nextCalled, JSON.stringify(before.body));
-    fs.outputJsonSync(
-      path.join(testRoot, "_config", "plugins", "config", "fx-well-known.json"),
-      { issuer: "https://cms.example.edu" },
-    );
+    // its settings are part of its record on the plugin entity
+    fs.outputJsonSync(path.join(configDir, "plugins", "fx-well-known.json"), {
+      settings: { issuer: "https://cms.example.edu" },
+    });
     pluginSystem.reset();
     const meta = await r.get("/.well-known/oauth-authorization-server");
     assert.equal(meta.nextCalled, false);
@@ -774,19 +777,22 @@ describe("the plugin registry: installed is not enabled", () => {
     auth = authAll;
   });
 
-  test("enable for the system: written to plugins.yaml, active in every site, a site cannot turn it off", async () => {
+  test("enable for the system: its record on the plugin entity, active in every site, a site cannot turn it off", async () => {
     const on = await run("/system/api/v1/plugins/:plugin/enable", {
       plugin: "fx-exec",
     });
     assert.equal(on.statusCode, null, JSON.stringify(on.body));
     assert.equal(on.body.data.status, "active");
     assert.equal(on.body.data.scope, "system");
-    const file = path.join(testRoot, "_config", "plugins", "plugins.yaml");
-    assert.match(fs.readFileSync(file, "utf8"), /enabled:\n\s+- fx-exec/);
-    assert.equal(
-      pluginSystem.readRegistryFile(testRoot).plugins["fx-exec"].by,
-      "admin",
+    const record = JSON.parse(
+      fs.readFileSync(path.join(configDir, "plugins", "fx-exec.json"), "utf8"),
     );
+    assert.equal(record.enabled, true);
+    assert.equal(record.by, "admin");
+    assert.ok(record.enabledAt && record.version !== undefined);
+    assert.deepEqual(pluginSystem.records.enabledIds(configDir, null), [
+      "fx-exec",
+    ]);
     const inSite = await run("/x/api/v1/plugins");
     assert.equal(entry(inSite, "fx-exec").status, "active");
     const off = await run("/x/api/v1/plugins/:plugin/disable", {
@@ -795,16 +801,32 @@ describe("the plugin registry: installed is not enabled", () => {
     assert.equal(off.statusCode, 409, JSON.stringify(off.body));
   });
 
-  test("enable for one site: written to the site's plugins.yaml and counted by the system", async () => {
+  test("enable for one site: its record is private (siteData), never in the site folder, and counted by the system", async () => {
     const on = await run("/x/api/v1/plugins/:plugin/enable", {
       plugin: "fx-optional",
     });
     assert.equal(on.statusCode, null, JSON.stringify(on.body));
     assert.equal(on.body.data.scope, "site");
     const s = await freshSite();
-    assert.deepEqual(pluginSystem.readRegistryFile(s.siteDirectory).enabled, [
+    assert.deepEqual(pluginSystem.records.enabledIds(configDir, s), [
       "fx-optional",
     ]);
+    assert.ok(
+      fs.existsSync(
+        path.join(
+          configDir,
+          "siteData",
+          String(s.manifest.id),
+          "plugins",
+          "fx-optional.json",
+        ),
+      ),
+      "the site's record is under siteData/<site uuid>/plugins",
+    );
+    assert.ok(
+      !fs.existsSync(path.join(s.siteDirectory, "_config", "plugins")),
+      "nothing about the site's plugins is written in the site folder",
+    );
     const system = await run("/system/api/v1/plugins");
     assert.equal(entry(system, "fx-optional").status, "available");
     assert.deepEqual(entry(system, "fx-optional").sites, [
@@ -812,22 +834,23 @@ describe("the plugin registry: installed is not enabled", () => {
     ]);
   });
 
-  test("disable: removed from the file and off again; unknown ids are 404", async () => {
+  test("disable: the record says off and the plugin is off again; unknown ids are 404", async () => {
     const off = await run("/system/api/v1/plugins/:plugin/disable", {
       plugin: "fx-exec",
     });
     assert.equal(off.statusCode, null, JSON.stringify(off.body));
     assert.equal(off.body.data.enabled, false);
-    assert.deepEqual(pluginSystem.readRegistryFile(testRoot).enabled, []);
+    assert.deepEqual(pluginSystem.records.enabledIds(configDir, null), []);
+    assert.equal(
+      pluginSystem.records.read(configDir, null, "fx-exec").enabled,
+      false,
+    );
     const siteOff = await run("/x/api/v1/plugins/:plugin/disable", {
       plugin: "fx-optional",
     });
     assert.equal(siteOff.statusCode, null, JSON.stringify(siteOff.body));
     const s = await freshSite();
-    assert.deepEqual(
-      pluginSystem.readRegistryFile(s.siteDirectory).enabled,
-      [],
-    );
+    assert.deepEqual(pluginSystem.records.enabledIds(configDir, s), []);
     const missing = await run("/system/api/v1/plugins/:plugin/enable", {
       plugin: "no-such-plugin",
     });
@@ -838,15 +861,35 @@ describe("the plugin registry: installed is not enabled", () => {
     assert.equal(odd.statusCode, 404);
   });
 
+  test("a site whose id is claimed by another site folder gets none of that site's plugin records", async () => {
+    const s = await freshSite();
+    await pluginSystem.records.markEnabled(configDir, s, "fx-optional", {
+      version: "1.0.0",
+    });
+    const copy = path.join(path.dirname(s.siteDirectory), "claimed-copy");
+    fs.copySync(s.siteDirectory, copy);
+    const twin = { siteDirectory: copy, id: s.manifest.id };
+    assert.deepEqual(pluginSystem.records.enabledIds(configDir, twin), []);
+    assert.equal(
+      pluginSystem.records.secretsFile(configDir, twin, "fx-optional"),
+      null,
+    );
+    await assert.rejects(
+      pluginSystem.records.markEnabled(configDir, twin, "fx-optional"),
+    );
+    fs.removeSync(copy);
+    await pluginSystem.records.markDisabled(configDir, s, "fx-optional");
+  });
+
   test("a blocked plugin cannot be enabled", async () => {
-    const file = path.join(testRoot, "_config", "plugins", "plugins.yaml");
-    fs.writeFileSync(file, "version: 1\nenabled: []\nblocked: [fx-exec]\n");
+    const file = path.join(configDir, "plugins", "plugins.yaml");
+    fs.writeFileSync(file, "version: 1\nblocked: [fx-exec]\n");
     pluginSystem.reset();
     const on = await run("/system/api/v1/plugins/:plugin/enable", {
       plugin: "fx-exec",
     });
     assert.equal(on.statusCode, 409, JSON.stringify(on.body));
-    fs.writeFileSync(file, "version: 1\nenabled: []\n");
+    fs.writeFileSync(file, "version: 1\n");
     pluginSystem.reset();
   });
 });
@@ -938,14 +981,10 @@ describe("settings, assets, rate limits and stores over the routes", () => {
       0,
       "the secrets file is readable by others",
     );
-    const config = path.join(
-      testRoot,
-      "_config",
-      "plugins",
-      "config",
-      "example.json",
-    );
-    assert.ok(!fs.readFileSync(config, "utf8").includes("k-12345-secret"));
+    // the record keeps the plain settings and never the secret
+    const record = path.join(configDir, "plugins", "example.json");
+    assert.ok(fs.existsSync(record), "the settings went to the plugin record");
+    assert.ok(!fs.readFileSync(record, "utf8").includes("k-12345-secret"));
     // after a restart the secret is read back from its own file
     pluginSystem.reset();
     const again = await run("POST /system/api/v1/plugins/:plugin/settings", {
@@ -1537,21 +1576,18 @@ describe("the log reaches a log sink, from plugins and from core", () => {
 describe("settings screens and the other page writes fire the manifest and page hooks", () => {
   const saveEditorSettings = require("../../src/siteRoutes/v1/routes/saveEditorSettings.js");
   const siteRoutes = require("../../src/siteRoutes/v1/site.js");
-  const probeConfig = path.join(
-    testRoot,
-    "_config",
-    "plugins",
-    "config",
-    "fx-probe-a.json",
-  );
+  const probeConfig = path.join(configDir, "plugins", "fx-probe-a.json");
   const hooksSite = () => HAXCMS.loadSite("plugin-settings");
   const heardBy = async (s, id, hook) =>
     (await pluginSystem.host(s, { user: null })).log.filter(
       (l) => l.message === id + ":" + hook,
     ).length;
+  // settings are part of the plugin's record, beside enabled: change only them
   const setProbe = (settings) => {
-    fs.ensureDirSync(path.dirname(probeConfig));
-    fs.writeFileSync(probeConfig, JSON.stringify(settings));
+    const record = fs.existsSync(probeConfig)
+      ? JSON.parse(fs.readFileSync(probeConfig, "utf8"))
+      : {};
+    fs.outputJsonSync(probeConfig, { ...record, settings });
     pluginSystem.reset();
   };
 

@@ -119,6 +119,8 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+# the plugin spec copy is byte for byte haxtheweb/haxcms-plugins, its fixtures' dist folders too (haxtheweb/issues#3450)
+!/src/lib/plugins/spec/**/dist/
 
 # Gatsby files
 .cache/
