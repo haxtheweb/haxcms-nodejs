@@ -3204,8 +3204,8 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
       // #3043: both /x/api/v1/entities and /system/api/v1/entities now source
       // from the single merged entities.yaml registry (EntityRegistry).
       // The old hand-maintained integration descriptor is no longer present;
-      // the response now contains the 6 registry types: file, item, theme,
-      // skeleton, site, system.
+      // the response now contains the 7 registry types: file, item, theme,
+      // skeleton, site, system, config.
       const types = result.bodyJson.data.entities.map(
         (entity) => entity && entity.type,
       );
@@ -3224,8 +3224,8 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
       }
       assert.equal(
         result.bodyJson.data.count,
-        6,
-        "Expected 6 entity descriptors from the merged registry",
+        7,
+        "Expected 7 entity descriptors from the merged registry",
       );
       // Verify the system entity descriptor has the extended EntityDescriptor
       // shape (storage block + scope).
