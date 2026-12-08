@@ -9,6 +9,7 @@
 const EntityRegistry = require("../../lib/EntityRegistry.js");
 const entityRecordsRequest = require("../../lib/entityRecordsRequest.js");
 const { resolveSiteForRequest } = require("./siteRouteUtils.js");
+const { HAXCMS } = require("../../lib/HAXCMS.js");
 
 async function respond(req, res, method) {
   const params = (req && req.params) || {};
@@ -29,7 +30,9 @@ async function respond(req, res, method) {
       query: (req && req.query) || {},
       body: req ? req.body : undefined,
     },
-    { site },
+    // HAXiam's user scope is one folder for every user until it resolves
+    // per user (haxtheweb/issues#2479)
+    { site, sharedUserScope: HAXCMS.isIAMEnabled() },
   );
   if (result.retryAfter) {
     res.set("Retry-After", String(result.retryAfter));

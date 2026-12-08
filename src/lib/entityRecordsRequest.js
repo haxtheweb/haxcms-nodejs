@@ -14,6 +14,10 @@
 //   locations come from storage, content is sanitized and writes are locked;
 // - a refusal answers its code; anything unexpected is a fixed 500 message,
 //   so no path or internal detail reaches the caller.
+// - when the host's user scope is one folder for every user
+//   (context.sharedUserScope, HAXiam until haxtheweb/issues#2479), the user
+//   scope is refused before anything is read or written, so one person's
+//   records never show up as another's.
 
 const JosIndexStorage = require("./JosIndexStorage.js");
 const { queryFromRequest } = require("./entityQuery.js");
@@ -81,7 +85,8 @@ function recordFrom(body) {
  * @param {EntityDefinition} definition the requested type
  * @param {object} request { method, key, query, body }: key is null for the
  *   collection; query is the parsed address query
- * @param {object} context { site, systemDirectory, lockTimeoutMs }
+ * @param {object} context { site, systemDirectory, lockTimeoutMs,
+ *   sharedUserScope }
  * @returns {Promise<object>} { status, data, retryAfter? }
  */
 async function entityRecordsRequest(definition, request = {}, context = {}) {
@@ -100,6 +105,12 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
         ? { scope: query.scope }
         : {},
     );
+    if (scope === "user" && context.sharedUserScope === true) {
+      return refusal(
+        "scope-not-allowed",
+        "the user scope is not per user on this host",
+      );
+    }
     const options = { scope };
     if (!hasKey && method === "GET") {
       const result = storage.query(queryFromRequest(query), options);

@@ -256,6 +256,7 @@ entities:
         type: object
         additionalProperties: false
         properties:
+          templateType: { type: string, enum: [page, area] }
           description: { type: string, maxLength: 500 }
           tags:
             {
@@ -264,8 +265,17 @@ entities:
               items: { type: string, minLength: 1, maxLength: 64 },
             }
           designSystem: { type: [string, "null"], maxLength: 64 }
+          author: { type: string, maxLength: 200 }
     supportedOperations: [load, list, save, delete]
-    filterableFields: [id, title, order, metadata.tags, metadata.designSystem]
+    filterableFields:
+      [
+        id,
+        title,
+        order,
+        metadata.templateType,
+        metadata.tags,
+        metadata.designSystem,
+      ]
     sortableFields: [id, title, order]
     selectableFields: [id, title, location, order, metadata]
     formats: [json]
