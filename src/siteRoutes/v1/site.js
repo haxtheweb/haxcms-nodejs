@@ -273,7 +273,6 @@ function joinRelativePath(basePath = "/", relativePath = "") {
 
 function buildCounts(site, items) {
   const tagSet = new Set();
-  const regionSet = new Set();
   let publishedItems = 0;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -287,15 +286,11 @@ function buildCounts(site, items) {
     for (let t = 0; t < tags.length; t++) {
       tagSet.add(tags[t]);
     }
-    if (item.metadata.region) {
-      regionSet.add(String(item.metadata.region));
-    }
   }
   return {
     items: items.length,
     publishedItems,
     tags: tagSet.size,
-    regions: regionSet.size,
     files: countSiteFiles(site),
   };
 }
@@ -360,11 +355,6 @@ function buildSiteJsonLd(site, links, counts = {}) {
         "@type": "PropertyValue",
         name: "tags",
         value: Number(counts.tags || 0),
-      },
-      {
-        "@type": "PropertyValue",
-        name: "regions",
-        value: Number(counts.regions || 0),
       },
       {
         "@type": "PropertyValue",

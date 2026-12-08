@@ -226,7 +226,6 @@ describe("site routes — listSite", () => {
       items: 3,
       publishedItems: 2,
       tags: 3,
-      regions: 1,
       files: 2,
     });
     const links = res.body.data.links;

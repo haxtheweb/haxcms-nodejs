@@ -255,7 +255,7 @@ describe("items routes — listItems", () => {
     assert.equal(res.body.data.items[0].id, "item-1");
   });
 
-  test("filters apply for parent, tags, published, pageType, and region", async (t) => {
+  test("filters apply for parent, tags, published and pageType; filter.region is gone", async (t) => {
     const site = makeFakeSite();
     mockSite(t, site);
     const cases = [
@@ -263,7 +263,11 @@ describe("items routes — listItems", () => {
       { query: { "filter.tags": "beta" }, expected: ["item-2"] },
       { query: { "filter.published": "false" }, expected: ["item-2"] },
       { query: { "filter.pageType": "two-col" }, expected: ["item-3"] },
-      { query: { "filter.region": "header" }, expected: ["item-1"] },
+      // retired with page-based regions (haxtheweb/issues#3408): ignored
+      {
+        query: { "filter.region": "header" },
+        expected: ["item-1", "item-2", "item-3"],
+      },
     ];
     for (let i = 0; i < cases.length; i++) {
       const res = stubRes();
