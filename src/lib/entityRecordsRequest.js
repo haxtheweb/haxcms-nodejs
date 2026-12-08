@@ -17,7 +17,11 @@
 // - an anonymous caller (request.caller "anonymous") only reads, and only at
 //   site scope: the site's public _config, the same records a static host
 //   serves as files. Anything else is 401 sign-in-required, before any file
-//   is touched.
+//   is touched;
+// - when the host's user scope is one folder for every user
+//   (context.sharedUserScope, HAXiam until haxtheweb/issues#2479), the user
+//   scope is refused before anything is read or written, so one person's
+//   records never show up as another's.
 
 const JosIndexStorage = require("./JosIndexStorage.js");
 const { queryFromRequest } = require("./entityQuery.js");
@@ -87,7 +91,8 @@ function recordFrom(body) {
  * @param {object} request { method, key, query, body, caller }: key is null
  *   for the collection; query is the parsed address query; caller is
  *   "anonymous" for a caller who is not signed in
- * @param {object} context { site, systemDirectory, lockTimeoutMs }
+ * @param {object} context { site, systemDirectory, lockTimeoutMs,
+ *   sharedUserScope }
  * @returns {Promise<object>} { status, data, retryAfter? }
  */
 async function entityRecordsRequest(definition, request = {}, context = {}) {
@@ -120,6 +125,12 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
     );
     if (anonymous && scope !== "site") {
       return refusal("sign-in-required", "sign in to read this scope");
+    }
+    if (scope === "user" && context.sharedUserScope === true) {
+      return refusal(
+        "scope-not-allowed",
+        "the user scope is not per user on this host",
+      );
     }
     const options = { scope };
     if (!hasKey && method === "GET") {

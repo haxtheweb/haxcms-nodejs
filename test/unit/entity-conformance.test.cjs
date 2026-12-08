@@ -732,11 +732,14 @@ describe("conformance: entity routes (routes.json)", () => {
               body,
               caller: step.caller,
             },
-            {
-              site: roots.site,
-              systemDirectory: roots.system,
-              lockTimeoutMs: c.holdLock ? 300 : undefined,
-            },
+            Object.assign(
+              {
+                site: roots.site,
+                systemDirectory: roots.system,
+                lockTimeoutMs: c.holdLock ? 300 : undefined,
+              },
+              c.context || {},
+            ),
           );
           const label = `${step.method} ${step.key || ""}`;
           assert.equal(
