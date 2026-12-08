@@ -8,8 +8,8 @@
 // authenticated-axios (light UI) to assert:
 //   - GET /x/api/v1/search?q=<term> returns results with snippets + score
 //   - GET /x/api/v1/tags returns tag counts
-//   - GET /x/api/v1/site returns counts (items, publishedItems, tags, files)
-//     + links + jsonld
+//   - GET /x/api/v1/site returns counts (items, publishedItems, tags, regions,
+//     files) + links + jsonld
 // -> light UI cross-check (navigate the browser to the site and confirm the
 //   page renders) -> teardown.
 //
@@ -468,8 +468,7 @@ test(
         typeof data.basePath === "string" && data.basePath.length > 0,
         "data.basePath is a non-empty string",
       );
-      // counts object: items, publishedItems, tags, files. The page region
-      // count went with page-based regions (haxtheweb/issues#3408).
+      // counts object: items, publishedItems, tags, regions, files.
       assert.ok(
         data.counts && typeof data.counts === "object",
         "data.counts is an object",
@@ -486,7 +485,10 @@ test(
         typeof data.counts.tags === "number" && data.counts.tags >= 1,
         "counts.tags is a number >= 1 (we added a tag)",
       );
-      assert.equal(data.counts.regions, undefined, "counts.regions is retired");
+      assert.ok(
+        typeof data.counts.regions === "number",
+        "counts.regions is a number",
+      );
       assert.ok(
         typeof data.counts.files === "number",
         "counts.files is a number",
@@ -537,6 +539,8 @@ test(
           data.counts.publishedItems +
           " tags=" +
           data.counts.tags +
+          " regions=" +
+          data.counts.regions +
           " files=" +
           data.counts.files,
       );

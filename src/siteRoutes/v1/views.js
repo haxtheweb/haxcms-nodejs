@@ -15,7 +15,7 @@ const {
   sendFormattedResponse,
   isAnonymousSiteApiRequest,
   isItemVisibleToAnonymous,
-} = require("./siteRouteUtils.js");
+} = require('./siteRouteUtils.js');
 
 function normalizeStoredViews(site, apiBasePath) {
   let source = [];
@@ -27,7 +27,8 @@ function normalizeStoredViews(site, apiBasePath) {
     Array.isArray(site.manifest.metadata.site.views)
   ) {
     source = site.manifest.metadata.site.views;
-  } else if (
+  }
+  else if (
     site &&
     site.manifest &&
     site.manifest.metadata &&
@@ -35,41 +36,42 @@ function normalizeStoredViews(site, apiBasePath) {
     Array.isArray(site.manifest.metadata.site.displays)
   ) {
     source = site.manifest.metadata.site.displays;
-  } else {
+  }
+  else {
     source = [
       {
-        id: "recent",
-        title: "Recent content",
-        description: "Latest updated pages",
+        id: 'recent',
+        title: 'Recent content',
+        description: 'Latest updated pages',
         query: {
-          source: "items",
-          sort: "-metadata.updated",
+          source: 'items',
+          sort: '-metadata.updated',
         },
         display: {
-          type: "list",
+          type: 'list',
         },
       },
       {
-        id: "tags",
-        title: "Tags",
-        description: "Tag frequency summary",
+        id: 'tags',
+        title: 'Tags',
+        description: 'Tag frequency summary',
         query: {
-          source: "tags",
+          source: 'tags',
         },
         display: {
-          type: "facet",
+          type: 'facet',
         },
       },
       {
-        id: "search",
-        title: "Search",
-        description: "Search results view",
+        id: 'search',
+        title: 'Search',
+        description: 'Search results view',
         query: {
-          source: "search",
-          q: "",
+          source: 'search',
+          q: '',
         },
         display: {
-          type: "list",
+          type: 'list',
         },
       },
     ];
@@ -77,7 +79,7 @@ function normalizeStoredViews(site, apiBasePath) {
   const records = [];
   for (let i = 0; i < source.length; i++) {
     const view = source[i];
-    if (!view || typeof view !== "object") {
+    if (!view || typeof view !== 'object') {
       continue;
     }
     const id = String(
@@ -87,18 +89,18 @@ function normalizeStoredViews(site, apiBasePath) {
         view.name ||
         `view-${i + 1}`,
     ).trim();
-    if (id === "") {
+    if (id === '') {
       continue;
     }
     records.push({
       id,
       title: String(view.title || view.name || id),
-      description: String(view.description || ""),
-      query: view.query && typeof view.query === "object" ? view.query : {},
+      description: String(view.description || ''),
+      query: view.query && typeof view.query === 'object' ? view.query : {},
       display:
-        view.display && typeof view.display === "object"
+        view.display && typeof view.display === 'object'
           ? view.display
-          : { type: "list" },
+          : { type: 'list' },
       links: {
         self: `${apiBasePath}/v1/views/${encodeURIComponent(id)}`,
         results: `${apiBasePath}/v1/views/${encodeURIComponent(id)}/results`,
@@ -111,18 +113,14 @@ function normalizeStoredViews(site, apiBasePath) {
 
 function applyViewQueryFilters(items, viewQuery) {
   let records = [...items];
-  if (!viewQuery || typeof viewQuery !== "object") {
+  if (!viewQuery || typeof viewQuery !== 'object') {
     return records;
   }
-  if (typeof viewQuery.tags === "string" && viewQuery.tags.trim() !== "") {
+  if (typeof viewQuery.tags === 'string' && viewQuery.tags.trim() !== '') {
     const tagList = viewQuery.tags
-      .split(",")
-      .map((tag) =>
-        String(tag || "")
-          .trim()
-          .toLowerCase(),
-      )
-      .filter((tag) => tag !== "");
+      .split(',')
+      .map((tag) => String(tag || '').trim().toLowerCase())
+      .filter((tag) => tag !== '');
     records = records.filter((item) => {
       const itemTags = normalizeTagList(
         item && item.metadata ? item.metadata.tags : [],
@@ -140,10 +138,10 @@ function applyViewQueryFilters(items, viewQuery) {
 
 async function resolveViewResults(view, site, req, apiBasePath) {
   const source =
-    view && view.query && typeof view.query.source === "string"
+    view && view.query && typeof view.query.source === 'string'
       ? view.query.source
-      : "items";
-  if (source === "tags") {
+      : 'items';
+  if (source === 'tags') {
     const tagMap = {};
     let items = getOrderedItems(site);
     // A4: anon callers must not see tags from unpublished/hidden items
@@ -152,9 +150,7 @@ async function resolveViewResults(view, site, req, apiBasePath) {
     }
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      const tags = normalizeTagList(
-        item && item.metadata ? item.metadata.tags : [],
-      );
+      const tags = normalizeTagList(item && item.metadata ? item.metadata.tags : []);
       for (let t = 0; t < tags.length; t++) {
         tagMap[tags[t]] = (tagMap[tags[t]] || 0) + 1;
       }
@@ -164,18 +160,14 @@ async function resolveViewResults(view, site, req, apiBasePath) {
       count: tagMap[tag],
     }));
     // E6: honor ?sort for tags source (default '-count'), matching PHP
-    tagRecords = sortRecords(
-      tagRecords,
-      getQueryValue(req, "sort", ""),
-      "-count",
-    );
+    tagRecords = sortRecords(tagRecords, getQueryValue(req, 'sort', ''), '-count');
     return tagRecords;
   }
-  if (source === "search") {
+  if (source === 'search') {
     const query =
-      String(getQueryValue(req, "q", "") || "").trim() ||
-      String(view.query && view.query.q ? view.query.q : "").trim();
-    if (query === "") {
+      String(getQueryValue(req, 'q', '') || '').trim() ||
+      String(view.query && view.query.q ? view.query.q : '').trim();
+    if (query === '') {
       return [];
     }
     const queryLower = query.toLowerCase();
@@ -188,14 +180,10 @@ async function resolveViewResults(view, site, req, apiBasePath) {
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const body = await getItemContent(site, item);
-      const haystack = `${item.title || ""} ${item.description || ""} ${
-        item.slug || ""
-      } ${normalizeTagList(item.metadata && item.metadata.tags).join(" ")} ${body}`;
-      if (
-        String(haystack || "")
-          .toLowerCase()
-          .indexOf(queryLower) === -1
-      ) {
+      const haystack = `${item.title || ''} ${item.description || ''} ${
+        item.slug || ''
+      } ${normalizeTagList(item.metadata && item.metadata.tags).join(' ')} ${body}`;
+      if (String(haystack || '').toLowerCase().indexOf(queryLower) === -1) {
         continue;
       }
       results.push(itemToSummary(item, apiBasePath));
@@ -211,10 +199,10 @@ async function resolveViewResults(view, site, req, apiBasePath) {
   });
   let records = items.map((item) => itemToSummary(item, apiBasePath));
   const viewSort =
-    view && view.query && view.query.sort ? String(view.query.sort) : "order";
-  records = sortRecords(records, getQueryValue(req, "sort", ""), viewSort);
+    view && view.query && view.query.sort ? String(view.query.sort) : 'order';
+  records = sortRecords(records, getQueryValue(req, 'sort', ''), viewSort);
   const paged = paginateRecords(records, req, 25, 200);
-  return projectCollection(paged.records, getCsvQuery(req, "fields"));
+  return projectCollection(paged.records, getCsvQuery(req, 'fields'));
 }
 
 async function listViews(req, res) {
@@ -223,14 +211,14 @@ async function listViews(req, res) {
     return res.status(404).json({
       status: 404,
       data: {
-        message: "Unable to resolve site context for /x/api/v1/views",
+        message: 'Unable to resolve site context for /x/api/v1/views',
       },
     });
   }
   const apiBasePath = getApiBasePath(req);
-  const fields = getCsvQuery(req, "fields");
+  const fields = getCsvQuery(req, 'fields');
   let records = normalizeStoredViews(site, apiBasePath);
-  records = sortRecords(records, getQueryValue(req, "sort", ""), "id");
+  records = sortRecords(records, getQueryValue(req, 'sort', ''), 'id');
   const paged = paginateRecords(records, req, 50, 500);
   const outputRecords = projectCollection(paged.records, fields);
   return sendFormattedResponse(
@@ -246,8 +234,8 @@ async function listViews(req, res) {
       },
     },
     {
-      allowedFormats: ["json"],
-      defaultFormat: "json",
+      allowedFormats: ['json'],
+      defaultFormat: 'json',
     },
   );
 }
@@ -258,26 +246,26 @@ async function viewDetail(req, res) {
     return res.status(404).json({
       status: 404,
       data: {
-        message: "Unable to resolve site context for /x/api/v1/views/:viewId",
+        message: 'Unable to resolve site context for /x/api/v1/views/:viewId',
       },
     });
   }
   const viewId =
     req && req.params && req.params.viewId
       ? String(req.params.viewId).trim()
-      : "";
-  if (viewId.trim() === "") {
+      : '';
+  if (viewId.trim() === '') {
     return res.status(404).json({
       status: 404,
       data: {
-        message: "View not found",
+        message: 'View not found',
       },
     });
   }
   const apiBasePath = getApiBasePath(req);
-  const fields = getCsvQuery(req, "fields");
+  const fields = getCsvQuery(req, 'fields');
   const records = normalizeStoredViews(site, apiBasePath);
-  const target = records.find((record) => String(record.id || "") === viewId);
+  const target = records.find((record) => String(record.id || '') === viewId);
   if (!target) {
     return res.status(404).json({
       status: 404,
@@ -288,8 +276,8 @@ async function viewDetail(req, res) {
   }
   const outputRecord = projectRecord(target, fields);
   return sendFormattedResponse(req, res, outputRecord, {
-    allowedFormats: ["json"],
-    defaultFormat: "json",
+    allowedFormats: ['json'],
+    defaultFormat: 'json',
   });
 }
 
@@ -299,25 +287,25 @@ async function viewResults(req, res) {
     return res.status(404).json({
       status: 404,
       data: {
-        message: "Unable to resolve site context for view results endpoint",
+        message: 'Unable to resolve site context for view results endpoint',
       },
     });
   }
   const viewId =
     req && req.params && req.params.viewId
       ? String(req.params.viewId).trim()
-      : "";
-  if (viewId.trim() === "") {
+      : '';
+  if (viewId.trim() === '') {
     return res.status(404).json({
       status: 404,
       data: {
-        message: "View not found",
+        message: 'View not found',
       },
     });
   }
   const apiBasePath = getApiBasePath(req);
   const records = normalizeStoredViews(site, apiBasePath);
-  const target = records.find((record) => String(record.id || "") === viewId);
+  const target = records.find((record) => String(record.id || '') === viewId);
   if (!target) {
     return res.status(404).json({
       status: 404,
@@ -336,8 +324,8 @@ async function viewResults(req, res) {
       results,
     },
     {
-      allowedFormats: ["json", "md", "yaml", "xml"],
-      defaultFormat: "json",
+      allowedFormats: ['json', 'md', 'yaml', 'xml'],
+      defaultFormat: 'json',
     },
   );
 }

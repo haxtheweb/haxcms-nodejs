@@ -226,6 +226,9 @@ describe("site routes — listSite", () => {
       items: 3,
       publishedItems: 2,
       tags: 3,
+      // region records, not a page's metadata.region (haxtheweb/issues#3408);
+      // this fake site has no region index
+      regions: 0,
       files: 2,
     });
     const links = res.body.data.links;

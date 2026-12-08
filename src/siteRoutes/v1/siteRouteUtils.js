@@ -1,92 +1,92 @@
-const fs = require("fs");
-const path = require("path");
-const canonicalFormat = require("../../lib/canonicalFormat.js");
-const { HAXCMS, systemStructureContext } = require("../../lib/HAXCMS.js");
-const { legacySlugMatches } = require("../../lib/slugRules.js");
+const fs = require('fs');
+const path = require('path');
+const canonicalFormat = require('../../lib/canonicalFormat.js');
+const { HAXCMS, systemStructureContext } = require('../../lib/HAXCMS.js');
+const { legacySlugMatches } = require('../../lib/slugRules.js');
 const {
   platformAllows,
   featureDisabledResponse,
-} = require("../../lib/platformFeatures.js");
+} = require('../../lib/platformFeatures.js');
 
 const FORMAT_ALIASES = {
-  json: "json",
-  "application/json": "json",
-  "application/vnd.oai.openapi+json": "json",
-  "application/vnd.oai.openapi+json;version=3.0": "json",
-  md: "md",
-  markdown: "md",
-  "text/markdown": "md",
-  yaml: "yaml",
-  yml: "yaml",
-  "application/yaml": "yaml",
-  "application/x-yaml": "yaml",
-  "text/yaml": "yaml",
-  xml: "xml",
-  "application/xml": "xml",
-  "text/xml": "xml",
-  html: "html",
-  "text/html": "html",
+  json: 'json',
+  'application/json': 'json',
+  'application/vnd.oai.openapi+json': 'json',
+  'application/vnd.oai.openapi+json;version=3.0': 'json',
+  md: 'md',
+  markdown: 'md',
+  'text/markdown': 'md',
+  yaml: 'yaml',
+  yml: 'yaml',
+  'application/yaml': 'yaml',
+  'application/x-yaml': 'yaml',
+  'text/yaml': 'yaml',
+  xml: 'xml',
+  'application/xml': 'xml',
+  'text/xml': 'xml',
+  html: 'html',
+  'text/html': 'html',
 };
 
 const FORMAT_TO_EXTENSION = {
-  json: "json",
-  md: "md",
-  yaml: "yaml",
-  xml: "xml",
-  html: "html",
+  json: 'json',
+  md: 'md',
+  yaml: 'yaml',
+  xml: 'xml',
+  html: 'html',
 };
 
 const FORMAT_TO_MIME = {
-  json: "application/json",
-  md: "text/markdown",
-  yaml: "application/yaml",
-  xml: "application/xml",
-  html: "text/html",
+  json: 'application/json',
+  md: 'text/markdown',
+  yaml: 'application/yaml',
+  xml: 'application/xml',
+  html: 'text/html',
 };
 
 const DEFAULT_QUERY_GRAMMAR = [
-  "filter.*",
-  "page.limit",
-  "page.offset",
-  "sort",
-  "fields",
-  "include",
-  "format",
-  "mode",
+  'filter.*',
+  'page.limit',
+  'page.offset',
+  'sort',
+  'fields',
+  'include',
+  'format',
+  'mode',
 ];
 
 const DEFAULT_FORMATS = [
-  "application/json",
-  "text/markdown",
-  "application/yaml",
-  "application/xml",
-  "text/html",
+  'application/json',
+  'text/markdown',
+  'application/yaml',
+  'application/xml',
+  'text/html',
 ];
 
 function getRequestPath(req) {
-  if (req && typeof req.originalUrl === "string" && req.originalUrl !== "") {
-    return req.originalUrl.split("?")[0];
+  if (req && typeof req.originalUrl === 'string' && req.originalUrl !== '') {
+    return req.originalUrl.split('?')[0];
   }
-  if (req && typeof req.url === "string" && req.url !== "") {
-    return req.url.split("?")[0];
+  if (req && typeof req.url === 'string' && req.url !== '') {
+    return req.url.split('?')[0];
   }
   if (
     req &&
     req.route &&
-    typeof req.route.path === "string" &&
-    req.route.path !== ""
+    typeof req.route.path === 'string' &&
+    req.route.path !== ''
   ) {
     return req.route.path;
   }
-  return "";
+  return '';
 }
 
-function getApiBasePathFromRequestPath(requestPath = "") {
+function getApiBasePathFromRequestPath(requestPath = '') {
   // Linear scan equivalent of /^(.*\/x\/api)(?:\/.*)?$/, which backtracks
   // polynomially on long paths. Takes the last "/x/api" that ends the path or
   // is followed by "/"; "." in the old pattern never matched line terminators.
-  const value = String(requestPath || "");
-  const marker = "/x/api";
+  const value = String(requestPath || '');
+  const marker = '/x/api';
   const lineTerminator = /[\n\r\u2028\u2029]/;
   let position = value.lastIndexOf(marker);
   while (position !== -1) {
@@ -95,34 +95,34 @@ function getApiBasePathFromRequestPath(requestPath = "") {
     const rest = value.slice(end);
     if (
       !lineTerminator.test(prefix) &&
-      (rest === "" || (rest.charAt(0) === "/" && !lineTerminator.test(rest)))
+      (rest === '' || (rest.charAt(0) === '/' && !lineTerminator.test(rest)))
     ) {
       return prefix;
     }
     position = position === 0 ? -1 : value.lastIndexOf(marker, position - 1);
   }
-  return "/x/api";
+  return '/x/api';
 }
 
 function getApiBasePath(req) {
   return getApiBasePathFromRequestPath(getRequestPath(req));
 }
 
-function getMultisiteSiteNameFromPath(requestPath = "") {
-  const parts = String(requestPath || "")
-    .split("/")
-    .filter((part) => part !== "");
+function getMultisiteSiteNameFromPath(requestPath = '') {
+  const parts = String(requestPath || '')
+    .split('/')
+    .filter((part) => part !== '');
   for (let i = 0; i < parts.length; i++) {
     if (parts[i] === HAXCMS.sitesDirectory && parts[i + 1]) {
       return decodeURIComponent(parts[i + 1]);
     }
   }
-  return "";
+  return '';
 }
-function normalizeSiteNameCandidate(siteName = "") {
-  const cleanSiteName = String(siteName || "").trim();
-  if (cleanSiteName === "") {
-    return "";
+function normalizeSiteNameCandidate(siteName = '') {
+  const cleanSiteName = String(siteName || '').trim();
+  if (cleanSiteName === '') {
+    return '';
   }
   try {
     return decodeURIComponent(cleanSiteName);
@@ -132,18 +132,18 @@ function normalizeSiteNameCandidate(siteName = "") {
 }
 
 function getSiteNameFromRequestPayload(req) {
-  if (!req || typeof req !== "object") {
-    return "";
+  if (!req || typeof req !== 'object') {
+    return '';
   }
-  const candidateKeys = ["siteName", "site", "sitename", "site_name"];
+  const candidateKeys = ['siteName', 'site', 'sitename', 'site_name'];
   const sources = [];
-  if (req.params && typeof req.params === "object") {
+  if (req.params && typeof req.params === 'object') {
     sources.push(req.params);
   }
-  if (req.query && typeof req.query === "object") {
+  if (req.query && typeof req.query === 'object') {
     sources.push(req.query);
   }
-  if (req.body && typeof req.body === "object") {
+  if (req.body && typeof req.body === 'object') {
     sources.push(req.body);
   }
   for (let s = 0; s < sources.length; s++) {
@@ -152,24 +152,24 @@ function getSiteNameFromRequestPayload(req) {
       const key = candidateKeys[k];
       if (
         Object.prototype.hasOwnProperty.call(source, key) &&
-        String(source[key] || "").trim() !== ""
+        String(source[key] || '').trim() !== ''
       ) {
         return normalizeSiteNameCandidate(source[key]);
       }
     }
   }
-  return "";
+  return '';
 }
 
 function getSiteNameFromRequestReferer(req) {
-  const referer = getRequestHeaderValue(req, "referer");
-  if (referer === "") {
-    return "";
+  const referer = getRequestHeaderValue(req, 'referer');
+  if (referer === '') {
+    return '';
   }
   try {
     const parsed = new URL(referer);
     const refererSiteName = getMultisiteSiteNameFromPath(parsed.pathname);
-    if (refererSiteName !== "") {
+    if (refererSiteName !== '') {
       return refererSiteName;
     }
   } catch {
@@ -182,17 +182,17 @@ function getSiteNameFromAuthContext(req) {
   if (
     req &&
     req.haxcmsSiteApiAuth &&
-    typeof req.haxcmsSiteApiAuth === "object" &&
+    typeof req.haxcmsSiteApiAuth === 'object' &&
     req.haxcmsSiteApiAuth.siteName
   ) {
     return normalizeSiteNameCandidate(req.haxcmsSiteApiAuth.siteName);
   }
-  return "";
+  return '';
 }
 
-async function loadResolvedSiteByName(siteName = "") {
+async function loadResolvedSiteByName(siteName = '') {
   const normalizedSiteName = normalizeSiteNameCandidate(siteName);
-  if (normalizedSiteName === "") {
+  if (normalizedSiteName === '') {
     return null;
   }
   try {
@@ -209,28 +209,28 @@ async function loadResolvedSiteByName(siteName = "") {
 async function resolveSiteForRequest(req) {
   const requestPath = getRequestPath(req);
   const pathSiteName = getMultisiteSiteNameFromPath(requestPath);
-  if (pathSiteName !== "") {
+  if (pathSiteName !== '') {
     const pathResolvedSite = await loadResolvedSiteByName(pathSiteName);
     if (pathResolvedSite) {
       return pathResolvedSite;
     }
   }
   const authContextSiteName = getSiteNameFromAuthContext(req);
-  if (authContextSiteName !== "") {
+  if (authContextSiteName !== '') {
     const authResolvedSite = await loadResolvedSiteByName(authContextSiteName);
     if (authResolvedSite) {
       return authResolvedSite;
     }
   }
   const payloadSiteName = getSiteNameFromRequestPayload(req);
-  if (payloadSiteName !== "") {
+  if (payloadSiteName !== '') {
     const payloadResolvedSite = await loadResolvedSiteByName(payloadSiteName);
     if (payloadResolvedSite) {
       return payloadResolvedSite;
     }
   }
   const refererSiteName = getSiteNameFromRequestReferer(req);
-  if (refererSiteName !== "") {
+  if (refererSiteName !== '') {
     const refererResolvedSite = await loadResolvedSiteByName(refererSiteName);
     if (refererResolvedSite) {
       return refererResolvedSite;
@@ -257,10 +257,15 @@ function normalizeManifestItems(site) {
 
 function getOrderedItems(site) {
   const items = normalizeManifestItems(site);
-  if (site && site.manifest && typeof site.manifest.orderTree === "function") {
+  if (
+    site &&
+    site.manifest &&
+    typeof site.manifest.orderTree === 'function'
+  ) {
     try {
       return site.manifest.orderTree(items);
-    } catch {
+    }
+    catch {
       return items;
     }
   }
@@ -270,14 +275,14 @@ function getOrderedItems(site) {
 function normalizeTagList(tags) {
   if (Array.isArray(tags)) {
     return tags
-      .map((tag) => String(tag || "").trim())
-      .filter((tag) => tag !== "");
+      .map((tag) => String(tag || '').trim())
+      .filter((tag) => tag !== '');
   }
-  if (typeof tags === "string") {
+  if (typeof tags === 'string') {
     return tags
-      .split(",")
+      .split(',')
       .map((tag) => tag.trim())
-      .filter((tag) => tag !== "");
+      .filter((tag) => tag !== '');
   }
   return [];
 }
@@ -304,7 +309,7 @@ function getSiteLanguage(site) {
   if (site && site.language) {
     return String(site.language);
   }
-  return "en";
+  return 'en';
 }
 
 function getSiteTheme(site) {
@@ -328,63 +333,61 @@ function getSiteBasePath(site) {
     site.manifest.metadata.site &&
     site.manifest.metadata.site.name
   ) {
-    let basePath = String(HAXCMS.basePath || "/");
-    if (basePath.charAt(0) !== "/") {
-      basePath = "/" + basePath;
+    let basePath = String(HAXCMS.basePath || '/');
+    if (basePath.charAt(0) !== '/') {
+      basePath = '/' + basePath;
     }
-    if (basePath.charAt(basePath.length - 1) !== "/") {
-      basePath += "/";
+    if (basePath.charAt(basePath.length - 1) !== '/') {
+      basePath += '/';
     }
     if (
       site.basePath &&
-      String(site.basePath).indexOf("/" + HAXCMS.sitesDirectory + "/") !== -1
+      String(site.basePath).indexOf('/' + HAXCMS.sitesDirectory + '/') !== -1
     ) {
       return `${basePath}${HAXCMS.sitesDirectory}/${site.manifest.metadata.site.name}/`;
     }
     return `${basePath}${site.manifest.metadata.site.name}/`;
   }
-  return String(HAXCMS.basePath || "/");
+  return String(HAXCMS.basePath || '/');
 }
 
 function getQueryObject(req) {
-  if (req && req.query && typeof req.query === "object") {
+  if (req && req.query && typeof req.query === 'object') {
     return req.query;
   }
   return {};
 }
 
 function ensureRequestQueryObject(req) {
-  if (!req.query || typeof req.query !== "object") {
+  if (!req.query || typeof req.query !== 'object') {
     req.query = {};
   }
   return req.query;
 }
 
 function ensureRequestBodyObject(req) {
-  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
     req.body = {};
   }
   return req.body;
 }
 
-function getRequestHeaderValue(req, headerName = "") {
-  if (!req || !req.headers || typeof req.headers !== "object") {
-    return "";
+function getRequestHeaderValue(req, headerName = '') {
+  if (!req || !req.headers || typeof req.headers !== 'object') {
+    return '';
   }
-  const normalizedName = String(headerName || "")
-    .toLowerCase()
-    .trim();
-  if (normalizedName === "") {
-    return "";
+  const normalizedName = String(headerName || '').toLowerCase().trim();
+  if (normalizedName === '') {
+    return '';
   }
   const value = req.headers[normalizedName];
   if (Array.isArray(value)) {
-    return value.length > 0 ? String(value[0] || "").trim() : "";
+    return value.length > 0 ? String(value[0] || '').trim() : '';
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     return value.trim();
   }
-  return "";
+  return '';
 }
 
 function getSiteNameFromResolvedSite(site) {
@@ -393,35 +396,35 @@ function getSiteNameFromResolvedSite(site) {
     site.manifest &&
     site.manifest.metadata &&
     site.manifest.metadata.site &&
-    typeof site.manifest.metadata.site.name === "string" &&
-    site.manifest.metadata.site.name.trim() !== ""
+    typeof site.manifest.metadata.site.name === 'string' &&
+    site.manifest.metadata.site.name.trim() !== ''
   ) {
     return site.manifest.metadata.site.name.trim();
   }
-  return "";
+  return '';
 }
 
-function decodePathToken(value = "") {
-  let normalized = String(value || "").trim();
-  if (normalized === "") {
-    return "";
+function decodePathToken(value = '') {
+  let normalized = String(value || '').trim();
+  if (normalized === '') {
+    return '';
   }
   try {
     normalized = decodeURIComponent(normalized);
   } catch {
     // intentionally ignored
   }
-  normalized = normalizePathForResponse(normalized).replace(/^\/+/, "");
+  normalized = normalizePathForResponse(normalized).replace(/^\/+/, '');
   return normalized;
 }
 
-function normalizeOperationName(value = "") {
-  return String(value || "")
+function normalizeOperationName(value = '') {
+  return String(value || '')
     .trim()
     .toLowerCase();
 }
 
-function getQueryValue(req, key, fallbackValue = "") {
+function getQueryValue(req, key, fallbackValue = '') {
   const query = getQueryObject(req);
   if (!Object.prototype.hasOwnProperty.call(query, key)) {
     return fallbackValue;
@@ -430,24 +433,24 @@ function getQueryValue(req, key, fallbackValue = "") {
 }
 
 function getCsvQuery(req, key) {
-  const value = getQueryValue(req, key, "");
+  const value = getQueryValue(req, key, '');
   if (Array.isArray(value)) {
     const values = [];
     for (let i = 0; i < value.length; i++) {
-      const part = String(value[i] || "").trim();
-      if (part !== "") {
+      const part = String(value[i] || '').trim();
+      if (part !== '') {
         values.push(part);
       }
     }
     return values;
   }
-  if (typeof value !== "string" || value.trim() === "") {
+  if (typeof value !== 'string' || value.trim() === '') {
     return [];
   }
   return value
-    .split(",")
+    .split(',')
     .map((part) => part.trim())
-    .filter((part) => part !== "");
+    .filter((part) => part !== '');
 }
 
 function getNumberQuery(req, key, fallbackValue, min = null, max = null) {
@@ -457,10 +460,10 @@ function getNumberQuery(req, key, fallbackValue, min = null, max = null) {
     return fallbackValue;
   }
   let output = parsed;
-  if (typeof min === "number" && output < min) {
+  if (typeof min === 'number' && output < min) {
     output = min;
   }
-  if (typeof max === "number" && output > max) {
+  if (typeof max === 'number' && output > max) {
     output = max;
   }
   return output;
@@ -475,30 +478,30 @@ function getBooleanQuery(req, key, fallbackValue = null) {
 }
 
 function parseBooleanFromInput(value, fallback = null) {
-  if (value === null || typeof value === "undefined" || value === "") {
+  if (value === null || typeof value === 'undefined' || value === '') {
     return fallback;
   }
-  if (typeof value === "boolean") {
+  if (typeof value === 'boolean') {
     return value;
   }
-  if (typeof value === "number") {
+  if (typeof value === 'number') {
     return value !== 0;
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
     if (
-      normalized === "1" ||
-      normalized === "true" ||
-      normalized === "yes" ||
-      normalized === "on"
+      normalized === '1' ||
+      normalized === 'true' ||
+      normalized === 'yes' ||
+      normalized === 'on'
     ) {
       return true;
     }
     if (
-      normalized === "0" ||
-      normalized === "false" ||
-      normalized === "no" ||
-      normalized === "off"
+      normalized === '0' ||
+      normalized === 'false' ||
+      normalized === 'no' ||
+      normalized === 'off'
     ) {
       return false;
     }
@@ -515,10 +518,10 @@ function parseBooleanFromInput(value, fallback = null) {
  * Anything else (other numbers, other strings, arrays, objects) is null.
  */
 function coerceBooleanLike(value) {
-  if (value === null || typeof value === "boolean") {
+  if (value === null || typeof value === 'boolean') {
     return value === true;
   }
-  if (typeof value === "number") {
+  if (typeof value === 'number') {
     if (value === 1) {
       return true;
     }
@@ -527,12 +530,12 @@ function coerceBooleanLike(value) {
     }
     return null;
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
-    if (["1", "true", "on", "yes"].includes(normalized)) {
+    if (['1', 'true', 'on', 'yes'].includes(normalized)) {
       return true;
     }
-    if (["0", "false", "off", "no", ""].includes(normalized)) {
+    if (['0', 'false', 'off', 'no', ''].includes(normalized)) {
       return false;
     }
   }
@@ -540,7 +543,7 @@ function coerceBooleanLike(value) {
 }
 
 function isPlainObject(value) {
-  return !!value && typeof value === "object" && !Array.isArray(value);
+  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function hasOnlyAllowedKeys(object, allowedKeys) {
@@ -560,7 +563,7 @@ function hasOwn(obj, key) {
 }
 
 function normalizeString(value) {
-  return value === null || typeof value === "undefined" ? "" : String(value);
+  return value === null || typeof value === 'undefined' ? '' : String(value);
 }
 
 function ensureSiteMetadataContainers(site) {
@@ -577,9 +580,7 @@ function ensureSiteMetadataContainers(site) {
 
 function assertSiteFeature(site, res, featureName, message) {
   if (!site || !site.manifest) {
-    res
-      .status(400)
-      .json({ status: 400, data: { message: "Site is required" } });
+    res.status(400).json({ status: 400, data: { message: 'Site is required' } });
     return false;
   }
   if (!platformAllows(site, featureName)) {
@@ -589,22 +590,22 @@ function assertSiteFeature(site, res, featureName, message) {
   return true;
 }
 
-function normalizeSortTokens(sortValue = "", defaultSort = "") {
-  let source = String(sortValue || "").trim();
-  if (source === "" && defaultSort) {
-    source = String(defaultSort || "").trim();
+function normalizeSortTokens(sortValue = '', defaultSort = '') {
+  let source = String(sortValue || '').trim();
+  if (source === '' && defaultSort) {
+    source = String(defaultSort || '').trim();
   }
-  if (source === "") {
+  if (source === '') {
     return [];
   }
   return source
-    .split(",")
-    .map((part) => String(part || "").trim())
-    .filter((part) => part !== "")
+    .split(',')
+    .map((part) => String(part || '').trim())
+    .filter((part) => part !== '')
     .map((part) => {
       let desc = false;
       let key = part;
-      if (part.charAt(0) === "-") {
+      if (part.charAt(0) === '-') {
         desc = true;
         key = part.substring(1);
       }
@@ -613,16 +614,16 @@ function normalizeSortTokens(sortValue = "", defaultSort = "") {
         desc,
       };
     })
-    .filter((part) => part.key !== "");
+    .filter((part) => part.key !== '');
 }
 
-function getValueByPath(obj, pathExpression = "") {
-  if (!obj || typeof obj !== "object") {
+function getValueByPath(obj, pathExpression = '') {
+  if (!obj || typeof obj !== 'object') {
     return undefined;
   }
-  const parts = String(pathExpression || "")
-    .split(".")
-    .filter((part) => part !== "");
+  const parts = String(pathExpression || '')
+    .split('.')
+    .filter((part) => part !== '');
   if (parts.length === 0) {
     return undefined;
   }
@@ -631,7 +632,7 @@ function getValueByPath(obj, pathExpression = "") {
     const part = parts[i];
     if (
       active &&
-      typeof active === "object" &&
+      typeof active === 'object' &&
       Object.prototype.hasOwnProperty.call(active, part)
     ) {
       active = active[part];
@@ -646,8 +647,8 @@ function comparePrimitiveValues(a, b, desc = false) {
   if (a === b) {
     return 0;
   }
-  const aUndefined = typeof a === "undefined" || a === null;
-  const bUndefined = typeof b === "undefined" || b === null;
+  const aUndefined = typeof a === 'undefined' || a === null;
+  const bUndefined = typeof b === 'undefined' || b === null;
   if (aUndefined && bUndefined) {
     return 0;
   }
@@ -657,7 +658,7 @@ function comparePrimitiveValues(a, b, desc = false) {
   if (bUndefined) {
     return desc ? -1 : 1;
   }
-  if (typeof a === "number" && typeof b === "number") {
+  if (typeof a === 'number' && typeof b === 'number') {
     return desc ? b - a : a - b;
   }
   const aValue = String(a).toLowerCase();
@@ -671,7 +672,7 @@ function comparePrimitiveValues(a, b, desc = false) {
   return aValue < bValue ? -1 : 1;
 }
 
-function sortRecords(records = [], sortValue = "", defaultSort = "") {
+function sortRecords(records = [], sortValue = '', defaultSort = '') {
   const tokens = normalizeSortTokens(sortValue, defaultSort);
   if (tokens.length === 0) {
     return [...records];
@@ -682,10 +683,10 @@ function sortRecords(records = [], sortValue = "", defaultSort = "") {
       const token = tokens[i];
       let aValue = getValueByPath(a, token.key);
       let bValue = getValueByPath(b, token.key);
-      if (typeof aValue === "undefined" && token.key.indexOf(".") === -1) {
+      if (typeof aValue === 'undefined' && token.key.indexOf('.') === -1) {
         aValue = getValueByPath(a, `metadata.${token.key}`);
       }
-      if (typeof bValue === "undefined" && token.key.indexOf(".") === -1) {
+      if (typeof bValue === 'undefined' && token.key.indexOf('.') === -1) {
         bValue = getValueByPath(b, `metadata.${token.key}`);
       }
       const comparison = comparePrimitiveValues(aValue, bValue, token.desc);
@@ -699,8 +700,8 @@ function sortRecords(records = [], sortValue = "", defaultSort = "") {
 }
 
 function paginateRecords(records = [], req, defaultLimit = 25, maxLimit = 200) {
-  const limit = getNumberQuery(req, "page.limit", defaultLimit, 1, maxLimit);
-  const offset = getNumberQuery(req, "page.offset", 0, 0);
+  const limit = getNumberQuery(req, 'page.limit', defaultLimit, 1, maxLimit);
+  const offset = getNumberQuery(req, 'page.offset', 0, 0);
   return {
     page: {
       limit,
@@ -712,9 +713,9 @@ function paginateRecords(records = [], req, defaultLimit = 25, maxLimit = 200) {
 }
 
 function setValueByPath(target, pathExpression, value) {
-  const parts = String(pathExpression || "")
-    .split(".")
-    .filter((part) => part !== "");
+  const parts = String(pathExpression || '')
+    .split('.')
+    .filter((part) => part !== '');
   if (parts.length === 0) {
     return;
   }
@@ -724,7 +725,7 @@ function setValueByPath(target, pathExpression, value) {
     if (!Object.prototype.hasOwnProperty.call(active, part)) {
       active[part] = {};
     }
-    if (!active[part] || typeof active[part] !== "object") {
+    if (!active[part] || typeof active[part] !== 'object') {
       active[part] = {};
     }
     active = active[part];
@@ -733,7 +734,7 @@ function setValueByPath(target, pathExpression, value) {
 }
 
 function projectRecord(record, fields = []) {
-  if (!record || typeof record !== "object") {
+  if (!record || typeof record !== 'object') {
     return record;
   }
   if (!Array.isArray(fields) || fields.length === 0) {
@@ -743,7 +744,7 @@ function projectRecord(record, fields = []) {
   for (let i = 0; i < fields.length; i++) {
     const field = fields[i];
     const value = getValueByPath(record, field);
-    if (typeof value !== "undefined") {
+    if (typeof value !== 'undefined') {
       setValueByPath(output, field, value);
     }
   }
@@ -775,18 +776,18 @@ function findItemByIdOrSlug(site, idOrSlug) {
   if (!site || !site.manifest || !idOrSlug) {
     return null;
   }
-  const value = decodeUriComponentOrKeep(String(idOrSlug || "").trim());
-  if (value === "") {
+  const value = decodeUriComponentOrKeep(String(idOrSlug || '').trim());
+  if (value === '') {
     return null;
   }
-  if (typeof site.manifest.getItemById === "function") {
+  if (typeof site.manifest.getItemById === 'function') {
     const byId = site.manifest.getItemById(value);
     if (byId) {
       return byId;
     }
   }
-  if (typeof site.manifest.getItemByProperty === "function") {
-    const bySlug = site.manifest.getItemByProperty("slug", value);
+  if (typeof site.manifest.getItemByProperty === 'function') {
+    const bySlug = site.manifest.getItemByProperty('slug', value);
     if (bySlug) {
       return bySlug;
     }
@@ -797,7 +798,7 @@ function findItemByIdOrSlug(site, idOrSlug) {
     if (!item) {
       continue;
     }
-    if (String(item.id || "") === value || String(item.slug || "") === value) {
+    if (String(item.id || '') === value || String(item.slug || '') === value) {
       return item;
     }
   }
@@ -821,41 +822,43 @@ function yieldEveryFewPages(index) {
     return null;
   }
   return new Promise((resolve) => {
-    if (typeof setImmediate === "function") {
+    if (typeof setImmediate === 'function') {
       setImmediate(resolve);
-    } else {
+    }
+    else {
       setTimeout(resolve, 0);
     }
   });
 }
 
 async function getItemContent(site, item) {
-  if (!site || !item || !item.id || typeof site.loadNode !== "function") {
-    return "";
+  if (!site || !item || !item.id || typeof site.loadNode !== 'function') {
+    return '';
   }
   const page = site.loadNode(item.id);
-  if (!page || typeof site.getPageContent !== "function") {
-    return "";
+  if (!page || typeof site.getPageContent !== 'function') {
+    return '';
   }
   try {
     const content = await site.getPageContent(page);
-    if (typeof content === "string") {
+    if (typeof content === 'string') {
       return content;
     }
-  } catch {
+  }
+  catch {
     // intentionally ignored
   }
-  return "";
+  return '';
 }
 
-function extractCustomElementTagsFromHtml(html = "") {
+function extractCustomElementTagsFromHtml(html = '') {
   const usage = {};
-  const source = String(html || "");
+  const source = String(html || '');
   const regex = /<([a-z][a-z0-9-]*-[a-z0-9-]*)\b/gi;
   let matched = regex.exec(source);
   while (matched) {
-    const tag = String(matched[1] || "").toLowerCase();
-    if (tag !== "") {
+    const tag = String(matched[1] || '').toLowerCase();
+    if (tag !== '') {
       usage[tag] = (usage[tag] || 0) + 1;
     }
     matched = regex.exec(source);
@@ -877,40 +880,35 @@ async function collectCustomElementUsage(site, items = []) {
   return usage;
 }
 
-function normalizePathForResponse(value = "") {
-  return String(value).split(path.sep).join("/");
+function normalizePathForResponse(value = '') {
+  return String(value).split(path.sep).join('/');
 }
 
-function isManagedDerivativePath(relativePath = "") {
+function isManagedDerivativePath(relativePath = '') {
   const normalizedRelativePath = normalizePathForResponse(relativePath).replace(
     /^\/+/,
-    "",
+    '',
   );
   return (
-    normalizedRelativePath === "haxcms-managed" ||
-    normalizedRelativePath.indexOf("haxcms-managed/") === 0
+    normalizedRelativePath === 'haxcms-managed' ||
+    normalizedRelativePath.indexOf('haxcms-managed/') === 0
   );
 }
 
-function collectSiteFiles(site, siteFilePath, search = "") {
+function collectSiteFiles(site, siteFilePath, search = '') {
   const files = [];
-  if (
-    !fs.existsSync(siteFilePath) ||
-    !fs.lstatSync(siteFilePath).isDirectory()
-  ) {
+  if (!fs.existsSync(siteFilePath) || !fs.lstatSync(siteFilePath).isDirectory()) {
     return files;
   }
-  const searchValue = String(search || "")
-    .toLowerCase()
-    .trim();
+  const searchValue = String(search || '').toLowerCase().trim();
   const ignoredFiles = [
-    ".",
-    "..",
-    ".gitkeep",
-    ".DS_Store",
-    "._.DS_Store",
-    ".htaccess",
-    "._htaccess",
+    '.',
+    '..',
+    '.gitkeep',
+    '.DS_Store',
+    '._.DS_Store',
+    '.htaccess',
+    '._htaccess',
   ];
   const directories = [siteFilePath];
   while (directories.length) {
@@ -918,7 +916,8 @@ function collectSiteFiles(site, siteFilePath, search = "") {
     let entries = [];
     try {
       entries = fs.readdirSync(activeDirectory);
-    } catch {
+    }
+    catch {
       entries = [];
     }
     for (let i = 0; i < entries.length; i++) {
@@ -930,7 +929,8 @@ function collectSiteFiles(site, siteFilePath, search = "") {
       let entryStats = null;
       try {
         entryStats = fs.lstatSync(absoluteEntryPath);
-      } catch {
+      }
+      catch {
         entryStats = null;
       }
       if (!entryStats || entryStats.isSymbolicLink()) {
@@ -952,11 +952,11 @@ function collectSiteFiles(site, siteFilePath, search = "") {
       const relativePath = normalizePathForResponse(
         path.relative(siteFilePath, absoluteEntryPath),
       );
-      if (relativePath === "" || isManagedDerivativePath(relativePath)) {
+      if (relativePath === '' || isManagedDerivativePath(relativePath)) {
         continue;
       }
       if (
-        searchValue !== "" &&
+        searchValue !== '' &&
         relativePath.toLowerCase().indexOf(searchValue) === -1 &&
         entryName.toLowerCase().indexOf(searchValue) === -1
       ) {
@@ -973,20 +973,18 @@ function collectSiteFiles(site, siteFilePath, search = "") {
   return files;
 }
 
-function normalizeFormatValue(value = "") {
-  const normalized = String(value || "")
-    .trim()
-    .toLowerCase();
-  if (normalized === "") {
-    return "";
+function normalizeFormatValue(value = '') {
+  const normalized = String(value || '').trim().toLowerCase();
+  if (normalized === '') {
+    return '';
   }
   if (Object.prototype.hasOwnProperty.call(FORMAT_ALIASES, normalized)) {
     return FORMAT_ALIASES[normalized];
   }
-  return "";
+  return '';
 }
 
-function normalizeAllowedFormats(allowedFormats = ["json"]) {
+function normalizeAllowedFormats(allowedFormats = ['json']) {
   const normalized = [];
   for (let i = 0; i < allowedFormats.length; i++) {
     const format = normalizeFormatValue(allowedFormats[i]);
@@ -995,26 +993,26 @@ function normalizeAllowedFormats(allowedFormats = ["json"]) {
     }
   }
   if (normalized.length === 0) {
-    normalized.push("json");
+    normalized.push('json');
   }
   return normalized;
 }
 
-function parseAcceptHeader(acceptHeader = "") {
-  if (typeof acceptHeader !== "string" || acceptHeader.trim() === "") {
+function parseAcceptHeader(acceptHeader = '') {
+  if (typeof acceptHeader !== 'string' || acceptHeader.trim() === '') {
     return [];
   }
   return acceptHeader
-    .split(",")
-    .map((entry) => String(entry || "").trim())
-    .filter((entry) => entry !== "")
+    .split(',')
+    .map((entry) => String(entry || '').trim())
+    .filter((entry) => entry !== '')
     .map((entry) => {
-      const parts = entry.split(";").map((part) => part.trim());
+      const parts = entry.split(';').map((part) => part.trim());
       const mediaType = parts[0].toLowerCase();
       let quality = 1;
       for (let i = 1; i < parts.length; i++) {
         const section = parts[i];
-        if (section.indexOf("q=") === 0) {
+        if (section.indexOf('q=') === 0) {
           const parsedQuality = Number(section.substring(2));
           if (!Number.isNaN(parsedQuality)) {
             quality = parsedQuality;
@@ -1029,13 +1027,9 @@ function parseAcceptHeader(acceptHeader = "") {
     .sort((a, b) => b.quality - a.quality);
 }
 
-function detectResponseFormat(
-  req,
-  allowedFormats = ["json"],
-  defaultFormat = "json",
-) {
+function detectResponseFormat(req, allowedFormats = ['json'], defaultFormat = 'json') {
   const normalizedAllowed = normalizeAllowedFormats(allowedFormats);
-  const queryFormat = normalizeFormatValue(getQueryValue(req, "format", ""));
+  const queryFormat = normalizeFormatValue(getQueryValue(req, 'format', ''));
   if (queryFormat && normalizedAllowed.indexOf(queryFormat) !== -1) {
     return queryFormat;
   }
@@ -1047,20 +1041,17 @@ function detectResponseFormat(
     return normalizedDefault;
   }
   const requestedAccept = parseAcceptHeader(
-    req && req.headers && typeof req.headers.accept === "string"
+    req && req.headers && typeof req.headers.accept === 'string'
       ? req.headers.accept
-      : "",
+      : '',
   );
   for (let i = 0; i < requestedAccept.length; i++) {
     const acceptEntry = requestedAccept[i];
-    if (acceptEntry.mediaType === "*/*") {
+    if (acceptEntry.mediaType === '*/*') {
       break;
     }
     const normalizedAccept = normalizeFormatValue(acceptEntry.mediaType);
-    if (
-      normalizedAccept &&
-      normalizedAllowed.indexOf(normalizedAccept) !== -1
-    ) {
+    if (normalizedAccept && normalizedAllowed.indexOf(normalizedAccept) !== -1) {
       return normalizedAccept;
     }
   }
@@ -1068,65 +1059,58 @@ function detectResponseFormat(
 }
 
 function getRepresentationPath(resourcePath, format) {
-  const ext = FORMAT_TO_EXTENSION[format] || "json";
-  const cleanPath = String(resourcePath || "")
-    .split("?")[0]
-    .replace(/\.(json|md|markdown|yaml|yml|xml|html)$/i, "");
+  const ext = FORMAT_TO_EXTENSION[format] || 'json';
+  const cleanPath = String(resourcePath || '')
+    .split('?')[0]
+    .replace(/\.(json|md|markdown|yaml|yml|xml|html)$/i, '');
   return `${cleanPath}.${ext}`;
 }
 
-function setRepresentationHeaders(
-  res,
-  resourcePath,
-  allowedFormats,
-  selectedFormat,
-) {
-  if (!res || typeof res.setHeader !== "function") {
+function setRepresentationHeaders(res, resourcePath, allowedFormats, selectedFormat) {
+  if (!res || typeof res.setHeader !== 'function') {
     return;
   }
   const normalizedAllowed = normalizeAllowedFormats(allowedFormats);
-  res.setHeader("Vary", "Accept");
+  res.setHeader('Vary', 'Accept');
   res.setHeader(
-    "Content-Location",
+    'Content-Location',
     getRepresentationPath(resourcePath, selectedFormat),
   );
   const alternates = [];
   for (let i = 0; i < normalizedAllowed.length; i++) {
     const format = normalizedAllowed[i];
     const href = getRepresentationPath(resourcePath, format);
-    const mimeType = FORMAT_TO_MIME[format] || "application/octet-stream";
+    const mimeType = FORMAT_TO_MIME[format] || 'application/octet-stream';
     alternates.push(`<${href}>; rel="alternate"; type="${mimeType}"`);
   }
   if (alternates.length > 0) {
-    res.setHeader("Link", alternates.join(", "));
+    res.setHeader('Link', alternates.join(', '));
   }
 }
 
-function escapeHtmlValue(value = "") {
-  return (
-    String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      // &#039;, the entity PHP's htmlspecialchars(ENT_QUOTES) writes, so both
-      // backends give the same bytes
-      .replace(/'/g, "&#039;")
-  );
-}
-
-function escapeXmlValue(value = "") {
+function escapeHtmlValue(value = '') {
   return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    // &#039;, the entity PHP's htmlspecialchars(ENT_QUOTES) writes, so both
+    // backends give the same bytes
+    .replace(/'/g, '&#039;');
 }
 
-function getSafeXmlTag(tag = "") {
-  let normalized = String(tag || "").replace(/[^a-zA-Z0-9_-]/g, "-");
-  if (normalized === "" || /^[0-9]/.test(normalized)) {
+function escapeXmlValue(value = '') {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function getSafeXmlTag(tag = '') {
+  let normalized = String(tag || '').replace(/[^a-zA-Z0-9_-]/g, '-');
+  if (normalized === '' || /^[0-9]/.test(normalized)) {
     normalized = `item-${normalized}`;
   }
   return normalized;
@@ -1134,23 +1118,25 @@ function getSafeXmlTag(tag = "") {
 
 function toXmlNode(name, value) {
   const tag = getSafeXmlTag(name);
-  if (value === null || typeof value === "undefined") {
+  if (value === null || typeof value === 'undefined') {
     return `<${tag}></${tag}>`;
   }
   if (Array.isArray(value)) {
-    const children = value.map((item) => toXmlNode("item", item)).join("");
+    const children = value.map((item) => toXmlNode('item', item)).join('');
     return `<${tag}>${children}</${tag}>`;
   }
-  if (typeof value === "object") {
+  if (typeof value === 'object') {
     const keys = Object.keys(value);
-    const children = keys.map((key) => toXmlNode(key, value[key])).join("");
+    const children = keys
+      .map((key) => toXmlNode(key, value[key]))
+      .join('');
     return `<${tag}>${children}</${tag}>`;
   }
   return `<${tag}>${escapeXmlValue(value)}</${tag}>`;
 }
 
 function serializeMarkdown(payload) {
-  if (typeof payload === "string") {
+  if (typeof payload === 'string') {
     return payload;
   }
   return canonicalFormat.prettyJson(payload);
@@ -1158,56 +1144,48 @@ function serializeMarkdown(payload) {
 
 function serializePayload(payload, format) {
   switch (format) {
-    case "yaml":
+    case 'yaml':
       // the canonical YAML both backends write (lib/canonicalFormat.js)
       return canonicalFormat.yaml(payload);
-    case "xml":
-      return `<?xml version="1.0" encoding="UTF-8"?>\n${toXmlNode("response", payload)}`;
-    case "md":
+    case 'xml':
+      return `<?xml version="1.0" encoding="UTF-8"?>\n${toXmlNode('response', payload)}`;
+    case 'md':
       return serializeMarkdown(payload);
-    case "html":
-      if (typeof payload === "string") {
+    case 'html':
+      if (typeof payload === 'string') {
         return payload;
       }
       // the canonical pretty JSON both backends write (4 spaces)
       return `<pre>${escapeHtmlValue(canonicalFormat.prettyJson(payload))}</pre>`;
-    case "json":
+    case 'json':
     default:
       return canonicalFormat.json(payload);
   }
 }
 
 function sendFormattedResponse(req, res, data, options = {}) {
-  const statusCode =
-    typeof options.statusCode === "number" ? options.statusCode : 200;
-  const allowedFormats = normalizeAllowedFormats(
-    options.allowedFormats || ["json"],
-  );
-  const defaultFormat = options.defaultFormat || "json";
+  const statusCode = typeof options.statusCode === 'number' ? options.statusCode : 200;
+  const allowedFormats = normalizeAllowedFormats(options.allowedFormats || ['json']);
+  const defaultFormat = options.defaultFormat || 'json';
   const envelope = options.envelope === false ? false : true;
   const resourcePath = options.resourcePath || getRequestPath(req);
-  const selectedFormat = detectResponseFormat(
-    req,
-    allowedFormats,
-    defaultFormat,
-  );
+  const selectedFormat = detectResponseFormat(req, allowedFormats, defaultFormat);
   const payload = envelope ? { status: statusCode, data } : data;
-  const rawByFormat =
-    options.rawByFormat && typeof options.rawByFormat === "object"
-      ? options.rawByFormat
-      : {};
+  const rawByFormat = options.rawByFormat && typeof options.rawByFormat === 'object'
+    ? options.rawByFormat
+    : {};
   setRepresentationHeaders(res, resourcePath, allowedFormats, selectedFormat);
-  if (selectedFormat === "json") {
+  if (selectedFormat === 'json') {
     return res.status(statusCode).json(payload);
   }
   res.status(statusCode);
   res.setHeader(
-    "Content-Type",
-    `${FORMAT_TO_MIME[selectedFormat] || "text/plain"}; charset=utf-8`,
+    'Content-Type',
+    `${FORMAT_TO_MIME[selectedFormat] || 'text/plain'}; charset=utf-8`,
   );
   if (Object.prototype.hasOwnProperty.call(rawByFormat, selectedFormat)) {
     const rawValue = rawByFormat[selectedFormat];
-    if (typeof rawValue === "string") {
+    if (typeof rawValue === 'string') {
       return res.send(rawValue);
     }
     return res.send(serializePayload(rawValue, selectedFormat));
@@ -1215,84 +1193,78 @@ function sendFormattedResponse(req, res, data, options = {}) {
   return res.send(serializePayload(payload, selectedFormat));
 }
 
-function itemToSummary(item, apiBasePath = "/x/api") {
-  const metadata =
-    item && item.metadata && typeof item.metadata === "object"
-      ? item.metadata
-      : {};
+function itemToSummary(item, apiBasePath = '/x/api') {
+  const metadata = item && item.metadata && typeof item.metadata === 'object'
+    ? item.metadata
+    : {};
   const itemLookupValue =
-    item && item.slug
-      ? String(item.slug)
-      : item && item.id
-        ? String(item.id)
-        : "";
-  const parentLookupValue = item && item.parent ? String(item.parent) : "";
-  const itemIdValue = item && item.id ? String(item.id) : "";
+    item && item.slug ? String(item.slug) : item && item.id ? String(item.id) : '';
+  const parentLookupValue = item && item.parent ? String(item.parent) : '';
+  const itemIdValue = item && item.id ? String(item.id) : '';
   const links = {
     self: `${apiBasePath}/v1/items/${encodeURIComponent(itemLookupValue)}`,
     content: `${apiBasePath}/v1/content/${encodeURIComponent(itemLookupValue)}`,
   };
-  if (parentLookupValue !== "") {
+  if (parentLookupValue !== '') {
     links.parent = `${apiBasePath}/v1/items/${encodeURIComponent(parentLookupValue)}`;
   }
-  if (itemIdValue !== "") {
+  if (itemIdValue !== '') {
     links.children = `${apiBasePath}/v1/items?filter.parent=${encodeURIComponent(itemIdValue)}`;
   }
   return {
     id: item && item.id ? item.id : null,
-    title: item && item.title ? item.title : "",
-    slug: item && item.slug ? item.slug : "",
+    title: item && item.title ? item.title : '',
+    slug: item && item.slug ? item.slug : '',
     parent: item && item.parent ? item.parent : null,
-    indent:
-      item && typeof item.indent !== "undefined" ? Number(item.indent) : 0,
-    order: item && typeof item.order !== "undefined" ? Number(item.order) : 0,
-    location: item && item.location ? item.location : "",
-    description: item && item.description ? item.description : "",
+    indent: item && typeof item.indent !== 'undefined' ? Number(item.indent) : 0,
+    order: item && typeof item.order !== 'undefined' ? Number(item.order) : 0,
+    location: item && item.location ? item.location : '',
+    description: item && item.description ? item.description : '',
     metadata,
     tags: normalizeTagList(metadata.tags),
     published: metadata.published !== false,
     links,
     related: [
       {
-        rel: "entity",
-        type: "item",
+        rel: 'entity',
+        type: 'item',
         href: `${apiBasePath}/v1/entities#item`,
       },
       {
-        rel: "schema",
-        type: "jsonOutlineSchema",
+        rel: 'schema',
+        type: 'jsonOutlineSchema',
         href: `${apiBasePath}/v1/schemas?filter.kind=jsonOutlineSchema`,
       },
       {
-        rel: "schema",
-        type: "jsonOutlineSchemaItem",
+        rel: 'schema',
+        type: 'jsonOutlineSchemaItem',
         href: `${apiBasePath}/v1/schemas?filter.kind=jsonOutlineSchemaItem`,
       },
     ],
   };
 }
 
-function contentToRecord(item, body = "") {
+function contentToRecord(item, body = '') {
   return {
     id: item && item.id ? item.id : null,
-    slug: item && item.slug ? item.slug : "",
-    title: item && item.title ? item.title : "",
-    format: "html",
-    mode: "bundle",
-    body: typeof body === "string" ? body : "",
+    slug: item && item.slug ? item.slug : '',
+    title: item && item.title ? item.title : '',
+    format: 'html',
+    mode: 'bundle',
+    body: typeof body === 'string' ? body : '',
   };
 }
 function isMetadataBooleanTrue(value = null) {
   if (value === true || value === 1) {
     return true;
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
     if (
-      normalized === "1" ||
-      normalized === "true" ||
-      normalized === "yes" ||
-      normalized === "on"
+      normalized === '1' ||
+      normalized === 'true' ||
+      normalized === 'yes' ||
+      normalized === 'on'
     ) {
       return true;
     }
@@ -1304,13 +1276,13 @@ function isMetadataBooleanFalse(value = null) {
   if (value === false || value === 0) {
     return true;
   }
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
     if (
-      normalized === "0" ||
-      normalized === "false" ||
-      normalized === "no" ||
-      normalized === "off"
+      normalized === '0' ||
+      normalized === 'false' ||
+      normalized === 'no' ||
+      normalized === 'off'
     ) {
       return true;
     }
@@ -1319,7 +1291,11 @@ function isMetadataBooleanFalse(value = null) {
 }
 
 function getItemMetadata(item = null) {
-  if (item && item.metadata && typeof item.metadata === "object") {
+  if (
+    item &&
+    item.metadata &&
+    typeof item.metadata === 'object'
+  ) {
     return item.metadata;
   }
   return {};
@@ -1327,7 +1303,7 @@ function getItemMetadata(item = null) {
 
 function isItemPublished(item = null) {
   const metadata = getItemMetadata(item);
-  if (!Object.prototype.hasOwnProperty.call(metadata, "published")) {
+  if (!Object.prototype.hasOwnProperty.call(metadata, 'published')) {
     return true;
   }
   return !isMetadataBooleanFalse(metadata.published);
@@ -1335,7 +1311,7 @@ function isItemPublished(item = null) {
 
 function isItemHiddenFromMenu(item = null) {
   const metadata = getItemMetadata(item);
-  if (!Object.prototype.hasOwnProperty.call(metadata, "hideInMenu")) {
+  if (!Object.prototype.hasOwnProperty.call(metadata, 'hideInMenu')) {
     return false;
   }
   return isMetadataBooleanTrue(metadata.hideInMenu);
@@ -1361,18 +1337,18 @@ function isAnonymousSiteApiRequest(req) {
 // handlers re-check the resolved auth context so a future routing change can
 // never let an unauthenticated request reach a write path. When
 // expectedSecurityLevel is provided the resolved level must match exactly.
-function isSiteApiRequestAuthenticated(req, expectedSecurityLevel = "") {
+function isSiteApiRequestAuthenticated(req, expectedSecurityLevel = '') {
   if (
     !req ||
     !req.haxcmsSiteApiAuth ||
-    typeof req.haxcmsSiteApiAuth !== "object" ||
+    typeof req.haxcmsSiteApiAuth !== 'object' ||
     req.haxcmsSiteApiAuth.authenticated !== true
   ) {
     return false;
   }
   if (
-    expectedSecurityLevel !== "" &&
-    String(req.haxcmsSiteApiAuth.securityLevel || "") !== expectedSecurityLevel
+    expectedSecurityLevel !== '' &&
+    String(req.haxcmsSiteApiAuth.securityLevel || '') !== expectedSecurityLevel
   ) {
     return false;
   }
@@ -1393,22 +1369,13 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
   if (enforceAnonymousVisibility) {
     output = filterItemsForAnonymousAccess(output, req);
   }
-  const filterParent = getQueryValue(req, "filter.parent", "");
-  const filterAncestor = getQueryValue(req, "filter.ancestor", "");
-  const filterDepth = getNumberQuery(req, "filter.depth", null, 0);
-  const filterTags = getCsvQuery(req, "filter.tags").map((tag) =>
-    tag.toLowerCase(),
-  );
-  const filterPublished = getBooleanQuery(req, "filter.published", null);
-  const filterPageType = String(
-    getQueryValue(req, "filter.pageType", "") || "",
-  ).trim();
-  if (
-    filterAncestor !== "" &&
-    site &&
-    site.manifest &&
-    typeof site.manifest.findBranch === "function"
-  ) {
+  const filterParent = getQueryValue(req, 'filter.parent', '');
+  const filterAncestor = getQueryValue(req, 'filter.ancestor', '');
+  const filterDepth = getNumberQuery(req, 'filter.depth', null, 0);
+  const filterTags = getCsvQuery(req, 'filter.tags').map((tag) => tag.toLowerCase());
+  const filterPublished = getBooleanQuery(req, 'filter.published', null);
+  const filterPageType = String(getQueryValue(req, 'filter.pageType', '') || '').trim();
+  if (filterAncestor !== '' && site && site.manifest && typeof site.manifest.findBranch === 'function') {
     try {
       const branch = site.manifest.findBranch(filterAncestor);
       if (Array.isArray(branch)) {
@@ -1418,23 +1385,22 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
             branchIds.add(branch[i].id);
           }
         }
-        output = output.filter(
-          (item) => item && item.id && branchIds.has(item.id),
-        );
+        output = output.filter((item) => item && item.id && branchIds.has(item.id));
       }
-    } catch {
+    }
+    catch {
       // intentionally ignored
     }
   }
-  if (filterParent !== "") {
+  if (filterParent !== '') {
     output = output.filter((item) => {
       if (!item) {
         return false;
       }
-      return String(item.parent || "") === String(filterParent);
+      return String(item.parent || '') === String(filterParent);
     });
   }
-  if (filterDepth !== null && filterAncestor !== "" && site && site.manifest) {
+  if (filterDepth !== null && filterAncestor !== '' && site && site.manifest) {
     const ancestorItem = findItemByIdOrSlug(site, filterAncestor);
     if (ancestorItem) {
       const baseIndent = Number(ancestorItem.indent || 0);
@@ -1466,7 +1432,7 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
       return itemPublished === filterPublished;
     });
   }
-  if (filterPageType !== "") {
+  if (filterPageType !== '') {
     output = output.filter((item) => {
       if (!item || !item.metadata || !item.metadata.pageType) {
         return false;

@@ -1566,6 +1566,67 @@ describe("the log reaches a log sink, from plugins and from core", () => {
     assert.ok(h.log.length <= 1000, String(h.log.length));
   });
 
+  test("a site that lists a plugin missing, inactive or limited here gets one warning per plugin", () => {
+    const h = {
+      log: [],
+      get: (id) =>
+        ({
+          on: { id: "on", status: "active", limited: [] },
+          off: { id: "off", status: "disabled", limited: [] },
+          part: { id: "part", status: "active", limited: [{ key: "x" }] },
+        })[id] || undefined,
+    };
+    pluginSystem.siteListWarnings(
+      h,
+      { name: "moved", manifest: { metadata: { site: { name: "moved" } } } },
+      ["on", "off", "gone", "part", "gone"],
+    );
+    assert.deepEqual(
+      h.log.map((e) => [e.level, e.plugin, e.message]),
+      [
+        [
+          "warn",
+          "core",
+          "site moved lists the plugin gone, which is not installed here",
+        ],
+        [
+          "warn",
+          "core",
+          "site moved lists the plugin off, which is disabled here",
+        ],
+        [
+          "warn",
+          "core",
+          "site moved lists the plugin part, which is limited here",
+        ],
+      ],
+    );
+  });
+
+  test("core's entries name files inside the HAXcms root, never by absolute path", () => {
+    const coreLog = require("../../src/lib/coreLog.js");
+    const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+    const root = path.resolve(HAXCMS.HAXCMS_ROOT);
+    assert.equal(
+      coreLog.relativePath(path.join(root, "_sites", "a", "site.json")),
+      "_sites/a/site.json",
+    );
+    assert.equal(
+      coreLog.relativePath(
+        path.join(HAXCMS.configDirectory, "settings", "x.json"),
+      ),
+      "config/settings/x.json",
+    );
+    assert.equal(coreLog.relativePath("/elsewhere/secret.txt"), "secret.txt");
+    const msg = coreLog.cleanMessage(
+      "EACCES: open '" +
+        path.join(root, "_sites", "a", "site.json") +
+        "'\nnext line",
+    );
+    assert.equal(msg, "EACCES: open '_sites/a/site.json' next line");
+    assert.equal(coreLog.cleanMessage("x".repeat(400)).length, 301);
+  });
+
   test("with plugins off nothing is logged", async () => {
     process.env.HAXCMS_PLUGINS = "off";
     try {

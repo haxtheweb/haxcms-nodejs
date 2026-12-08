@@ -1957,10 +1957,45 @@ test("site API conformance against site-spec", async (t) => {
         metadata: { region: "footer", visibility: "everywhere" },
         content: "<p>Call 555-0100</p><script>alert(1)</script>",
       };
-      // every route needs a signed-in caller with this site's token
-      await assertSecuredOperationAuthMatrix(runtime, "listEntityRecords", {
-        pathParams: { type: "region" },
-      });
+      // writes need a signed-in caller with this site's token; reads are
+      // open to anonymous callers at site scope (haxtheweb/issues#3408), and
+      // a signed-in caller still needs a valid site token
+      for (const operationId of ["listEntityRecords", "getEntityRecord"]) {
+        const options = {
+          pathParams: { type: "region", key: "region-missing" },
+        };
+        const bearerOnly = await invokeOperation(
+          runtime,
+          operationId,
+          mergeInvocationOptions(options, {
+            headers: getBearerAuthHeaders(runtime),
+          }),
+        );
+        assert.equal(bearerOnly.status, 403, bearerOnly.bodyText);
+        assertSchemaConformance(runtime, operationId, 403, bearerOnly);
+        const invalidToken = await invokeOperation(
+          runtime,
+          operationId,
+          mergeInvocationOptions(options, {
+            headers: getInvalidSiteAuthHeaders(runtime),
+          }),
+        );
+        assert.equal(invalidToken.status, 403, invalidToken.bodyText);
+        const userScope = await invokeOperation(
+          runtime,
+          operationId,
+          mergeInvocationOptions(
+            {
+              pathParams: { type: "template", key: "template-missing" },
+              query: { scope: "user" },
+            },
+            { headers: {} },
+          ),
+        );
+        assert.equal(userScope.status, 401, userScope.bodyText);
+        assertSchemaConformance(runtime, operationId, 401, userScope);
+        assert.equal(userScope.bodyJson.data.reason, "sign-in-required");
+      }
       await assertSecuredOperationAuthMatrix(runtime, "saveEntityRecord", {
         pathParams: { type: "region", key: regionId },
         body: record,
@@ -2011,6 +2046,36 @@ test("site API conformance against site-spec", async (t) => {
       assert.equal(loaded.status, 200, loaded.bodyText);
       assertSchemaConformance(runtime, "getEntityRecord", 200, loaded);
       assert.ok(loaded.bodyJson.data.content.includes("555-0100"));
+
+      // a visitor reads the same site-scope records, with no credentials
+      const visitorList = await invokeOperation(
+        runtime,
+        "listEntityRecords",
+        mergeInvocationOptions(
+          { pathParams: { type: "region" }, query: { fields: "title" } },
+          { headers: {} },
+        ),
+      );
+      assert.equal(visitorList.status, 200, visitorList.bodyText);
+      assertSchemaConformance(runtime, "listEntityRecords", 200, visitorList);
+      assert.ok(
+        visitorList.bodyJson.data.items.some((i) => i.id === regionId),
+        "a visitor lists the region record",
+      );
+      const visitorLoad = await invokeOperation(
+        runtime,
+        "getEntityRecord",
+        mergeInvocationOptions(
+          { pathParams: { type: "region", key: regionId } },
+          { headers: {} },
+        ),
+      );
+      assert.equal(visitorLoad.status, 200, visitorLoad.bodyText);
+      assert.ok(visitorLoad.bodyJson.data.content.includes("555-0100"));
+      // the site summary counts region records
+      const summary = await invokeOperation(runtime, "getSiteSummary", site());
+      assert.equal(summary.status, 200, summary.bodyText);
+      assert.ok(summary.bodyJson.data.counts.regions >= 1, summary.bodyText);
 
       const refused = await invokeOperation(
         runtime,

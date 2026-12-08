@@ -6515,16 +6515,7 @@ class HAXCMSClass {
             "manifest-metadata-theme-variables-cssVariable": null,
             "manifest-metadata-theme-variables-palette": null,
             "manifest-metadata-theme-variables-icon": null,
-            "manifest-metadata-theme-designSystem": null,
-            "regions": {
-              "manifest-metadata-theme-regions-header": null,
-              "manifest-metadata-theme-regions-sidebarFirst": null,
-              "manifest-metadata-theme-regions-sidebarSecond": null,
-              "manifest-metadata-theme-regions-contentTop": null,
-              "manifest-metadata-theme-regions-contentBottom": null,
-              "manifest-metadata-theme-regions-footerPrimary": null,
-              "manifest-metadata-theme-regions-footerSecondary": null
-            }
+            "manifest-metadata-theme-designSystem": null
           },
           "author": {
             "manifest-license": null,
@@ -6575,25 +6566,7 @@ class HAXCMSClass {
       } else if (typeof key === "string") {
         let lookup = this.deepObjectLookUp(site, key);
         if (lookup || lookup === "" || lookup === false) {
-          // special support for regions as front end form structure differs slightly from backend
-          // to support multiple attributes on a single object on front end
-          // even when it's a 1 to 1
-          if (key.indexOf("-regions-") !== -1) {
-            let tmp = [];
-            for (var rkey in lookup) {
-              let regionId = lookup[rkey];
-              if (regionId) {
-                tmp.push({
-                  node: regionId,
-                });
-              }
-            }
-            if (tmp.length > 0) {
-              manifestKeys[key] = tmp;
-            }
-          } else {
-            manifestKeys[key] = lookup;
-          }
+          manifestKeys[key] = lookup;
         }
       }
     }

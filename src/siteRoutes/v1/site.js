@@ -1,6 +1,8 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { HAXCMS, systemStructureContext } = require("../../lib/HAXCMS.js");
+const EntityRegistry = require("../../lib/EntityRegistry.js");
+const JosIndexStorage = require("../../lib/JosIndexStorage.js");
 // DRAFT plugin platform: the slug clean-up changes many pages, so it fires the page hooks (spec/06)
 const pluginSystem = require("../../lib/plugins/pluginSystem.js");
 const saveManifestRoute = require("./routes/saveManifest.js");
@@ -271,6 +273,23 @@ function joinRelativePath(basePath = "/", relativePath = "") {
   return `${normalizedBasePath}${cleanRelativePath}`;
 }
 
+// how many region records the site has (haxtheweb/issues#3408); 0 when it
+// has none or the index can't be read
+function countRegionRecords(site) {
+  try {
+    const definition = new EntityRegistry(site).getDefinition("region");
+    if (!definition) {
+      return 0;
+    }
+    return new JosIndexStorage(definition, { site }).query(
+      {},
+      { scope: "site" },
+    ).total;
+  } catch {
+    return 0;
+  }
+}
+
 function buildCounts(site, items) {
   const tagSet = new Set();
   let publishedItems = 0;
@@ -291,6 +310,7 @@ function buildCounts(site, items) {
     items: items.length,
     publishedItems,
     tags: tagSet.size,
+    regions: countRegionRecords(site),
     files: countSiteFiles(site),
   };
 }
@@ -355,6 +375,11 @@ function buildSiteJsonLd(site, links, counts = {}) {
         "@type": "PropertyValue",
         name: "tags",
         value: Number(counts.tags || 0),
+      },
+      {
+        "@type": "PropertyValue",
+        name: "regions",
+        value: Number(counts.regions || 0),
       },
       {
         "@type": "PropertyValue",
