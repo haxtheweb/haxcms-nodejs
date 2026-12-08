@@ -4926,6 +4926,44 @@ class HAXCMSClass {
     }
     return this.user.password === "admin";
   }
+  /**
+   * What the default-credential startup block prints (one line per entry).
+   * The block stays: a web runtime never starts on admin/admin unless
+   * HAXCMS_ALLOW_DEFAULT_CREDS is set. The message says where the file was
+   * found (config discovery walks up from the working folder, so it can be
+   * another checkout's _config), how to fix it for good, and, for local
+   * development, exactly how to start anyway on each shell.
+   */
+  defaultCredentialsBlockMessage(userFile) {
+    const rule =
+      "***************************************************************";
+    return [
+      rule,
+      "",
+      "*** Refusing to start HAXcms ***",
+      "Default credentials (admin / admin) were found in:",
+      `  ${userFile}`,
+      "Anyone who can reach this server could log in as admin with them.",
+      "HAXcms uses the first _config folder it finds walking up from where it",
+      "starts, so this file can belong to another checkout (a haxcms-php dev",
+      "setup, for example).",
+      "",
+      "Fix it for good: delete that .user file (if it is not another",
+      "checkout's) and restart. HAXcms then makes a new admin password,",
+      "stores only its hash and shows it to you once.",
+      "",
+      "Just developing on this computer? Start anyway for this run:",
+      "  macOS / Linux:   HAXCMS_ALLOW_DEFAULT_CREDS=1 hax serve",
+      "  PowerShell:      $env:HAXCMS_ALLOW_DEFAULT_CREDS=1; hax serve",
+      "  Command Prompt:  set HAXCMS_ALLOW_DEFAULT_CREDS=1",
+      "                   hax serve",
+      "  (the same variable works in front of hax start, npm start or",
+      "  haxcms-nodejs)",
+      "Never set it on a server other people can reach.",
+      "",
+      rule,
+    ];
+  }
   shouldAllowDefaultCredentials() {
     if (!process.env.HAXCMS_ALLOW_DEFAULT_CREDS) {
       return false;
@@ -4933,7 +4971,7 @@ class HAXCMSClass {
     const allowedValues = ["1", "true", "yes"];
     return (
       allowedValues.indexOf(
-        String(process.env.HAXCMS_ALLOW_DEFAULT_CREDS).toLowerCase(),
+        String(process.env.HAXCMS_ALLOW_DEFAULT_CREDS).trim().toLowerCase(),
       ) !== -1
     );
   }
@@ -5995,19 +6033,9 @@ class HAXCMSClass {
       !this.isCLI() &&
       !this.shouldAllowDefaultCredentials()
     ) {
-      console.error(
-        "***************************************************************",
-      );
-      console.error("\n*** Refusing to start HAXcms ***");
-      console.error("Default credentials were detected in .user:");
-      console.error(` ${path.join(this.configDirectory, ".user")}`);
-      console.error("Set a strong password and restart.");
-      console.error(
-        "To override temporarily for emergency scenarios, set HAXCMS_ALLOW_DEFAULT_CREDS=1.",
-      );
-      console.error(
-        "\n***************************************************************",
-      );
+      this.defaultCredentialsBlockMessage(
+        path.join(this.configDirectory, ".user"),
+      ).forEach((line) => console.error(line));
       throw new Error("HAXcms startup blocked due to default credentials.");
     }
   }
