@@ -17,7 +17,7 @@
 // - an anonymous caller (request.caller "anonymous") only reads, and only at
 //   site scope: the site's public _config, the same records a static host
 //   serves as files. Anything else is 401 sign-in-required, before any file
-//   is touched.
+//   is touched;
 // - when the host's user scope is one folder for every user
 //   (context.sharedUserScope, HAXiam until haxtheweb/issues#2479), the user
 //   scope is refused before anything is read or written, so one person's
