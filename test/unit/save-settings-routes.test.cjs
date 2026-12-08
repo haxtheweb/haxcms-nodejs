@@ -427,7 +427,11 @@ describe("saveManifest", () => {
       "https://example.com",
     );
     assert.equal(manifest.metadata.theme.variables.icon, "icons:account");
-    assert.deepEqual(manifest.metadata.theme.regions.header, ["r-1", "r-2"]);
+    // the old page-per-region fields are ignored (haxtheweb/issues#3408)
+    assert.ok(
+      !manifest.metadata.theme.regions ||
+        manifest.metadata.theme.regions.header === undefined,
+    );
     // author + license
     assert.equal(manifest.license, "CC-BY");
     assert.equal(manifest.metadata.author.name, "Author Name");

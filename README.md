@@ -168,7 +168,7 @@ The suite currently validates:
 - Site/content graph endpoints:
   - `getSiteSummary`, `listEntityDescriptors`, `listSchemas`, `listItems`, `getItemByIdOrSlug`, `listContent`, `getContentByIdOrSlug`, `listTags`, `searchContent`
 - Component and metadata endpoints:
-  - `listCustomElements`, `getCustomElementByName`, `listBlocks`, `getBlockByName`, `getBlockUsage`, `listRegions`, `getRegionByName`
+  - `listCustomElements`, `getCustomElementByName`, `listBlocks`, `getBlockByName`, `getBlockUsage`
 - Theme/report/view/analytics endpoints:
   - `listThemes`, `getActiveTheme`, `getThemeByName`, `listReports`, `getReportByName`, `getAnalyticsCapabilities`, `listViews`, `getViewById`, `getViewResults`, `listDisplaysAlias`, `getDisplayResultsAlias`
 - Secured file and revision endpoints:

@@ -21,15 +21,21 @@ const {
 const ALLOWED_TOP_LEVEL_KEYS = new Set(["site", "manifest"]);
 const ALLOWED_SITE_KEYS = new Set(["name"]);
 const ALLOWED_MANIFEST_KEYS = new Set(["theme"]);
-const REGION_FIELD_MAP = {
-  "manifest-metadata-theme-regions-header": "header",
-  "manifest-metadata-theme-regions-sidebarFirst": "sidebarFirst",
-  "manifest-metadata-theme-regions-sidebarSecond": "sidebarSecond",
-  "manifest-metadata-theme-regions-contentTop": "contentTop",
-  "manifest-metadata-theme-regions-contentBottom": "contentBottom",
-  "manifest-metadata-theme-regions-footerPrimary": "footerPrimary",
-  "manifest-metadata-theme-regions-footerSecondary": "footerSecondary",
-};
+// The old page-per-region fields. Regions are region records now
+// (haxtheweb/issues#3408), written through the entity routes and edited
+// where they show; metadata.theme.regions is not written here. An older
+// client still sends these: they are accepted, so the rest of its save
+// goes through, and ignored, so no new page-based regions appear (they
+// would be moved to records, and their pages hidden, on the next write).
+const RETIRED_REGION_FIELDS = [
+  "manifest-metadata-theme-regions-header",
+  "manifest-metadata-theme-regions-sidebarFirst",
+  "manifest-metadata-theme-regions-sidebarSecond",
+  "manifest-metadata-theme-regions-contentTop",
+  "manifest-metadata-theme-regions-contentBottom",
+  "manifest-metadata-theme-regions-footerPrimary",
+  "manifest-metadata-theme-regions-footerSecondary",
+];
 const ALLOWED_THEME_KEYS = new Set([
   "manifest-metadata-theme-element",
   "manifest-metadata-theme-variables-image",
@@ -39,7 +45,7 @@ const ALLOWED_THEME_KEYS = new Set([
   "manifest-metadata-theme-variables-palette",
   "manifest-metadata-theme-variables-icon",
   "manifest-metadata-theme-designSystem",
-  ...Object.keys(REGION_FIELD_MAP),
+  ...RETIRED_REGION_FIELDS,
 ]);
 
 /**
@@ -79,24 +85,6 @@ function normalizeCssVariable(value) {
     return null;
   }
   return normalized;
-}
-
-function sanitizeRegionIds(value) {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  const cleanIds = [];
-  for (const rawId of value) {
-    if (typeof rawId !== "string") {
-      return null;
-    }
-    const cleanId = sanitizeSettingText(rawId).trim();
-    if (!cleanId) {
-      return null;
-    }
-    cleanIds.push(cleanId);
-  }
-  return [...new Set(cleanIds)];
 }
 
 /**
@@ -273,13 +261,6 @@ async function saveAppearanceSettings(req, res) {
     site.manifest.metadata.theme.variables = {};
   }
   if (
-    !site.manifest.metadata.theme.regions ||
-    !isPlainObject(site.manifest.metadata.theme.regions)
-  ) {
-    site.manifest.metadata.theme.regions = {};
-  }
-
-  if (
     Object.prototype.hasOwnProperty.call(
       themePayload,
       "manifest-metadata-theme-variables-image",
@@ -412,20 +393,6 @@ async function saveAppearanceSettings(req, res) {
       sanitizeSettingText(iconValue);
   }
 
-  for (const regionField of Object.keys(REGION_FIELD_MAP)) {
-    if (Object.prototype.hasOwnProperty.call(themePayload, regionField)) {
-      const cleanRegionIds = sanitizeRegionIds(themePayload[regionField]);
-      if (cleanRegionIds === null) {
-        res
-          .status(400)
-          .json({ status: 400, data: { message: "invalid region value" } });
-        return;
-      }
-      site.manifest.metadata.theme.regions[REGION_FIELD_MAP[regionField]] =
-        cleanRegionIds;
-    }
-  }
-
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   // DRAFT plugin platform: this screen writes site.json, so it is a manifest save (manifest.before.save, and
   // theme.before.change when the theme changed). A veto refuses it before anything is written.
@@ -461,6 +428,5 @@ async function saveAppearanceSettings(req, res) {
 }
 
 saveAppearanceSettings.normalizeCssVariable = normalizeCssVariable;
-saveAppearanceSettings.sanitizeRegionIds = sanitizeRegionIds;
 saveAppearanceSettings.normalizeDesignSystem = normalizeDesignSystem;
 module.exports = saveAppearanceSettings;
