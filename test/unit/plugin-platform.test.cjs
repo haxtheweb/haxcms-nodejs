@@ -1863,6 +1863,8 @@ describe("core answers import.file for Markdown", () => {
       }),
       { error: "Uploaded file is not a valid text file." },
     );
+  });
+});
 
 // spec/06 Traces (haxtheweb/issues#3485): an outline save is one transaction for the whole request, and its trace
 // shows the site lock, the before hooks, core's real file writes, the after hooks and the response, in that order,
