@@ -183,3 +183,6 @@ reports/mutation
 # perf harness output (npm run perf)
 test/perf/results/
 test/fuzz/results/
+
+# tutorial clips (haxtheweb/issues#3474): videos never go in git
+test/tutorials/out/
