@@ -323,14 +323,17 @@ function fetchPublishedAdvisories() {
 
 /**
  * Whether outbound update checks are allowed: never on a host-managed
- * (HAXiam) deployment, and not when config.json sets updates.check to false.
+ * deployment (HAXiam, or HAXcms in the browser), and not when config.json sets updates.check to false.
  */
 function getUpdateCheckPolicy(haxcms) {
   const profile =
     haxcms && typeof haxcms.getDeploymentProfile === "function"
       ? haxcms.getDeploymentProfile()
       : "single-site";
-  const managed = profile === "haxiam-managed";
+  // HAXcms in the browser is replaced by each new build of the hosted app, and
+  // a tab makes no update checks of its own
+  const managed =
+    profile === "haxiam-managed" || process.env.HAXCMS_TARGET === "browser";
   const config = (haxcms && haxcms.config) || {};
   const updates = config.updates || {};
   return {

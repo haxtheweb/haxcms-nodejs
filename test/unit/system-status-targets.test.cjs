@@ -1,0 +1,108 @@
+"use strict";
+
+/**
+ * The system status report where HAXcms runs (server, browser): folders that
+ * are created on first use are not missing, and HAXcms in the browser does
+ * not warn about git, sign-ins or updates it cannot have.
+ */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const {
+  buildStatusRows,
+  buildVersionRow,
+} = require("../../src/lib/systemStatus.js");
+const { getUpdateCheckPolicy } = require("../../src/lib/platformUpdates.js");
+
+function withTarget(target, fn) {
+  const before = process.env.HAXCMS_TARGET;
+  if (target === undefined) {
+    delete process.env.HAXCMS_TARGET;
+  } else {
+    process.env.HAXCMS_TARGET = target;
+  }
+  try {
+    return fn();
+  } finally {
+    if (before === undefined) {
+      delete process.env.HAXCMS_TARGET;
+    } else {
+      process.env.HAXCMS_TARGET = before;
+    }
+  }
+}
+
+const byKey = (rows) => Object.fromEntries(rows.map((r) => [r.key, r]));
+
+test("folders created on first use are not errors while missing", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "status-"));
+  fs.mkdirSync(path.join(root, "_sites"));
+  const rows = byKey(
+    buildStatusRows({
+      directories: [
+        { key: "sites-directory", path: path.join(root, "_sites") },
+        {
+          key: "published-directory",
+          path: path.join(root, "_published"),
+          createdOnUse: true,
+        },
+        {
+          key: "archived-directory",
+          path: path.join(root, "_archived"),
+          createdOnUse: true,
+        },
+      ],
+    }),
+  );
+  assert.equal(rows["installation-state"].tone, "ok");
+  assert.equal(rows["published-directory"].tone, "info");
+  assert.equal(rows["published-directory"].value, "Not created yet");
+  assert.equal(rows["archived-directory"].tone, "info");
+  // a folder that must exist still fails when missing
+  const missing = byKey(
+    buildStatusRows({
+      directories: [{ key: "sites-directory", path: path.join(root, "_nope") }],
+    }),
+  );
+  assert.equal(missing["installation-state"].tone, "error");
+  assert.equal(missing["sites-directory"].value, "Missing");
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("in the browser: git, sign-ins and updates are info, not warnings", () => {
+  const rows = byKey(buildStatusRows({ target: "browser", gitVersion: "" }));
+  assert.equal(rows["git-installed"].tone, "info");
+  assert.equal(rows["git-installed"].value, "Not in the browser");
+  assert.equal(rows["jwt-security"].tone, "info");
+  assert.equal(rows["jwt-security"].value, "Single user");
+  const policy = withTarget("browser", () =>
+    getUpdateCheckPolicy({
+      config: {},
+      getDeploymentProfile: () => "single-site",
+    }),
+  );
+  assert.deepEqual(policy, { managed: true, checkEnabled: false });
+  const row = withTarget("browser", () =>
+    buildVersionRow("26.12.0", "unknown", "", { managed: true }),
+  );
+  assert.equal(row.tone, "info");
+  assert.match(row.description, /browser/);
+});
+
+test("on a server the same rows still warn", () => {
+  const rows = byKey(
+    buildStatusRows({ gitVersion: "", jwtChecksEnabled: false }),
+  );
+  assert.equal(rows["git-installed"].tone, "warning");
+  assert.equal(rows["jwt-security"].tone, "warning");
+  const policy = withTarget(undefined, () =>
+    getUpdateCheckPolicy({
+      config: {},
+      getDeploymentProfile: () => "single-site",
+    }),
+  );
+  assert.deepEqual(policy, { managed: false, checkEnabled: true });
+});

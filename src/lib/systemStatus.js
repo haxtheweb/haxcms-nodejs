@@ -140,6 +140,18 @@ function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
     exists = false;
   }
   if (!exists) {
+    // archiving a site and downloading one create their folder the first time
+    // they run, so a fresh install without them is complete
+    if (directory.createdOnUse) {
+      return {
+        key,
+        tone: "info",
+        title,
+        value: "Not created yet",
+        description: `Created the first time it is needed: ${directoryPath}`,
+        required,
+      };
+    }
     return {
       key,
       tone: required ? "error" : "warning",
@@ -224,7 +236,10 @@ function buildVersionRow(
       tone: "info",
       title: "HAXcms version",
       value: currentVersion,
-      description: "Updates for this install are managed by your host.",
+      description:
+        process.env.HAXCMS_TARGET === "browser"
+          ? "HAXcms in the browser updates itself with each new build of the app."
+          : "Updates for this install are managed by your host.",
     };
   }
   if (update && !update.checkEnabled) {
@@ -332,15 +347,26 @@ function buildStatusRows(options = {}) {
   const gitVersion =
     typeof options.gitVersion === "string" ? options.gitVersion : "";
   const gitInstalled = gitVersion !== "";
-  rows.push({
-    key: "git-installed",
-    tone: gitInstalled ? "ok" : "warning",
-    title: "Git availability",
-    value: gitInstalled ? "Installed" : "Not detected",
-    description: gitInstalled
-      ? `Detected: ${gitVersion}`
-      : "Git is not detected on PATH.",
-  });
+  if (options.target === "browser") {
+    rows.push({
+      key: "git-installed",
+      tone: "info",
+      title: "Git availability",
+      value: "Not in the browser",
+      description:
+        "HAXcms in the browser keeps sites in this browser's storage, without git history.",
+    });
+  } else {
+    rows.push({
+      key: "git-installed",
+      tone: gitInstalled ? "ok" : "warning",
+      title: "Git availability",
+      value: gitInstalled ? "Installed" : "Not detected",
+      description: gitInstalled
+        ? `Detected: ${gitVersion}`
+        : "Git is not detected on PATH.",
+    });
+  }
   const processOwnership = getProcessOwnership();
   const directoryRows = [];
   let directoryErrors = 0;
@@ -374,15 +400,26 @@ function buildStatusRows(options = {}) {
     description:
       "Checks SALT, private key, and refresh key loading in runtime configuration.",
   });
-  rows.push({
-    key: "jwt-security",
-    tone: options.jwtChecksEnabled ? "ok" : "warning",
-    title: "JWT security checks",
-    value: options.jwtChecksEnabled ? "Enabled" : "Disabled",
-    description: options.jwtChecksEnabled
-      ? "JWT validation is required for authenticated API routes."
-      : "JWT validation is disabled for local development mode.",
-  });
+  if (options.target === "browser") {
+    rows.push({
+      key: "jwt-security",
+      tone: "info",
+      title: "JWT security checks",
+      value: "Single user",
+      description:
+        "HAXcms in the browser runs inside this tab for one person, so there are no accounts or sign-ins to check.",
+    });
+  } else {
+    rows.push({
+      key: "jwt-security",
+      tone: options.jwtChecksEnabled ? "ok" : "warning",
+      title: "JWT security checks",
+      value: options.jwtChecksEnabled ? "Enabled" : "Disabled",
+      description: options.jwtChecksEnabled
+        ? "JWT validation is required for authenticated API routes."
+        : "JWT validation is disabled for local development mode.",
+    });
+  }
   rows.push(
     buildVersionRow(
       options.haxcmsVersionCurrent || "unknown",
@@ -412,6 +449,9 @@ function buildStatusRows(options = {}) {
 }
 
 async function buildNodeSystemStatusReport(haxcms, req) {
+  // where this backend runs (server, desktop, browser, cli), as the plugin
+  // platform reads it
+  const target = String(process.env.HAXCMS_TARGET || "server");
   const currentVersion =
     haxcms && typeof haxcms.getHAXCMSVersion === "function"
       ? normalizeVersion(await haxcms.getHAXCMSVersion())
@@ -456,12 +496,14 @@ async function buildNodeSystemStatusReport(haxcms, req) {
     },
     {
       key: "published-directory",
+      createdOnUse: true,
       title: "Published directory",
       path: path.join(rootPath, publishedDirectoryName),
       required: true,
     },
     {
       key: "archived-directory",
+      createdOnUse: true,
       title: "Archived directory",
       path: path.join(rootPath, archivedDirectoryName),
       required: true,
@@ -482,7 +524,8 @@ async function buildNodeSystemStatusReport(haxcms, req) {
     memoryLimit: getNodeMemoryLimitLabel(),
     uploadLimit: getNodeUploadLimitLabel(),
     uploadLimitHelpUrl: UPLOAD_LIMIT_HELP_URL,
-    gitVersion: detectGitVersion(),
+    gitVersion: target === "browser" ? "" : detectGitVersion(),
+    target,
     releasePageUrl: RELEASES_PAGE_URL,
     supportUrl: DISCORD_SUPPORT_URL,
     directories,
