@@ -52,20 +52,26 @@ function tree(kind, dir) {
   try {
     const fs = require("fs");
     const path = require("path");
+    const files = [];
     const walk = (d) => {
       for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
         const full = path.join(d, entry.name);
         if (entry.isDirectory()) {
           walk(full);
         } else if (entry.isFile()) {
-          host.traceFile(kind, full);
+          files.push(full);
         }
       }
     };
     if (fs.statSync(dir).isDirectory()) {
       walk(dir);
     } else {
-      host.traceFile(kind, dir);
+      files.push(dir);
+    }
+    // by path, so the order does not depend on the filesystem (haxcms-php sorts the same way)
+    files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const full of files) {
+      host.traceFile(kind, full);
     }
   } catch {
     // a trace never fails the write it describes
