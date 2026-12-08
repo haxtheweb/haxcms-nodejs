@@ -13,7 +13,11 @@
 // - every read and write goes through JosIndexStorage, so ids are keys,
 //   locations come from storage, content is sanitized and writes are locked;
 // - a refusal answers its code; anything unexpected is a fixed 500 message,
-//   so no path or internal detail reaches the caller.
+//   so no path or internal detail reaches the caller;
+// - an anonymous caller (request.caller "anonymous") only reads, and only at
+//   site scope: the site's public _config, the same records a static host
+//   serves as files. Anything else is 401 sign-in-required, before any file
+//   is touched.
 // - when the host's user scope is one folder for every user
 //   (context.sharedUserScope, HAXiam until haxtheweb/issues#2479), the user
 //   scope is refused before anything is read or written, so one person's
@@ -24,6 +28,7 @@ const { queryFromRequest } = require("./entityQuery.js");
 const { RETRY_AFTER_SECONDS } = require("./siteWriteLock.js");
 
 const REFUSALS = {
+  "sign-in-required": 401,
   "invalid-document": 400,
   "unknown-key": 400,
   "scope-not-allowed": 400,
@@ -83,8 +88,9 @@ function recordFrom(body) {
 /**
  * Answer one entity record request.
  * @param {EntityDefinition} definition the requested type
- * @param {object} request { method, key, query, body }: key is null for the
- *   collection; query is the parsed address query
+ * @param {object} request { method, key, query, body, caller }: key is null
+ *   for the collection; query is the parsed address query; caller is
+ *   "anonymous" for a caller who is not signed in
  * @param {object} context { site, systemDirectory, lockTimeoutMs,
  *   sharedUserScope }
  * @returns {Promise<object>} { status, data, retryAfter? }
@@ -98,6 +104,18 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
   const query = isPlainObject(request.query) ? request.query : {};
   const hasKey = typeof request.key === "string" && request.key !== "";
   const key = hasKey ? request.key : null;
+  const anonymous = request.caller === "anonymous";
+  if (anonymous && method !== "GET") {
+    return refusal("sign-in-required", "sign in to change records");
+  }
+  if (
+    anonymous &&
+    typeof query.scope === "string" &&
+    query.scope !== "" &&
+    query.scope !== "site"
+  ) {
+    return refusal("sign-in-required", "sign in to read this scope");
+  }
   const storage = new JosIndexStorage(definition, context);
   try {
     const scope = storage.scopeFor(
@@ -105,6 +123,9 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
         ? { scope: query.scope }
         : {},
     );
+    if (anonymous && scope !== "site") {
+      return refusal("sign-in-required", "sign in to read this scope");
+    }
     if (scope === "user" && context.sharedUserScope === true) {
       return refusal(
         "scope-not-allowed",

@@ -11,6 +11,7 @@ const {
   SAFE_UPLOAD_EXTENSION_REGEX,
 } = require("./mediaSettings.js");
 const FilesDataStore = require("./FilesDataStore.js");
+const coreLog = require("./coreLog.js");
 const sharp = require("sharp");
 const dns = require("dns");
 
@@ -1286,6 +1287,7 @@ class HAXCMSFile {
         fs.moveSync(sourcePath, fullpath);
       } catch (err) {
         console.warn(err);
+        coreLog.writeFailed("saving the upload to", fullpath, err);
         return {
           status: 500,
           data: {

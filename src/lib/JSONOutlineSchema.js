@@ -5,6 +5,7 @@ const path = require("path");
 const { v4: uuidv4 } = require("uuid");
 const JSONOutlineSchemaItem = require("./JSONOutlineSchemaItem.js");
 const traceRecorder = require("./plugins/traceRecorder.js");
+const coreLog = require("./coreLog.js");
 const { getLicenseMap } = require("./licenses.js");
 
 /**
@@ -126,9 +127,15 @@ class JSONOutlineSchema {
   async load(location) {
     if (fs.lstatSync(location).isFile()) {
       this.file = location;
-      let fileData = JSON.parse(
-        await fs.readFileSync(location, { encoding: "utf8", flag: "r" }),
-      );
+      let fileData = null;
+      try {
+        fileData = JSON.parse(
+          await fs.readFileSync(location, { encoding: "utf8", flag: "r" }),
+        );
+      } catch (error) {
+        coreLog.siteRefused(location, error);
+        throw error;
+      }
       // Invariant: a site.json that exists but does not parse to an outline
       // object is never treated as an empty outline. Loading it throws, so no
       // request can go on to save the default "New site" outline over it
@@ -138,11 +145,13 @@ class JSONOutlineSchema {
         typeof fileData !== "object" ||
         Array.isArray(fileData)
       ) {
-        throw new Error(
+        const refused = new Error(
           "JSONOutlineSchema: " +
             path.basename(location) +
             " is not a valid JSON outline",
         );
+        coreLog.siteRefused(location, refused);
+        throw refused;
       }
       let vars = fileData;
       // Security: only the schema's own top-level keys are read from disk;
@@ -326,6 +335,7 @@ class JSONOutlineSchema {
       } catch {
         // never created, or already renamed
       }
+      coreLog.writeFailed("writing", target, error);
       throw error;
     }
     // make the rename itself durable; not every platform can sync a directory

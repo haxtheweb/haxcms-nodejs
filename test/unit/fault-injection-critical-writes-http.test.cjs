@@ -751,3 +751,65 @@ test("FI-UP-01 the move into files/ fails (EXDEV): 500 envelope, no file left in
   assert.deepEqual(tmpAfter, tmpBefore);
   await assertStillServing(siteName);
 });
+
+// ---------------------------------------------------------------------------
+// core writes its failures to the plugin log (spec/13 section 7a,
+// haxtheweb/issues#3485): with the log plugin on, a failed critical write
+// and the 5xx it answers are both entries, stamped with the real time and
+// named by paths inside the HAXcms root, never absolute ones
+// ---------------------------------------------------------------------------
+
+test("FI-LOG-01 a failed page write and its 500 reach the log plugin, with the time and no absolute path", async (t) => {
+  const pluginSystem = require(
+    path.join(REPO_ROOT, "src", "lib", "plugins", "pluginSystem.js"),
+  );
+  const entriesFile = path.join(
+    configRoot,
+    "systemData",
+    "log",
+    "entries.json",
+  );
+  const on = await pluginSystem.enable(null, "log", {});
+  assert.equal(on.status, 200, JSON.stringify(on));
+  t.after(async () => {
+    await pluginSystem.disable(null, "log", {});
+    pluginSystem.reset();
+  });
+  const siteName = await freshSite("fi-log-01");
+  const page = siteItems(siteName)[0];
+  const pageFile = path.join(siteDir(siteName), page.location);
+  failFs(t, "writeFileSync", (target) => target === pageFile, "EACCES");
+  const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
+    body: '<page-break title="Edited"></page-break><p>edited</p>',
+  });
+  t.mock.restoreAll();
+  assertErrorEnvelope(result, 500);
+  // entries are handed over after the response; wait for both
+  let items = [];
+  for (let i = 0; i < 100; i++) {
+    items = fs.existsSync(entriesFile)
+      ? JSON.parse(fs.readFileSync(entriesFile, "utf8")).items || []
+      : [];
+    if (items.filter((e) => e.plugin === "core").length >= 2) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const core = items.filter((e) => e.plugin === "core");
+  const write = core.find(
+    (e) =>
+      e.message.indexOf("writing _sites/fi-log-01/" + page.location) !== -1 &&
+      e.message.indexOf("EACCES") !== -1,
+  );
+  const answered = core.find((e) => / answered 500/.test(e.message));
+  assert.ok(write, JSON.stringify(core));
+  assert.ok(answered, JSON.stringify(core));
+  for (const e of core) {
+    assert.equal(e.level, "error");
+    assert.notEqual(e.time, "1970-01-01T00:00:00.000Z");
+    assert.ok(Date.parse(e.time) > Date.parse("2026-01-01T00:00:00Z"), e.time);
+    assert.equal(e.message.indexOf(runtimeRoot), -1, e.message);
+    assert.equal(e.message.indexOf("edited</p>"), -1, e.message);
+  }
+  await assertStillServing(siteName);
+});

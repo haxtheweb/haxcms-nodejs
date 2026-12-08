@@ -2381,9 +2381,8 @@ test("siteSettingsForm and siteSettingsValue resolve the settings form and value
     value["manifest"]["theme"]["manifest-metadata-theme-variables-cssVariable"],
     "primary",
   );
-  const regions = value["manifest"]["theme"]["regions"];
-  assert.ok(regions["manifest-metadata-theme-regions-header"]);
-  assert.ok(Array.isArray(regions["manifest-metadata-theme-regions-header"]));
+  // the region pickers are retired: region content is region records
+  assert.equal(value["manifest"]["theme"]["regions"], undefined);
 });
 
 // ---------------------------------------------------------------------------

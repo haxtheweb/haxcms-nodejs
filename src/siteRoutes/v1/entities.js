@@ -173,3 +173,4 @@ async function entities(req, res) {
 }
 
 module.exports = entities;
+module.exports.resolveEntityListingAccess = resolveEntityListingAccess;

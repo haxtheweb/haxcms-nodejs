@@ -55,6 +55,10 @@ function logRouteHandlerError(label, err) {
 
 function sendRouteHandlerError(req, res, err, label) {
   logRouteHandlerError(label || (req && req.path) || "", err);
+  // the plugin log names this error's message (src/lib/coreLog.js)
+  if (res.locals && typeof res.locals === "object") {
+    res.locals.haxcmsRouteError = err;
+  }
   if (res.headersSent) {
     if (!res.writableEnded) {
       res.end();

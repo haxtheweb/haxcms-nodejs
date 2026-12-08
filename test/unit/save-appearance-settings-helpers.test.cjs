@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 
 const saveAppearanceSettings = require("../../src/siteRoutes/v1/routes/saveAppearanceSettings.js");
 
-const { normalizeCssVariable, sanitizeRegionIds } = saveAppearanceSettings;
+const { normalizeCssVariable } = saveAppearanceSettings;
 
 describe("saveAppearanceSettings.normalizeCssVariable", () => {
   test("strips the --simple-colors-default-theme- prefix and trailing -7", () => {
@@ -47,38 +47,6 @@ describe("saveAppearanceSettings.normalizeCssVariable", () => {
     assert.equal(normalizeCssVariable(undefined), null);
     assert.equal(normalizeCssVariable(42), null);
     assert.equal(normalizeCssVariable({}), null);
-  });
-});
-
-describe("saveAppearanceSettings.sanitizeRegionIds", () => {
-  test("dedups repeated ids via Set", () => {
-    assert.deepEqual(sanitizeRegionIds(["a", "b", "a"]), ["a", "b"]);
-  });
-
-  test("trims whitespace around ids", () => {
-    assert.deepEqual(sanitizeRegionIds([" a ", "b"]), ["a", "b"]);
-  });
-
-  test("rejects non-array input", () => {
-    assert.equal(sanitizeRegionIds("a,b"), null);
-    assert.equal(sanitizeRegionIds(null), null);
-    assert.equal(sanitizeRegionIds(undefined), null);
-    assert.equal(sanitizeRegionIds({}), null);
-  });
-
-  test("rejects an array containing any non-string element", () => {
-    assert.equal(sanitizeRegionIds(["a", 1]), null);
-    assert.equal(sanitizeRegionIds(["a", null]), null);
-    assert.equal(sanitizeRegionIds(["a", {}]), null);
-  });
-
-  test("rejects an array containing an empty-string element (after trim)", () => {
-    assert.equal(sanitizeRegionIds(["a", ""]), null);
-    assert.equal(sanitizeRegionIds(["a", "   "]), null);
-  });
-
-  test("returns an empty array for an empty input array", () => {
-    assert.deepEqual(sanitizeRegionIds([]), []);
   });
 });
 
