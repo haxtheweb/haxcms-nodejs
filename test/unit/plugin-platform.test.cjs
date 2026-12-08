@@ -13,7 +13,7 @@
 //
 // Constraints honored: CommonJS (.cjs), require(), node:test + node:assert/strict, no optional chaining.
 
-const { test, describe, before } = require("node:test");
+const { test, describe, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs-extra");
 const os = require("os");
@@ -1192,8 +1192,14 @@ describe("outline saves and new pages fire the page hooks", () => {
     const log = (await logOf(after)).slice(from);
     assert.equal(count(log, "fx-probe-a:page.before.save"), items.length);
     assert.equal(count(log, "fx-probe-a:page.after.save"), items.length);
-    // two transactions: the before hooks, then the after hooks, each started once
-    assert.equal(count(log, "fx-probe-a:transaction.before.start"), 2);
+    // one transaction for the whole save (spec/06): started once, and ended once, after the last after hook
+    assert.equal(count(log, "fx-probe-a:transaction.before.start"), 1);
+    assert.equal(count(log, "fx-probe-a:transaction.after.end"), 1);
+    const messages = log.map((l) => l.message);
+    assert.ok(
+      messages.lastIndexOf("fx-probe-a:page.after.save") <
+        messages.indexOf("fx-probe-a:transaction.after.end"),
+    );
     const order = log
       .map((l) => l.message)
       .filter((m) => /fx-probe-a:(page|transaction\.before\.start)/.test(m));
@@ -1676,7 +1682,7 @@ describe("settings screens and the other page writes fire the manifest and page 
     assert.equal(no.veto.message, "fx-vetoer: forbidden");
   });
 
-  test("the slug clean-up fires one bulk transaction of page saves, and a veto leaves site.json alone", async (t) => {
+  test("the slug clean-up is one transaction of page saves, and a veto leaves site.json alone", async (t) => {
     t.mock.method(HAXCMS, "validateRequestToken", () => true);
     const s = await hooksSite();
     const file = path.join(s.siteDirectory, "site.json");
@@ -1702,17 +1708,18 @@ describe("settings screens and the other page writes fire the manifest and page 
         "/" + HAXCMS.sitesDirectory + "/plugin-settings/x/api/v1/site";
       return r;
     };
+    const startsNow = async () =>
+      (await pluginSystem.host(await hooksSite(), { user: null })).log.filter(
+        (l) => l.message === "fx-probe-a:transaction.before.start",
+      ).length;
+    const startsBefore = await startsNow();
     const res = stubRes();
     await siteRoutes.normalizeSiteSlugs(await req(), res);
     assert.equal(res.statusCode, null, JSON.stringify(res.body));
     const changed = res.body.data.changes.length;
     assert.ok(changed >= 2, JSON.stringify(res.body.data));
-    const log = (await pluginSystem.host(await hooksSite(), { user: null }))
-      .log;
-    const starts = log.filter(
-      (l) => l.message === "fx-probe-a:transaction.before.start",
-    ).length;
-    assert.ok(starts >= 2);
+    // spec/06: one transaction for the whole clean-up, its before and after hooks inside it
+    assert.equal((await startsNow()) - startsBefore, 1);
     // a page a plugin refuses stops the whole clean-up
     const again = JSON.parse(fs.readFileSync(file, "utf8"));
     again.items[0].slug = "stale-again";
@@ -1856,5 +1863,158 @@ describe("core answers import.file for Markdown", () => {
       }),
       { error: "Uploaded file is not a valid text file." },
     );
+  });
+});
+
+// spec/06 Traces (haxtheweb/issues#3485): an outline save is one transaction for the whole request, and its trace
+// shows the site lock, the before hooks, core's real file writes, the after hooks and the response, in that order,
+// with paths relative to their scope (never absolute). Recording it changes nothing the save writes.
+describe("an outline save's trace", () => {
+  const saveOutline = require("../../src/siteRoutes/v1/routes/saveOutline.js");
+  const traceSite = () => HAXCMS.loadSite("plugin-trace");
+  const traced = () =>
+    JSON.parse(
+      fs.readFileSync(
+        path.join(configDir, "systemData", "fx-trace", "traces.json"),
+        "utf8",
+      ),
+    );
+
+  before(async () => {
+    assert.ok(await HAXCMS.loadSite("plugin-trace", true));
+    for (const id of ["fx-trace", "fx-probe-a"]) {
+      fs.copySync(
+        path.join(spec, "conformance", "fixtures", id),
+        path.join(testRoot, "_plugins", id),
+      );
+    }
+    pluginSystem.reset();
+    for (const id of ["fx-trace", "fx-probe-a"]) {
+      const on = await pluginSystem.enable(null, id, {});
+      assert.equal(on.status, 200, JSON.stringify(on));
+    }
+  });
+  after(async () => {
+    await pluginSystem.disable(null, "fx-trace", {});
+    pluginSystem.reset();
+  });
+
+  test("lock, before hooks, writes, after hooks, response: one transaction", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const s = await traceSite();
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    items.push({
+      id: "item-traced-page",
+      title: "Traced page",
+      parent: null,
+      order: items.length,
+      indent: 0,
+    });
+    const req = siteReq(s, { items });
+    req.haxSiteLockWaitedMs = 7;
+    const res = stubRes();
+    await saveOutline(req, res);
+    assert.equal(res.body && res.body.status, 200, JSON.stringify(res.body));
+    // the outline is saved as sent, traced or not
+    const after = await traceSite();
+    assert.equal(after.manifest.items.length, items.length);
+    const t1 = traced();
+    assert.equal(t1.hasTrace, true);
+    assert.equal(t1.origin, "saveOutline");
+    const ev = t1.events;
+    const kinds = ev.map((e) => e.kind);
+    assert.equal(kinds[0], "request");
+    assert.equal(ev[0].op, "saveOutline");
+    assert.deepEqual(
+      [ev[1].kind, ev[1].lock, ev[1].scope, ev[1].waitedMs],
+      ["lock", "acquired", "site", 7],
+    );
+    const last = ev[ev.length - 1];
+    assert.deepEqual(
+      [last.kind, last.op, last.status],
+      ["response", "saveOutline", 200],
+    );
+    const released = ev[ev.length - 2];
+    assert.deepEqual([released.kind, released.lock], ["lock", "released"]);
+    // one transaction: started once, ended (before.end) once
+    const hooks = ev.filter((e) => e.kind === "hook").map((e) => e.hook);
+    assert.equal(
+      hooks.filter((h) => h === "transaction.before.start").length,
+      1,
+    );
+    assert.equal(hooks.filter((h) => h === "transaction.before.end").length, 1);
+    // the writes sit between the last before hook and the first after hook
+    const at = (pred) => ev.findIndex(pred);
+    const lastBefore = ev
+      .map((e) => /^entity\.before\./.test(e.hook || ""))
+      .lastIndexOf(true);
+    const firstAfter = at((e) => /^entity\.after\./.test(e.hook || ""));
+    const writes = ev.map((e, i) => [e, i]).filter(([e]) => e.kind === "write");
+    assert.ok(writes.length > 0);
+    assert.ok(
+      writes.some(([e]) => e.scope === "site" && e.path === "site.json"),
+    );
+    assert.ok(
+      writes.some(
+        ([e]) => e.scope === "site" && /^pages\/.+\/index\.html$/.test(e.path),
+      ),
+      JSON.stringify(writes.map(([e]) => e.path)),
+    );
+    for (const [e, i] of writes.filter(([e]) => e.scope === "site")) {
+      assert.ok(i > lastBefore && i < firstAfter, `${e.path} at ${i}`);
+    }
+    // never an absolute path, a temp file or a page's content
+    for (const e of ev) {
+      if (e.path) {
+        assert.ok(!e.path.startsWith("/") && !/\.tmp$/.test(e.path), e.path);
+      }
+    }
+    assert.ok(!JSON.stringify(ev).includes(testRoot));
+  });
+
+  test("a deleted page is a delete of its file, and the save is still one transaction", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const s = await traceSite();
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    const gone = items.find((i) => i.title === "Traced page");
+    assert.ok(gone);
+    gone.delete = true;
+    const res = stubRes();
+    await saveOutline(siteReq(s, { items }), res);
+    assert.equal(res.body && res.body.status, 200, JSON.stringify(res.body));
+    const ev = traced().events;
+    assert.ok(
+      ev.some(
+        (e) =>
+          e.kind === "delete" && e.scope === "site" && e.path === gone.location,
+      ),
+      JSON.stringify(ev.filter((e) => e.kind !== "hook")),
+    );
+    assert.equal(
+      ev.filter((e) => e.hook === "transaction.before.start").length,
+      1,
+    );
+  });
+
+  test("a veto is answered with its status, and nothing is written", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const s = await traceSite();
+    const file = path.join(s.siteDirectory, "site.json");
+    const stored = fs.readFileSync(file, "utf8");
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    items.push({
+      id: "item-forbidden-traced",
+      title: "forbidden page",
+      parent: null,
+      order: items.length,
+      indent: 0,
+    });
+    const res = stubRes();
+    await saveOutline(siteReq(s, { items }), res);
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.equal(fs.readFileSync(file, "utf8"), stored);
+    const ev = traced().events;
+    assert.equal(ev.filter((e) => e.kind === "write").length, 0);
+    assert.equal(ev[ev.length - 1].status, 409);
   });
 });

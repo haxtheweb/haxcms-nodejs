@@ -590,10 +590,19 @@ test("a file refused for what it is answers 400, not 500, and is not kept", asyn
   assert.deepEqual(await waitForNoUploadTempFiles(), []);
 });
 
+test("formatTurnedOffMessage names the format Media settings turned off", () => {
+  const HAXCMSFile = require("../../src/lib/HAXCMSFile.js");
+  assert.equal(
+    HAXCMSFile.formatTurnedOffMessage("hax-in-a-minute_1.MP4"),
+    ".mp4 uploads are turned off in Media settings",
+  );
+});
+
 test("uploadRejectionStatus: refused files are 400, failed writes stay 500", () => {
   const HAXCMSFile = require("../../src/lib/HAXCMSFile.js");
   const rule = HAXCMSFile.uploadRejectionStatus;
   assert.equal(rule("File type not allowed"), 400);
+  assert.equal(rule(".mp4 uploads are turned off in Media settings"), 400);
   assert.equal(
     rule("Detected MIME type text/plain does not match allowed type for .png"),
     400,

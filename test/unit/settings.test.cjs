@@ -211,6 +211,7 @@ describe("mediaSettings.getEffectiveMediaSettings", () => {
         jpegQuality: 50,
         maxUploadSizeMb: 100,
         acceptedFormats: "png",
+        acceptedFormatsChosen: true,
       }),
       {
         jpegQuality: 50,
@@ -259,6 +260,59 @@ describe("mediaSettings accepted upload formats (haxtheweb/issues#3054)", () => 
     ["svg", "exe", "php", ""].forEach((ext) => {
       assert.equal(media.isUploadFormatAccepted(normalized, ext), false, ext);
     });
+  });
+
+  test("an images-only list never chosen reads as the default (haxtheweb/issues#3488)", () => {
+    ["png", "jpg,png,gif", "gif,webp,jpeg", "JPG, PNG"].forEach((saved) => {
+      const normalized = media.normalizeMediaSettings({
+        acceptedFormats: saved,
+      });
+      assert.equal(media.isUnchosenImagesOnlyList(normalized), true, saved);
+      assert.equal(
+        media.getEffectiveMediaSettings(normalized).acceptedFormats,
+        media.DEFAULT_ACCEPTED_FORMATS,
+        saved,
+      );
+      ["mp4", "pdf", "png"].forEach((ext) => {
+        assert.equal(media.isUploadFormatAccepted(normalized, ext), true, ext);
+      });
+    });
+  });
+
+  test("an images-only list chosen in Media settings is kept", () => {
+    const normalized = media.normalizeMediaSettings({
+      acceptedFormats: "jpg,png",
+      acceptedFormatsChosen: true,
+    });
+    assert.equal(normalized.acceptedFormatsChosen, true);
+    assert.equal(media.isUnchosenImagesOnlyList(normalized), false);
+    assert.equal(media.isUploadFormatAccepted(normalized, "png"), true);
+    assert.equal(media.isUploadFormatAccepted(normalized, "mp4"), false);
+  });
+
+  test("a narrowed list with other formats is kept even if never marked", () => {
+    const normalized = media.normalizeMediaSettings({
+      acceptedFormats: "jpg,png,pdf",
+    });
+    assert.equal(media.isUnchosenImagesOnlyList(normalized), false);
+    assert.equal(media.isUploadFormatAccepted(normalized, "pdf"), true);
+    assert.equal(media.isUploadFormatAccepted(normalized, "mp4"), false);
+  });
+
+  test("the chosen mark is only kept with a list and only when true", () => {
+    assert.equal(
+      "acceptedFormatsChosen" in
+        media.normalizeMediaSettings({ acceptedFormatsChosen: true }),
+      false,
+    );
+    assert.equal(
+      "acceptedFormatsChosen" in
+        media.normalizeMediaSettings({
+          acceptedFormats: "png",
+          acceptedFormatsChosen: "yes",
+        }),
+      false,
+    );
   });
 
   test("an earlier default that was saved reads as the default", () => {
@@ -363,18 +417,67 @@ describe("mediaSettings read/write round-trip", () => {
         jpegQuality: 75,
         maxUploadSizeMb: 512,
         acceptedFormats: "png,jpg",
+        acceptedFormatsChosen: true,
       });
       const read = await media.readMediaSettings(haxcms);
       assert.deepEqual(read, {
         jpegQuality: 75,
         maxUploadSizeMb: 512,
         acceptedFormats: "png,jpg",
+        acceptedFormatsChosen: true,
       });
+      // a list saved from Media settings is a choice, kept as given
+      assert.equal(
+        media.getEffectiveMediaSettings(read).acceptedFormats,
+        "png,jpg",
+      );
       const filePath = media.getMediaSettingsFilePath(haxcms);
       const raw = fs.readFileSync(filePath, "utf8");
       assert.ok(raw.indexOf('"jpegQuality": 75') !== -1);
       assert.ok(raw.indexOf('"maxUploadSizeMb": 512') !== -1);
       assert.ok(raw.indexOf('"acceptedFormats": "png,jpg"') !== -1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("saving other fields keeps the chosen mark; clearing the list drops it", async () => {
+    const dir = tmpConfigDir("media-chosen-");
+    const haxcms = makeHaxcms({ configDirectory: dir });
+    try {
+      await media.writeMediaSettings(haxcms, { acceptedFormats: "png" });
+      await media.writeMediaSettings(haxcms, { jpegQuality: 60 });
+      let read = await media.readMediaSettings(haxcms);
+      assert.equal(read.acceptedFormatsChosen, true);
+      assert.equal(
+        media.getEffectiveMediaSettings(read).acceptedFormats,
+        "png",
+      );
+      await media.writeMediaSettings(haxcms, { acceptedFormats: null });
+      read = await media.readMediaSettings(haxcms);
+      assert.equal(read.acceptedFormats, null);
+      assert.equal("acceptedFormatsChosen" in read, false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an old images-only media.json reads as the default", async () => {
+    const dir = tmpConfigDir("media-old-");
+    const haxcms = makeHaxcms({ configDirectory: dir });
+    try {
+      const filePath = media.getMediaSettingsFilePath(haxcms);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(
+        filePath,
+        JSON.stringify({ jpegQuality: 80, acceptedFormats: "jpg,png,gif" }),
+      );
+      const read = await media.readMediaSettings(haxcms);
+      assert.equal(
+        media.getEffectiveMediaSettings(read).acceptedFormats,
+        media.DEFAULT_ACCEPTED_FORMATS,
+      );
+      assert.equal(media.isUploadFormatAccepted(read, "mp4"), true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

@@ -311,6 +311,7 @@ const {
 } = require("./sanitizePageMetadata.js");
 const { readDefaultStarterItems } = require("./skeletonSettings.js");
 const { normalizeSameAsList } = require("./sameAs.js");
+const traceRecorder = require("./plugins/traceRecorder.js");
 /**
  * Whether a describe.before result is still a schema.org graph core can
  * write: a list of plain objects that each have an @type (spec/06)
@@ -8391,6 +8392,7 @@ class HAXCMSClass {
       return false;
     }
     await fs.copySync(src, dst);
+    traceRecorder.tree("write", dst);
     return true;
   }
 }
