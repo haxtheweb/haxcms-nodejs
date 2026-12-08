@@ -15,7 +15,7 @@
   "mutate": [
     "src/siteRoutes/v1/routes/saveOutline.js",
     "src/lib/JSONOutlineSchema.js:254-577",
-    "src/lib/JSONOutlineSchemaItem.js:47-83",
+    "src/lib/JSONOutlineSchemaItem.js:45-80",
     "src/lib/HAXCMS.js:4763-4831",
     "src/lib/HAXCMS.js:4849-4903"
   ],
