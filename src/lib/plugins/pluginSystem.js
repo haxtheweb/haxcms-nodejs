@@ -27,6 +27,7 @@ const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
 const records = require("./pluginRecords.js");
+const coreLog = require("../coreLog.js");
 const { AsyncLocalStorage } = require("async_hooks");
 // the core operation this async context is inside (operation() below): its site and its engine view
 const operations = new AsyncLocalStorage();
@@ -263,6 +264,63 @@ function pluginSettings(dirs, site, config) {
     }
   }
   return out;
+}
+
+// ---- core's activity in the log (spec/13 section 7a) ----
+// What core did, at info level, next to the failures it logs: a page, file or site settings saved, created or
+// deleted, an outline or bulk change, a site created, duplicated, archived or exported. Written only where a plugin
+// is listening (the log plugin keeps it when its level is info), named by titles, ids and site names: never page
+// content, user names or absolute paths. haxcms-php writes the same words (HAXCMSPluginSystem::activity).
+const ACTIVITY_PAST = { create: "created", update: "saved", delete: "deleted" };
+const ACTIVITY_LABEL_MAX = 80;
+const ACTIVITY_EVENTS = {
+  "site.after.create": (s) => `site created: ${activityName(s.name)}`,
+  "site.after.duplicate": (s) =>
+    `site duplicated: ${activityName(s.source)} to ${activityName(s.name)}`,
+  "site.after.archive": (s) =>
+    `site archived: ${activityName(s.name)}` +
+    (s.archivedName && s.archivedName !== s.name
+      ? ` (as ${activityName(s.archivedName)})`
+      : ""),
+  "site.after.export": (s) => `site exported: ${activityName(s.name)}`,
+};
+function activityName(value) {
+  const text = String(value === undefined || value === null ? "" : value)
+    .replace(/[\x00-\x1f\x7f]+/g, " ")
+    .trim();
+  if (text === "") {
+    return "(unnamed)";
+  }
+  return text.length <= ACTIVITY_LABEL_MAX
+    ? text
+    : text.substring(0, ACTIVITY_LABEL_MAX) + "…";
+}
+// a record as a person knows it: its title and id, or its name
+function activityLabel(type, record) {
+  const r = record && typeof record === "object" ? record : {};
+  if (type === "site") {
+    const meta = r.metadata && r.metadata.site ? r.metadata.site : {};
+    return activityName(meta.name || r.title || r.id);
+  }
+  const title = r.title || r.name || "";
+  const id = r.id !== undefined && r.id !== null ? String(r.id) : "";
+  if (title && id && title !== id) {
+    return `${activityName(title)} (${activityName(id)})`;
+  }
+  return activityName(title || id);
+}
+function onSite(site) {
+  const m = site && site.manifest ? site.manifest : null;
+  const name =
+    (m && m.metadata && m.metadata.site && m.metadata.site.name) ||
+    (site && site.name) ||
+    "";
+  return name ? ` on site ${activityName(name)}` : "";
+}
+function activity(h, text) {
+  // a log entry, not an API message: it is never sent to a client
+  const line = coreLog.cleanMessage(text);
+  h.log.push({ level: "info", plugin: "core", message: line });
 }
 
 /**
@@ -506,6 +564,10 @@ async function after(site, type, record, previous, opts = {}) {
     entity: type,
     previous,
   });
+  activity(
+    h,
+    `${type === "site" ? "site settings" : type} ${ACTIVITY_PAST[op]}: ${activityLabel(type, record || previous)}${onSite(site)}`,
+  );
   await settle(h);
   return { warnings: r.warnings || [] };
 }
@@ -533,6 +595,9 @@ async function event(site, hook, subject, opts = {}) {
     const h =
       site && site.manifest ? await host(site, opts) : await systemHost(opts);
     const r = await h.fire(hook, subject, opts.extra || {});
+    if (ACTIVITY_EVENTS[hook]) {
+      activity(h, ACTIVITY_EVENTS[hook](subject || {}));
+    }
     await settle(h);
     return { veto: r.veto || null, warnings: r.warnings || [] };
   } catch {
@@ -726,6 +791,14 @@ async function afterMany(site, type, changes, opts = {}) {
       }
     },
     { bulk: true, origin: opts.origin || "core" },
+  );
+  const counts = ["create", "update", "delete"]
+    .map((op) => [op, changes.filter((c) => c.op === op).length])
+    .filter(([, n]) => n > 0)
+    .map(([op, n]) => `${n} ${ACTIVITY_PAST[op]}`);
+  activity(
+    h,
+    `${opts.origin || "bulk change"}${onSite(site)}: ${type}s ${counts.join(", ")}`,
   );
   await settle(h);
   return { warnings };
@@ -1055,6 +1128,7 @@ module.exports = {
   log,
   settle,
   siteListWarnings,
+  activityLabel,
   engineAvailable,
   // for tests: `loadEngine` replaces how the engine is loaded, `engine` and `engineMissing` are what was found
   _state: state,
