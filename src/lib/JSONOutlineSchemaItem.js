@@ -1,6 +1,7 @@
 const fs = require('fs-extra');
 const { v4: uuidv4 } = require('uuid');
 const { resolveContainedPath } = require('./pathConfinement.js');
+const traceRecorder = require('./plugins/traceRecorder.js');
 /**
  * JSONOutlineSchemaItem - a single item without an outline of items.
  */
@@ -68,6 +69,7 @@ class JSONOutlineSchemaItem
         return false;
       }
       fs.writeFileSync(resolved, body);
+      traceRecorder.file("write", resolved);
       return true;
     }
     catch {

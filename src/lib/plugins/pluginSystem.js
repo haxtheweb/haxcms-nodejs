@@ -27,6 +27,9 @@ const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
 const records = require("./pluginRecords.js");
+const { AsyncLocalStorage } = require("async_hooks");
+// the core operation this async context is inside (operation() below): its site and its engine view
+const operations = new AsyncLocalStorage();
 
 const state = {
   configDirectory: null,
@@ -302,6 +305,11 @@ async function host(site, { root, user = null } = {}) {
   if (!site || !site.manifest) {
     return null;
   }
+  // inside a core operation, every hook it fires goes through the operation's view, so they join its transaction
+  const inside = operations.getStore();
+  if (inside && inside.site === site) {
+    return inside.view;
+  }
   const h = await rootHost(site, root);
   // core reloads the site per request; keep the engine's view of site.json and pages current
   h.haxSite = site;
@@ -331,6 +339,42 @@ async function listening(site, opts = {}) {
     return false;
   }
   return (await rootHost(site, opts.root)).hasActive();
+}
+
+/**
+ * One core operation that changes many records (the outline save, a bulk site edit, creating pages) as one plugin
+ * transaction for the whole request (spec/06): its before hooks, core's writes, then its after hooks, so
+ * transaction.after.end fires once, after the files are written. beforeMany, afterMany, before and after called
+ * inside `fn` join it. `lockWaitedMs` is how long the request waited for the site write lock (the request layer
+ * holds it), and `res` the response the route sends, whose status the trace records. With no plugin active, or
+ * plugins off, `fn` runs as it always did and nothing else happens.
+ */
+async function operation(site, opts, fn) {
+  if (
+    process.env.HAXCMS_PLUGINS === "off" ||
+    operations.getStore() ||
+    !(await listening(site, opts))
+  ) {
+    return fn();
+  }
+  const view = await host(site, opts);
+  const waited = Number(opts.lockWaitedMs);
+  const res = opts.res;
+  try {
+    return await operations.run({ site, view }, () =>
+      view.transaction(() => fn(), {
+        bulk: true,
+        origin: opts.origin || "core",
+        op: opts.op || null,
+        lock: Number.isFinite(waited)
+          ? { waitedMs: Math.max(0, waited) }
+          : null,
+        statusOf: res ? () => res.statusCode : null,
+      }),
+    );
+  } finally {
+    await settle(view);
+  }
 }
 
 // how many log entries an engine keeps in memory; older ones have already gone to the log sinks
@@ -627,7 +671,10 @@ async function beforeMany(site, type, changes, opts = {}) {
   return { veto, warnings };
 }
 
-/** The after hooks for the same changes, once core has written all of them, again as one bulk transaction. */
+/**
+ * The after hooks for the same changes, once core has written all of them. Inside operation() they join the
+ * operation's transaction (one for the whole request); called alone, they open a bulk transaction of their own.
+ */
 async function afterMany(site, type, changes, opts = {}) {
   if (!changes.length || !(await listening(site, opts))) {
     return { warnings: [] };
@@ -981,6 +1028,7 @@ module.exports = {
   siteSummary,
   beforeMany,
   afterMany,
+  operation,
   outlineChanges,
   listening,
   settings,

@@ -36,6 +36,7 @@ const EntityStorage = require("./EntityStorage.js");
 const Entity = require("./Entity.js");
 const { resolveStorage, pathIn } = require("./storageResolver.js");
 const { transaction, systemTransaction } = require("./siteWriteLock.js");
+const traceRecorder = require("./plugins/traceRecorder.js");
 const {
   shapeProblem,
   schemaProblem,
@@ -89,6 +90,7 @@ function writeFileAtomic(target, contents, mode, dirMode) {
       fs.chmodSync(temp, mode);
     }
     fs.renameSync(temp, target);
+    traceRecorder.file("write", target);
   } catch (e) {
     if (fd !== null) {
       try {
@@ -395,6 +397,7 @@ class ConfigStorage extends EntityStorage {
       const file = this.pathFor(key, options);
       try {
         fs.unlinkSync(file);
+        traceRecorder.file("delete", file);
       } catch (e) {
         if (!e || e.code !== "ENOENT") {
           throw e;

@@ -805,64 +805,81 @@ async function normalizeSiteSlugs(req, res) {
   }
   // DRAFT plugin platform: every page whose slug will change goes to the page before hooks, in one bulk
   // transaction whose origin is "normalizeSlugs"; a veto refuses the clean-up before anything is written
-  let pluginChanges = [];
   const pluginOpts = {
     origin: "normalizeSlugs",
     user: pluginSystem.userRecord(activeUserName),
   };
-  if (
-    !isPreview &&
-    changes.length > 0 &&
-    process.env.HAXCMS_PLUGINS !== "off" &&
-    (await pluginSystem.listening(site))
-  ) {
-    const plain = (v) => JSON.parse(JSON.stringify(v));
-    pluginChanges = changes.map((c) => ({
-      op: "update",
-      record: plain(items.find((i) => String(i.id) === c.id)),
-      previous: plain(originalItems.find((i) => String(i.id) === c.id)),
-    }));
-    const pre = await pluginSystem.beforeMany(
-      site,
-      "page",
-      pluginChanges,
-      pluginOpts,
-    );
-    if (pre.veto) {
-      site.manifest.items = originalItems;
-      return pluginSystem.refuse(res, pre.veto);
-    }
-  }
-  if (isPreview) {
-    site.manifest.items = originalItems;
-  } else {
-    site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
-    await site.manifest.save(false);
-    await site.updateAlternateFormats();
-    await site.gitCommit(
-      "Bulk slug normalization: " +
-        changes.length +
-        " changed, " +
-        skipped.length +
-        " skipped",
-    );
-    if (pluginChanges.length) {
-      try {
-        await pluginSystem.afterMany(site, "page", pluginChanges, pluginOpts);
-      } catch {
-        // the slugs are saved; a plugin failing afterwards never undoes it
+  // spec/06: a clean-up that saves is one plugin transaction (before hooks, the writes, after hooks); a preview
+  // writes nothing and opens none
+  const run = async () => {
+    let pluginChanges = [];
+    if (
+      !isPreview &&
+      changes.length > 0 &&
+      process.env.HAXCMS_PLUGINS !== "off" &&
+      (await pluginSystem.listening(site))
+    ) {
+      const plain = (v) => JSON.parse(JSON.stringify(v));
+      pluginChanges = changes.map((c) => ({
+        op: "update",
+        record: plain(items.find((i) => String(i.id) === c.id)),
+        previous: plain(originalItems.find((i) => String(i.id) === c.id)),
+      }));
+      const pre = await pluginSystem.beforeMany(
+        site,
+        "page",
+        pluginChanges,
+        pluginOpts,
+      );
+      if (pre.veto) {
+        site.manifest.items = originalItems;
+        return pluginSystem.refuse(res, pre.veto);
       }
     }
+    if (isPreview) {
+      site.manifest.items = originalItems;
+    } else {
+      site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
+      await site.manifest.save(false);
+      await site.updateAlternateFormats();
+      await site.gitCommit(
+        "Bulk slug normalization: " +
+          changes.length +
+          " changed, " +
+          skipped.length +
+          " skipped",
+      );
+      if (pluginChanges.length) {
+        try {
+          await pluginSystem.afterMany(site, "page", pluginChanges, pluginOpts);
+        } catch {
+          // the slugs are saved; a plugin failing afterwards never undoes it
+        }
+      }
+    }
+    return res.json({
+      status: 200,
+      data: {
+        changed: changes.length > 0,
+        preview: isPreview,
+        changes: changes,
+        skipped: skipped,
+      },
+    });
+  };
+  if (isPreview) {
+    return run();
   }
-  return res.json({
-    status: 200,
-    data: {
-      changed: changes.length > 0,
-      preview: isPreview,
-      changes: changes,
-      skipped: skipped,
+  return pluginSystem.operation(
+    site,
+    {
+      ...pluginOpts,
+      op: "normalizeSlugs",
+      lockWaitedMs: req.haxSiteLockWaitedMs,
+      res,
     },
-  });
+    run,
+  );
 }
 
 module.exports = {

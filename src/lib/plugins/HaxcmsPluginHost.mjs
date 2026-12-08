@@ -43,6 +43,7 @@ import JSONOutlineSchema from "../JSONOutlineSchema.js";
 import safeFetchModule from "../safeFetch.js";
 import markdownImport from "../markdownImport.js";
 import pluginRecords from "./pluginRecords.js";
+import traceRecorder from "./traceRecorder.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
 
@@ -156,6 +157,8 @@ export class HaxcmsPluginHost extends MemoryBackend {
     this.liveNetwork = liveNetwork;
     this.liveExec = liveExec;
     this.tmpCount = 0;
+    // traces (spec/06): this host records the files it and core really write, not the reference's in-memory names
+    this.tracesFiles = true;
     let frozen = null;
     // the real clock; tests may freeze it (backend.now = ms)
     Object.defineProperty(this, "now", {
@@ -281,6 +284,9 @@ export class HaxcmsPluginHost extends MemoryBackend {
   // about through rememberFile); site.json is then read again so the next save does not write the rolled-back pages
   async transaction(fn, opts = {}) {
     try {
+      // while a trace is recorded, core's write chokepoints report to this engine (traceRecorder)
+      if (!this.currentTx && this.traceWanted())
+        return await traceRecorder.run(this, () => super.transaction(fn, opts));
       return await super.transaction(fn, opts);
     } catch (e) {
       if (e && e.rolledBack) await this.reload();
@@ -294,6 +300,37 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const tmp = `${full}.${process.pid}.${++this.tmpCount}.tmp`;
     writeFileSync(tmp, content, mode ? { mode } : undefined);
     renameSync(tmp, full);
+    if (this.currentTx && this.currentTx.__trace) this.traceFile("write", full);
+  }
+  // a file written or removed, as a trace event: its scope and its path relative to that scope's root (spec/06).
+  // Only the site folder, the site's siteData folder and the system config folder are named; anything else (and so
+  // any absolute path) is left out.
+  traceFile(kind, full) {
+    if (!this.currentTx || !this.currentTx.__trace) return;
+    const abs = resolve(String(full));
+    const roots = [];
+    if (this.haxSite) {
+      const data = pluginRecords.siteDataDirectory(
+        this.configDir,
+        this.haxSite,
+      );
+      if (data) roots.push(["siteData", data]);
+      if (this.site && this.site.path) roots.push(["site", this.site.path]);
+    }
+    if (this.configDir) roots.push(["system", this.configDir]);
+    for (const [scope, root] of roots) {
+      const base = resolve(root);
+      if (abs.startsWith(base + sep)) {
+        this.trace(kind, {
+          scope,
+          path: abs
+            .slice(base.length + 1)
+            .split(sep)
+            .join("/"),
+        });
+        return;
+      }
+    }
   }
   async saveManifest() {
     if (!this.haxSite) return;
@@ -369,6 +406,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
             recursive: true,
             force: true,
           });
+          this.traceFile("delete", full);
         } catch {
           /* already gone */
         }
@@ -502,6 +540,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const file = s ? this.storeFile(p, s) : null;
     if (!file) return super.writeStore(p, id, value);
     if (p.storeOverrides) delete p.storeOverrides[id];
+    this.traceResolve(p, id);
     this.writeFile(file, JSON.stringify(value, null, 2) + "\n");
   }
 
