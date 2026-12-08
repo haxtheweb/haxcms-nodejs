@@ -278,7 +278,8 @@ test("hasDefaultCredentials only flags an unhashed admin/admin pair", () => {
 test("shouldAllowDefaultCredentials honors 1/true/yes values only", () => {
   const saved = process.env.HAXCMS_ALLOW_DEFAULT_CREDS;
   try {
-    const truthy = ["1", "true", "YES", "Yes"];
+    // "1 " is what cmd.exe stores for `set X=1 && hax serve`
+    const truthy = ["1", "true", "YES", "Yes", "1 ", " true"];
     for (let i = 0; i < truthy.length; i++) {
       process.env.HAXCMS_ALLOW_DEFAULT_CREDS = truthy[i];
       assert.equal(HAXCMS.shouldAllowDefaultCredentials(), true);
@@ -295,6 +296,23 @@ test("shouldAllowDefaultCredentials honors 1/true/yes values only", () => {
       process.env.HAXCMS_ALLOW_DEFAULT_CREDS = saved;
     }
   }
+});
+
+test("defaultCredentialsBlockMessage names the file and how to start anyway", () => {
+  const lines = HAXCMS.defaultCredentialsBlockMessage("/x/_config/.user");
+  const text = lines.join("\n");
+  assert.ok(text.includes("Refusing to start HAXcms"));
+  assert.ok(text.includes("  /x/_config/.user"));
+  // permanent fix first, then the local-development bypass for each shell
+  assert.match(text, /delete that \.user file/);
+  assert.ok(text.includes("HAXCMS_ALLOW_DEFAULT_CREDS=1 hax serve"));
+  assert.ok(text.includes("$env:HAXCMS_ALLOW_DEFAULT_CREDS=1; hax serve"));
+  assert.ok(text.includes("set HAXCMS_ALLOW_DEFAULT_CREDS=1\n"));
+  assert.match(text, /Never set it on a server other people can reach/);
+  assert.ok(
+    text.indexOf("Fix it for good") < text.indexOf("Start anyway"),
+    "the permanent fix comes before the bypass",
+  );
 });
 
 test("getRuntimeCredentialOverride reads username/password aliases from the runtime credentials global", () => {
