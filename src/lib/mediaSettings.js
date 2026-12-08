@@ -51,13 +51,12 @@ const SAFE_UPLOAD_EXTENSION_REGEX = new RegExp(
   "\\.(" + SAFE_UPLOAD_FORMATS.join("|") + ")$",
   "i",
 );
-// defaults earlier releases stored or showed while the setting was not yet
-// applied to uploads; a saved copy of one means "not chosen", so it reads as
-// the default instead of suddenly blocking documents and media
-const LEGACY_DEFAULT_ACCEPTED_FORMATS = [
-  "jpg,jpeg,png,gif,webp,svg",
-  "jpg,jpeg,png,webp,gif",
-];
+// Earlier releases stored or showed an images-only list while the setting
+// was not yet applied to uploads, so a saved list made only of these formats
+// that was never confirmed as a choice (acceptedFormatsChosen) means "not
+// chosen" and reads as the default, instead of suddenly blocking documents
+// and media. A list saved from now on is marked chosen and kept as given.
+const LEGACY_IMAGE_FORMATS = ["jpg", "jpeg", "png", "gif", "webp", "svg"];
 const DEFAULT_MEDIA_SETTINGS = {
   jpegQuality: DEFAULT_JPEG_QUALITY,
   maxUploadSizeMb: DEFAULT_MAX_UPLOAD_SIZE_MB,
@@ -140,11 +139,39 @@ function normalizeAcceptedFormats(value) {
 function normalizeMediaSettings(input = {}) {
   const source =
     input && typeof input === "object" && !Array.isArray(input) ? input : {};
-  return {
+  const normalized = {
     jpegQuality: normalizeJpegQuality(source.jpegQuality),
     maxUploadSizeMb: normalizeMaxUploadSizeMb(source.maxUploadSizeMb),
     acceptedFormats: normalizeAcceptedFormats(source.acceptedFormats),
   };
+  // kept only alongside a list, and only when true
+  if (
+    normalized.acceptedFormats !== null &&
+    source.acceptedFormatsChosen === true
+  ) {
+    normalized.acceptedFormatsChosen = true;
+  }
+  return normalized;
+}
+
+/**
+ * Whether a saved acceptedFormats value is a list left over from before the
+ * setting applied to uploads: only image formats, never confirmed as a
+ * choice. Such a list reads as the default (haxtheweb/issues#3488).
+ * @param {object} source saved media settings
+ * @returns {boolean}
+ */
+function isUnchosenImagesOnlyList(source) {
+  if (!source || source.acceptedFormatsChosen === true) {
+    return false;
+  }
+  const normalized = normalizeAcceptedFormats(source.acceptedFormats);
+  if (normalized === null) {
+    return false;
+  }
+  return normalized
+    .split(",")
+    .every((format) => LEGACY_IMAGE_FORMATS.indexOf(format) !== -1);
 }
 
 function getEffectiveMediaSettings(settings = {}) {
@@ -160,8 +187,7 @@ function getEffectiveMediaSettings(settings = {}) {
         ? DEFAULT_MAX_UPLOAD_SIZE_MB
         : source.maxUploadSizeMb,
     acceptedFormats:
-      source.acceptedFormats == null ||
-      LEGACY_DEFAULT_ACCEPTED_FORMATS.indexOf(source.acceptedFormats) !== -1
+      source.acceptedFormats == null || isUnchosenImagesOnlyList(source)
         ? DEFAULT_ACCEPTED_FORMATS
         : source.acceptedFormats,
   };
@@ -251,6 +277,13 @@ async function writeMediaSettings(haxcms, settings = {}) {
       nextSettings.acceptedFormats = normalizeAcceptedFormats(
         source.acceptedFormats,
       );
+      // a list saved now is a choice, even an images-only one; clearing the
+      // list goes back to the default
+      if (nextSettings.acceptedFormats === null) {
+        delete nextSettings.acceptedFormatsChosen;
+      } else {
+        nextSettings.acceptedFormatsChosen = true;
+      }
     }
     return nextSettings;
   });
@@ -264,6 +297,7 @@ module.exports = {
   normalizeMediaSettings,
   getEffectiveMediaSettings,
   isUploadFormatAccepted,
+  isUnchosenImagesOnlyList,
   unsupportedAcceptedFormats,
   SAFE_UPLOAD_FORMATS,
   SAFE_UPLOAD_EXTENSION_REGEX,
