@@ -1,14 +1,14 @@
-'use strict'
+"use strict";
 
 // Convenience re-exports for the E2E helper suite.
 // Usage: const { setupE2ERuntime, launchBrowser, runA11y } = require('./test/e2e/helpers')
 
-const harness = require('./harness.cjs')
-const browser = require('./browser.cjs')
-const axe = require('./axe.cjs')
-const visual = require('./visual.cjs')
-const selectors = require('./selectors.cjs')
-const flows = require('./flows.cjs')
+const harness = require("./harness.cjs");
+const browser = require("./browser.cjs");
+const axe = require("./axe.cjs");
+const visual = require("./visual.cjs");
+const selectors = require("./selectors.cjs");
+const flows = require("./flows.cjs");
 
 module.exports = {
   // harness
@@ -32,6 +32,8 @@ module.exports = {
   // selectors
   selectors: selectors.selectors,
   FIXED_SITE_NAME: selectors.FIXED_SITE_NAME,
+  TEST_IDS: selectors.TEST_IDS,
+  testId: selectors.testId,
   deepQuery: selectors.deepQuery,
   deepQueryAll: selectors.deepQueryAll,
   // flows (consolidated high-level UI flow helpers — single source of truth).
@@ -40,4 +42,4 @@ module.exports = {
   // The `flows` namespace is also kept for tests that prefer flows.loginViaUI.
   flows,
   ...flows,
-}
+};

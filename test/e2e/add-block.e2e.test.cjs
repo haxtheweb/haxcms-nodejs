@@ -4,16 +4,16 @@
 //
 // Flow: boot isolated runtime (JWT auth ENABLED) -> loginViaUI -> createSiteViaUI
 // -> relocateCreatedSite -> navigate to /_sites/<name>/ -> enter edit mode
-// (#editbutton) -> insert a block into hax-body via importContent (a custom
+// (the Edit/Save button) -> insert a block into hax-body via importContent (a custom
 // element tag that HAX can author, e.g. <full-width-image> or a simple <h2>)
-// -> assert the tag appears in hax-body -> click Save (#editbutton) -> intercept
+// -> assert the tag appears in hax-body -> click Save (the Edit/Save button) -> intercept
 // PATCH /x/api/v1/content/:idOrSlug -> assert 200 + data.id -> disk cross-check
 // (saved page HTML contains the new tag) -> visual baseline.
 //
 // The HAX super-daemon / block-browser UI is deep in shadow DOM and flaky to
 // drive via clicks. Per the orchestrator's guidance, we use the verified
 // importContent path (same as edit-content.e2e.test.cjs) to insert a block,
-// then save via the #editbutton click which dispatches haxcms-save-node. This
+// then save via the Edit/Save button click which dispatches haxcms-save-node. This
 // exercises the same saveNode -> pageBreakParser -> writeLocation pipeline a
 // real block insertion would trigger. The <page-break> tag is REQUIRED for
 // saveNode to write the file (pageBreakParser splits by page-break; without one
@@ -138,7 +138,9 @@ test(
         page.evaluate(() => {
           const ui = document.querySelector("haxcms-site-editor-ui");
           if (!ui || !ui.shadowRoot) return false;
-          const b = ui.shadowRoot.querySelector("#editbutton");
+          const b = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return !!(
             b &&
             !b.hasAttribute("disabled") &&
@@ -147,8 +149,11 @@ test(
         }),
       30000,
     );
-    assert.ok(editBtnReady, "#editbutton is enabled and visible");
-    await clickEditorButtonById(page, "#editbutton");
+    assert.ok(editBtnReady, "Edit/Save button is enabled and visible");
+    await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     await new Promise((r) => setTimeout(r, 4000));
     const bodyReady = await waitFor(
       async () => haxBodyEditModeActive(page),
@@ -230,8 +235,11 @@ test(
         "%",
     );
 
-    // 8. Click Save (#editbutton now reads 'Save') + intercept PATCH.
-    const saveResult = await clickEditorButtonById(page, "#editbutton");
+    // 8. Click Save (the Edit/Save button) + intercept PATCH.
+    const saveResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     assert.ok(
       saveResult && saveResult.clicked,
       "save button clicked: " + JSON.stringify(saveResult),

@@ -25,6 +25,27 @@
 //   analysis of app-hax-site-bar.js. Task agents MUST verify against a live
 //   site card before relying on them.
 
+// Test IDs are a contract with scripts (praw RULES.md 85995bb2,
+// haxtheweb/issues#3478). Find a control by its role and accessible name
+// first (flows.byRole); a control whose name changes (Edit becomes Save) or is
+// shared by many dialogs has a data-testid, named <element>-<control>.
+// These are the ones the tests use; renaming one in webcomponents is a
+// breaking change for this file.
+const TEST_IDS = {
+  editorEditSave: "haxcms-site-editor-ui-edit-save",
+  editorCancel: "haxcms-site-editor-ui-cancel",
+  outlineSave: "haxcms-outline-editor-dialog-save",
+  siteAdminSave: "haxcms-site-admin-save",
+  siteAdminDiscard: "haxcms-site-admin-discard",
+  confirmDialogConfirm: "hax-confirm-dialog-confirm",
+  adminConfirmOk: "haxcms-admin-confirm-ok",
+};
+
+// CSS for one test ID, for querySelector inside a known shadow root
+function testId(id) {
+  return '[data-testid="' + id + '"]';
+}
+
 // The fixed site name used by every E2E site operation. Each run boots an
 // isolated temp runtime so this name never collides with real work.
 const FIXED_SITE_NAME = "HAXSITEAUTOMATEDTESTING";
@@ -294,7 +315,7 @@ const selectors = {
   // returns this) which renders `<h-a-x id="hax">` in light DOM; h-a-x has a
   // shadowRoot containing `<hax-body>` (the content-editable region).
   //
-  // The #editbutton toggles edit mode: label="Edit" icon="icons:create" when
+  // The Edit/Save button (#editbutton, test ID haxcms-site-editor-ui-edit-save) toggles edit mode: label="Edit" icon="icons:create" when
   // viewing, label="Save" icon="icons:save" when editing. Clicking it in edit
   // mode fires the global `haxcms-save-node` event which the site-editor
   // handles by calling @site/updateContentByIdOrSlug
@@ -305,10 +326,10 @@ const selectors = {
     editorUi: "haxcms-site-editor-ui",
     // The edit/save toggle button inside editor-ui shadowRoot.
     // VERIFIED: simple-toolbar-button#editbutton, label="Edit • Ctrl⇧E" → "Save • Ctrl⇧S"
-    editButton: "#editbutton",
+    editButton: testId(TEST_IDS.editorEditSave),
     // The cancel button (exits edit mode without saving).
     // VERIFIED: simple-toolbar-button#cancelbutton, label="Cancel • Ctrl⇧/"
-    cancelButton: "#cancelbutton",
+    cancelButton: testId(TEST_IDS.editorCancel),
     // Structure (the outline editor) opener. The top bar's #outlinebutton was
     // removed by haxtheweb/webcomponents 9f7a70591b; Structure is now a quick
     // link in the house's site settings menu (#site-menu, opened by hovering
@@ -988,6 +1009,8 @@ const selectors = {
 
 module.exports = {
   selectors,
+  TEST_IDS,
+  testId,
   FIXED_SITE_NAME,
   deepQuery,
   deepQueryAll,

@@ -229,7 +229,9 @@ async function clickDialogSave(dialogHandle) {
       return { error: "no haxcms-site-admin around the dialog" };
     }
     for (var i = 0; i < 30; i++) {
-      var btn = shell.shadowRoot.querySelector(".ftr button.save");
+      var btn = shell.shadowRoot.querySelector(
+        '[data-testid="haxcms-site-admin-save"], .ftr button.save',
+      );
       if (btn && !btn.disabled) {
         btn.click();
         return { clicked: true };

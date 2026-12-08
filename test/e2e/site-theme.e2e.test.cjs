@@ -263,7 +263,9 @@ async function clickDialogSave(dialogHandle) {
       shell.shadowRoot
     ) {
       for (var w = 0; w < 30; w++) {
-        var shellSave = shell.shadowRoot.querySelector(".ftr button.save");
+        var shellSave = shell.shadowRoot.querySelector(
+          '[data-testid="haxcms-site-admin-save"], .ftr button.save',
+        );
         if (shellSave && !shellSave.disabled) {
           shellSave.click();
           return { clicked: true, shell: true };
