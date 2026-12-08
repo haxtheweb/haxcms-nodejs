@@ -1221,7 +1221,6 @@ function itemToSummary(item, apiBasePath = '/x/api') {
     location: item && item.location ? item.location : '',
     description: item && item.description ? item.description : '',
     metadata,
-    region: metadata.region ? String(metadata.region) : null,
     tags: normalizeTagList(metadata.tags),
     published: metadata.published !== false,
     links,
@@ -1376,7 +1375,6 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
   const filterTags = getCsvQuery(req, 'filter.tags').map((tag) => tag.toLowerCase());
   const filterPublished = getBooleanQuery(req, 'filter.published', null);
   const filterPageType = String(getQueryValue(req, 'filter.pageType', '') || '').trim();
-  const filterRegion = String(getQueryValue(req, 'filter.region', '') || '').trim();
   if (filterAncestor !== '' && site && site.manifest && typeof site.manifest.findBranch === 'function') {
     try {
       const branch = site.manifest.findBranch(filterAncestor);
@@ -1440,14 +1438,6 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
         return false;
       }
       return String(item.metadata.pageType) === filterPageType;
-    });
-  }
-  if (filterRegion !== '') {
-    output = output.filter((item) => {
-      if (!item || !item.metadata || !item.metadata.region) {
-        return false;
-      }
-      return String(item.metadata.region) === filterRegion;
     });
   }
   return output;

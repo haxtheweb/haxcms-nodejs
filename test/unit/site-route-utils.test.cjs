@@ -1662,7 +1662,8 @@ describe('itemToSummary', () => {
     assert.equal(summary.order, 2)
     assert.equal(summary.location, 'pages/item-1/index.html')
     assert.equal(summary.description, 'desc')
-    assert.equal(summary.region, 'top')
+    // page-based regions are retired (haxtheweb/issues#3408)
+    assert.ok(!Object.prototype.hasOwnProperty.call(summary, 'region'))
     assert.deepEqual(summary.tags, ['a', 'b'])
     assert.equal(summary.published, true)
     assert.equal(summary.links.self, '/x/api/v1/items/first')
@@ -1695,7 +1696,6 @@ describe('itemToSummary', () => {
     const summary = siteRouteUtils.itemToSummary(item, '/x/api')
     assert.deepEqual(summary.metadata, {})
     assert.equal(summary.published, true)
-    assert.equal(summary.region, null)
     assert.deepEqual(summary.tags, [])
   })
 
@@ -1970,11 +1970,11 @@ describe('applyItemFilters', () => {
     assert.deepEqual(out.map((i) => i.id), ['1', '3'])
   })
 
-  test('filter.region keeps items with matching region', () => {
+  test('filter.region is ignored: page-based regions are retired (#3408)', () => {
     const out = siteRouteUtils.applyItemFilters(items, {
       query: { 'filter.region': 'top' },
     })
-    assert.deepEqual(out.map((i) => i.id), ['1', '3'])
+    assert.deepEqual(out.map((i) => i.id), ['1', '2', '3'])
   })
 
   test('enforceAnonymousVisibility filters out unpublished + hidden items when anonymous', () => {

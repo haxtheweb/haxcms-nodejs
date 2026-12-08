@@ -116,14 +116,6 @@ function applyViewQueryFilters(items, viewQuery) {
   if (!viewQuery || typeof viewQuery !== 'object') {
     return records;
   }
-  if (typeof viewQuery.region === 'string' && viewQuery.region.trim() !== '') {
-    records = records.filter((item) => {
-      if (!item || !item.metadata || !item.metadata.region) {
-        return false;
-      }
-      return String(item.metadata.region) === String(viewQuery.region);
-    });
-  }
   if (typeof viewQuery.tags === 'string' && viewQuery.tags.trim() !== '') {
     const tagList = viewQuery.tags
       .split(',')
