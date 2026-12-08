@@ -1,0 +1,48 @@
+"use strict";
+
+// /x/api/v1/entities/{type} and /x/api/v1/entities/{type}/{key}: read and
+// write the records of a jos.index type (regions, templates) for this site
+// (haxtheweb/issues#3055). Every answer comes from entityRecordsRequest,
+// which the conformance cases (routes.json) also run. Auth is
+// authenticated-site on every method, declared in site-spec.yaml.
+
+const EntityRegistry = require("../../lib/EntityRegistry.js");
+const entityRecordsRequest = require("../../lib/entityRecordsRequest.js");
+const { resolveSiteForRequest } = require("./siteRouteUtils.js");
+
+async function respond(req, res, method) {
+  const params = (req && req.params) || {};
+  const site = await resolveSiteForRequest(req);
+  if (!site || !site.manifest || !site.siteDirectory) {
+    return res.status(404).json({
+      status: 404,
+      data: { message: "Unable to resolve site context for this request" },
+    });
+  }
+  const registry = new EntityRegistry(site);
+  const definition = registry.getDefinition(String(params.type || ""));
+  const result = await entityRecordsRequest(
+    definition,
+    {
+      method,
+      key: typeof params.key === "string" ? params.key : null,
+      query: (req && req.query) || {},
+      body: req ? req.body : undefined,
+    },
+    { site },
+  );
+  if (result.retryAfter) {
+    res.set("Retry-After", String(result.retryAfter));
+  }
+  return res
+    .status(result.status)
+    .json({ status: result.status, data: result.data });
+}
+
+module.exports = {
+  listEntityRecords: (req, res) => respond(req, res, "GET"),
+  createEntityRecord: (req, res) => respond(req, res, "POST"),
+  entityRecordDetail: (req, res) => respond(req, res, "GET"),
+  saveEntityRecord: (req, res) => respond(req, res, "PUT"),
+  deleteEntityRecord: (req, res) => respond(req, res, "DELETE"),
+};

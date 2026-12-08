@@ -127,6 +127,7 @@ const SiteRoutesMap = {
     "openapi.yaml": discoveryOpenApiRoute,
   },
   post: {},
+  put: {},
   patch: {},
   delete: {},
 };
@@ -178,6 +179,39 @@ for (let i = 0; i < V1_ENTITY_ROUTE_DEFINITIONS.length; i++) {
     );
   }
 }
+
+// haxtheweb/issues#3055: the records of a jos.index type (regions, templates)
+const v1EntityRecordRoutes = require("../siteRoutes/v1/entityRecords.js");
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/entities/:type",
+  v1EntityRecordRoutes.listEntityRecords,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/entities/:type",
+  v1EntityRecordRoutes.createEntityRecord,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/entities/:type/:key",
+  v1EntityRecordRoutes.entityRecordDetail,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "put",
+  "v1/entities/:type/:key",
+  v1EntityRecordRoutes.saveEntityRecord,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "delete",
+  "v1/entities/:type/:key",
+  v1EntityRecordRoutes.deleteEntityRecord,
+);
 
 // haxtheweb/issues#1149: replace an image's contents with a browser-made one
 addRouteHandler(

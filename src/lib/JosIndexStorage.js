@@ -45,7 +45,8 @@ class JosIndexStorageError extends Error {
     super(message || code);
     this.name = "JosIndexStorageError";
     this.code = code;
-    this.status = 400;
+    this.status =
+      code === "key-exists" ? 409 : code === "content-too-large" ? 413 : 400;
   }
 }
 
@@ -263,6 +264,8 @@ class JosIndexStorage extends EntityStorage {
 
   /**
    * Save a record. Without an id it is a new record named <type>-<uuid>.
+   * With options.create it only adds: an id already in the index is refused
+   * (key-exists), checked inside the lock.
    * @returns {Promise<object>} the record as stored
    */
   async put(record, options = {}) {
@@ -284,6 +287,12 @@ class JosIndexStorage extends EntityStorage {
         metadata,
       });
       const at = items.findIndex((item) => item.id === id);
+      if (at !== -1 && options && options.create === true) {
+        throw new JosIndexStorageError(
+          "key-exists",
+          `"${id}" is already a ${this.type}`,
+        );
+      }
       if (at === -1) {
         items.push(next);
       } else {
