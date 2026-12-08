@@ -41,7 +41,7 @@ const {
   relocateCreatedSite,
   clickEditorButtonById,
   safeCompareBaseline,
-  clickAdminSection,
+  clickDashboardButton,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -131,9 +131,6 @@ async function getSettingsDashboard(page) {
 }
 
 // Click a launcher card by its name within the haxcms-site-admin shadowRoot.
-async function clickDashboardButton(dashboardHandle, buttonText) {
-  return clickAdminSection(dashboardHandle, buttonText);
-}
 
 // Get a sub-panel dialog element handle (light-DOM child of simple-modal).
 async function getSubPanelDialog(page, dialogTag) {

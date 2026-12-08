@@ -35,7 +35,7 @@ const {
   relocateCreatedSite,
   clickEditorButtonById,
   safeCompareBaseline,
-  clickAdminSection,
+  clickDashboardButton,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -117,10 +117,6 @@ async function getSettingsDashboard(page) {
     return null;
   }
   return el;
-}
-
-async function clickDashboardButton(dashboardHandle, buttonText) {
-  return clickAdminSection(dashboardHandle, buttonText);
 }
 
 async function getSubPanelDialog(page, dialogTag) {

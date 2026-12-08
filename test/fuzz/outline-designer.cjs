@@ -177,7 +177,17 @@ const INSTALL_DESIGNER_HELPERS = function () {
           return byId[id] && !byId[id].delete;
         })
         .map(function (id) {
-          const parent = byId[id].parent && byId[byId[id].parent];
+          // deleting a page keeps its sub-pages: they move up into its
+          // place, under the nearest page that is kept
+          let parent = byId[id].parent && byId[byId[id].parent];
+          const seen = new Set([id]);
+          while (parent && parent.delete && !seen.has(parent.id)) {
+            seen.add(parent.id);
+            parent = parent.parent && byId[parent.parent];
+          }
+          if (parent && parent.delete) {
+            parent = null;
+          }
           return byId[id].title + "<" + (parent ? parent.title : "root");
         });
       return { sent: sent, shown: shown };

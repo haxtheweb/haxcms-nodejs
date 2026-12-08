@@ -378,58 +378,6 @@ async function clickByRole(page, role, name, scope) {
   );
 }
 
-// Open a section of the site admin dialog (haxcms-site-admin) by its name:
-// a launcher card, or an item in the section rail. Sections such as SEO,
-// Editor and Blocks are parts of a group (Details, Features) that the rail
-// shows only when the group is open, so groups are opened until the section
-// shows. Matches the visible name, not the card's one-line description.
-async function clickAdminSection(dashboardHandle, name) {
-  return dashboardHandle.evaluate(async (el, text) => {
-    if (!el || !el.shadowRoot) {
-      return { error: "no shadowRoot" };
-    }
-    const want = text.toLowerCase();
-    const find = () => {
-      const btns = el.shadowRoot.querySelectorAll(
-        "button.pcard, button.acard, button.rail-item",
-      );
-      for (let i = 0; i < btns.length; i++) {
-        const nameEl = btns[i].querySelector(".name, .label");
-        const t = (
-          nameEl && nameEl.textContent
-            ? nameEl.textContent
-            : btns[i].textContent || ""
-        ).trim();
-        if (
-          t.toLowerCase() === want ||
-          t.toLowerCase().startsWith(want + " ")
-        ) {
-          return { btn: btns[i], t };
-        }
-      }
-      return null;
-    };
-    let hit = find();
-    const toggles = Array.from(
-      el.shadowRoot.querySelectorAll(
-        'button.rail-toggle[aria-label^="Show parts of"]',
-      ),
-    );
-    for (let i = 0; !hit && i < toggles.length; i++) {
-      toggles[i].click();
-      if (el.updateComplete) {
-        await el.updateComplete;
-      }
-      hit = find();
-    }
-    if (!hit) {
-      return { error: "section not found: " + text };
-    }
-    hit.btn.click();
-    return { clicked: true, text: hit.t };
-  }, name);
-}
-
 // Click an editor top-bar button found with a selector inside
 // haxcms-site-editor-ui's shadow root (selectors.editor.editButton /
 // cancelButton: test IDs, since Edit turns into Save).
@@ -1183,6 +1131,58 @@ function createStatusWatcher(page) {
 // Only when that control is not in the build does this fall back to the
 // editor's own open path (_outlineButtonTap, what Merlin's Structure command
 // calls). Returns { path, ... }; `path` says which one was used and is logged.
+// Click a section in haxcms-site-admin (the one site admin dialog) by its
+// name: a launcher card, or an item in the section rail. Sub-sections (SEO,
+// Blocks, Editor...) sit in rail groups that start folded, so when the name
+// isn't showing, open the folded groups and look again. Matches the name,
+// not the card's one-line description.
+async function clickDashboardButton(dashboardHandle, buttonText) {
+  const find = () =>
+    dashboardHandle.evaluate((el, text) => {
+      if (!el || !el.shadowRoot) {
+        return { error: "no shadowRoot" };
+      }
+      var btns = el.shadowRoot.querySelectorAll(
+        "button.pcard, button.acard, button.rail-item",
+      );
+      for (var i = 0; i < btns.length; i++) {
+        var nameEl = btns[i].querySelector(".name, .label");
+        var t =
+          nameEl && nameEl.textContent
+            ? nameEl.textContent.trim()
+            : btns[i].textContent
+              ? btns[i].textContent.trim()
+              : "";
+        if (t.toLowerCase().indexOf(text.toLowerCase()) !== -1) {
+          btns[i].click();
+          return { clicked: true, text: t };
+        }
+      }
+      return { error: "button not found" };
+    }, buttonText);
+  let result = await find();
+  if (result && result.clicked) {
+    return result;
+  }
+  const opened = await dashboardHandle.evaluate((el) => {
+    if (!el || !el.shadowRoot) {
+      return 0;
+    }
+    var toggles = el.shadowRoot.querySelectorAll(
+      'button.rail-toggle[aria-expanded="false"]',
+    );
+    toggles.forEach(function (b) {
+      b.click();
+    });
+    return toggles.length;
+  });
+  if (opened > 0) {
+    await new Promise((r) => setTimeout(r, 500));
+    result = await find();
+  }
+  return result;
+}
+
 async function openStructure(page, t) {
   const sel = selectors.editor;
   const found = await page.evaluate((itemSel) => {
@@ -1384,7 +1384,6 @@ async function acceptAdminConfirm(page, titleMatch, timeoutMs, opts) {
 }
 
 module.exports = {
-  clickAdminSection,
   byTestId,
   byRole,
   clickByTestId,
@@ -1436,6 +1435,8 @@ module.exports = {
   safeCompareBaseline,
   // response watcher
   createStatusWatcher,
+  // site admin dialog
+  clickDashboardButton,
   // outline
   openStructure,
   ensureOutlineOpen,

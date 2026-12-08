@@ -934,7 +934,9 @@ const selectors = {
       files: "Files",
       views: "Views",
       features: "Features",
-      editor: "Editor",
+      // the editor settings section (route "editor") is named "Toolbar";
+      // "Editor" is the editor part of Features
+      editor: "Toolbar",
       blocks: "Blocks",
       seo: "SEO",
       importExport: "Import / Export",
