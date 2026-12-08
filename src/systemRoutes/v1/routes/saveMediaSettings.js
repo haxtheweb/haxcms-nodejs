@@ -117,9 +117,13 @@ async function saveMediaSettings(req, res) {
   }
   try {
     const mediaSettings = await writeMediaSettings(HAXCMS, payload);
+    // acceptedFormatsChosen is storage bookkeeping (an images-only list
+    // saved before uploads honored it reads as the default); the answer keeps
+    // its documented shape
+    const { acceptedFormatsChosen: _chosen, ...data } = mediaSettings;
     return res.json({
       status: 200,
-      data: mediaSettings,
+      data,
     });
   } catch {
     return res.status(500).json({

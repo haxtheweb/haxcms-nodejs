@@ -19,7 +19,19 @@ entities:
     endpoints: ["/x/api/v1/files", "/x/api/v1/files/{fileUuid}"]
     filterableFields: [mimetype, name, path]
     sortableFields: [path, name, size, dateCreated]
-    selectableFields: [uuid, path, fullUrl, url, mimetype, name, size, dateCreated, width, height]
+    selectableFields:
+      [
+        uuid,
+        path,
+        fullUrl,
+        url,
+        mimetype,
+        name,
+        size,
+        dateCreated,
+        width,
+        height,
+      ]
     formats: [json, md, yaml, xml]
     auth: authenticated-site
     enabled: true
@@ -39,9 +51,30 @@ entities:
       indexKey: id
     supportedOperations: [load, list]
     endpoints: ["/x/api/v1/items", "/x/api/v1/items/{idOrSlug}"]
-    filterableFields: [id, title, parent, order, metadata.published, metadata.tags, metadata.pageType]
+    filterableFields:
+      [
+        id,
+        title,
+        parent,
+        order,
+        metadata.published,
+        metadata.tags,
+        metadata.pageType,
+      ]
     sortableFields: [id, title, slug, order, indent]
-    selectableFields: [id, title, slug, parent, order, location, description, metadata, published, tags]
+    selectableFields:
+      [
+        id,
+        title,
+        slug,
+        parent,
+        order,
+        location,
+        description,
+        metadata,
+        published,
+        tags,
+      ]
     formats: [json, md, yaml, xml, html]
     auth: public
     enabled: true
@@ -96,7 +129,14 @@ entities:
       indexKey: metadata.site.name
     supportedOperations: [load, list]
     endpoints: ["/system/api/v1/sites"]
-    selectableFields: [id, metadata.site.name, metadata.site.domain, metadata.theme.element, items]
+    selectableFields:
+      [
+        id,
+        metadata.site.name,
+        metadata.site.domain,
+        metadata.theme.element,
+        items,
+      ]
     formats: [json]
     auth: authenticated
     enabled: true
@@ -135,8 +175,10 @@ entities:
           type: object
           properties:
             jpegQuality: { type: [integer, "null"], minimum: 1, maximum: 100 }
-            maxUploadSizeMb: { type: [integer, "null"], minimum: 1, maximum: 10240 }
+            maxUploadSizeMb:
+              { type: [integer, "null"], minimum: 1, maximum: 10240 }
             acceptedFormats: { type: [string, "null"] }
+            acceptedFormatsChosen: { type: [boolean, "null"] }
     supportedOperations: [load, list, save, delete]
     endpoints: ["/system/api/v1/configuration/media"]
     formats: [json]
@@ -190,7 +232,8 @@ entities:
           visibility: { enum: [everywhere, page, pageAndChildren] }
           page: { type: [string, "null"], maxLength: 128 }
     supportedOperations: [load, list, save, delete]
-    filterableFields: [id, title, order, metadata.region, metadata.visibility, metadata.page]
+    filterableFields:
+      [id, title, order, metadata.region, metadata.visibility, metadata.page]
     sortableFields: [id, title, order, metadata.region]
     selectableFields: [id, title, location, order, metadata]
     formats: [json]
@@ -214,7 +257,12 @@ entities:
         additionalProperties: false
         properties:
           description: { type: string, maxLength: 500 }
-          tags: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 64 } }
+          tags:
+            {
+              type: array,
+              maxItems: 32,
+              items: { type: string, minLength: 1, maxLength: 64 },
+            }
           designSystem: { type: [string, "null"], maxLength: 64 }
     supportedOperations: [load, list, save, delete]
     filterableFields: [id, title, order, metadata.tags, metadata.designSystem]
