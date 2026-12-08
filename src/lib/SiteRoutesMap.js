@@ -112,7 +112,6 @@ const V1_ENTITY_ROUTE_DEFINITIONS = [
     detailParam: "webcomponentName",
   },
   { route: "blocks", file: "blocks", detailParam: "webcomponentName" },
-  { route: "regions", file: "regions", detailParam: "regionName" },
   { route: "themes", file: "themes", detailParam: "themeName" },
   { route: "reports", file: "reports", detailParam: "report" },
   { route: "analytics", file: "analytics", detailParam: "" },

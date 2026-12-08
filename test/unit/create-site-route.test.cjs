@@ -1071,7 +1071,8 @@ describe("createSite route handler", () => {
       Object.prototype.hasOwnProperty.call(configTheme, "regions"),
       false,
     );
-    // an appearance save on another site adds regions to that site's theme
+    // an appearance save on another site (it no longer writes a regions map,
+    // haxtheweb/issues#3408, but the theme it copies must still be its own)
     const otherSite = {
       manifest: {
         metadata: {
@@ -1112,7 +1113,7 @@ describe("createSite route handler", () => {
       null,
       JSON.stringify(appearanceRes.body),
     );
-    assert.deepEqual(otherSite.manifest.metadata.theme.regions, {});
+    assert.equal(otherSite.manifest.metadata.theme.regions, undefined);
     // the shared theme registry entry is untouched
     assert.equal(
       Object.prototype.hasOwnProperty.call(

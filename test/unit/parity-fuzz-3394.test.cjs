@@ -397,24 +397,9 @@ test("haxtheweb/issues#3394: the parity fuzz findings answer the same on both ba
   await t.test("none of the refused writes changed site.json", async () => {
     assert.equal(fs.readFileSync(siteJsonPath, "utf8"), siteJsonBefore);
   });
-  // found by the longer run (300 runs): regions and reports read names like
-  // themes do; these last ones write, so they run after the check above
-  await t.test("22. regions: trimmed name, a blank name is a 404", async () => {
-    expectError(
-      await site("GET", "/v1/regions/%20%20"),
-      404,
-      "Region not found",
-      "REGION_NOT_FOUND",
-    );
-    expectError(
-      await site("GET", "/v1/regions/%20!%20"),
-      404,
-      'Region "!" not found',
-      "REGION_NOT_FOUND",
-      { name: "!" },
-    );
-  });
-
+  // found by the longer run (300 runs): reports read names like themes do
+  // (22, regions, went with the old /v1/regions route, haxtheweb/issues#3408);
+  // these last ones write, so they run after the check above
   await t.test("23. reports: trimmed name, a blank name is a 404", async () => {
     expectError(
       await site("GET", "/v1/reports/%20"),

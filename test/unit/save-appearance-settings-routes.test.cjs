@@ -236,7 +236,8 @@ describe("saveAppearanceSettings — auth and payload validation", () => {
     assert.equal(typeof site.manifest.metadata.site, "object");
     assert.equal(typeof site.manifest.metadata.theme, "object");
     assert.equal(typeof site.manifest.metadata.theme.variables, "object");
-    assert.equal(typeof site.manifest.metadata.theme.regions, "object");
+    // no regions map is made: regions are region records (#3408)
+    assert.equal(site.manifest.metadata.theme.regions, undefined);
   });
 });
 
@@ -283,9 +284,10 @@ describe("saveAppearanceSettings — theme fields", () => {
     );
     assert.equal(theme.variables.palette, "my-palette");
     assert.equal(theme.variables.icon, "icons:account");
-    // region ids are sanitized and deduped
-    assert.deepEqual(theme.regions.header, ["r-1", "r-2"]);
-    assert.deepEqual(theme.regions.footerPrimary, ["f-1"]);
+    // the old page-per-region fields are accepted and ignored
+    // (haxtheweb/issues#3408): regions are region records. The theme entry's
+    // own map, copied with it, is all there is
+    assert.deepEqual(theme.regions, { header: ["r-1"] });
     // the save/commit/rebuild flow ran
     assert.deepEqual(site.manifest.saveCalls, [false]);
     assert.deepEqual(site.calls.gitCommits, [
@@ -530,40 +532,20 @@ describe("saveAppearanceSettings — theme fields", () => {
     assert.equal(site.manifest.metadata.theme.variables.icon, "");
   });
 
-  test("regions reject non-arrays, non-strings, and empty ids", async (t) => {
+  test("the old region fields are accepted and ignored, whatever they hold", async (t) => {
+    // an older client still sends them: its save goes through, and no
+    // page-based regions are written (haxtheweb/issues#3408)
     const site = makeFakeSite();
     mockSiteAuth(t, site);
-    const cases = [
-      { field: "manifest-metadata-theme-regions-header", value: "r-1" },
-      { field: "manifest-metadata-theme-regions-header", value: [42] },
-      { field: "manifest-metadata-theme-regions-header", value: ["r-1", ""] },
-      {
-        field: "manifest-metadata-theme-regions-footerPrimary",
-        value: ["   "],
-      },
-    ];
-    for (let i = 0; i < cases.length; i++) {
-      const res = stubRes();
-      await saveAppearanceSettings(
-        appearanceReq({ [cases[i].field]: cases[i].value }),
-        res,
-      );
-      assert.equal(res.statusCode, 400, "case " + i);
-      assert.equal(res.body.data.message, "invalid region value", "case " + i);
-    }
-    assert.deepEqual(site.manifest.saveCalls, []);
-  });
-
-  test("all seven region slots write through", async (t) => {
-    const site = makeFakeSite();
-    mockSiteAuth(t, site);
+    const before = JSON.parse(JSON.stringify(site.manifest.metadata.theme));
     const res = stubRes();
     await saveAppearanceSettings(
       appearanceReq({
+        "manifest-metadata-theme-variables-icon": "icons:home",
         "manifest-metadata-theme-regions-header": ["h"],
-        "manifest-metadata-theme-regions-sidebarFirst": ["s1"],
-        "manifest-metadata-theme-regions-sidebarSecond": ["s2"],
-        "manifest-metadata-theme-regions-contentTop": ["ct"],
+        "manifest-metadata-theme-regions-sidebarFirst": "not a list",
+        "manifest-metadata-theme-regions-sidebarSecond": [42],
+        "manifest-metadata-theme-regions-contentTop": [""],
         "manifest-metadata-theme-regions-contentBottom": ["cb"],
         "manifest-metadata-theme-regions-footerPrimary": ["fp"],
         "manifest-metadata-theme-regions-footerSecondary": ["fs"],
@@ -571,14 +553,29 @@ describe("saveAppearanceSettings — theme fields", () => {
       res,
     );
     assert.equal(res.sent.status, 200);
+    assert.equal(site.manifest.metadata.theme.variables.icon, "icons:home");
+    assert.deepEqual(
+      site.manifest.metadata.theme.regions,
+      before.regions,
+      "the regions map is left as it was",
+    );
+  });
+
+  test("a map already in site.json is left as it is", async (t) => {
+    const site = makeFakeSite();
+    site.manifest.metadata.theme.regions = { footerPrimary: ["old-page"] };
+    mockSiteAuth(t, site);
+    const res = stubRes();
+    await saveAppearanceSettings(
+      appearanceReq({
+        "manifest-metadata-theme-regions-footerPrimary": [],
+        "manifest-metadata-theme-regions-header": ["h"],
+      }),
+      res,
+    );
+    assert.equal(res.sent.status, 200);
     assert.deepEqual(site.manifest.metadata.theme.regions, {
-      header: ["h"],
-      sidebarFirst: ["s1"],
-      sidebarSecond: ["s2"],
-      contentTop: ["ct"],
-      contentBottom: ["cb"],
-      footerPrimary: ["fp"],
-      footerSecondary: ["fs"],
+      footerPrimary: ["old-page"],
     });
   });
 });

@@ -1489,8 +1489,6 @@ test("site API conformance against site-spec", async (t) => {
     "listBlocks",
     "getBlockByName",
     "getBlockUsage",
-    "listRegions",
-    "getRegionByName",
     "listEntityRecords",
     "createEntityRecord",
     "getEntityRecord",
@@ -1945,49 +1943,6 @@ test("site API conformance against site-spec", async (t) => {
     });
     assert.equal(result.status, 200, result.bodyText);
     assertSchemaConformance(runtime, "getBlockUsage", 200, result);
-  });
-
-  await t.test("listRegions returns region records", async () => {
-    const result = await invokeOperation(runtime, "listRegions");
-    assert.equal(result.status, 200, result.bodyText);
-    assert.ok(
-      result.bodyJson &&
-        result.bodyJson.data &&
-        Array.isArray(result.bodyJson.data.regions),
-      "Expected regions array",
-    );
-    assert.ok(
-      result.bodyJson.data.regions.length > 0,
-      "Expected at least one region descriptor",
-    );
-    runtime.dynamicContext.firstRegionName = String(
-      result.bodyJson.data.regions[0].name || "",
-    );
-    assert.ok(
-      runtime.dynamicContext.firstRegionName !== "",
-      "Expected region name",
-    );
-    assertSchemaConformance(runtime, "listRegions", 200, result);
-  });
-
-  await t.test("getRegionByName returns region detail", async () => {
-    const result = await invokeOperation(runtime, "getRegionByName", {
-      pathParams: {
-        regionName: runtime.dynamicContext.firstRegionName,
-      },
-    });
-    assert.equal(result.status, 200, result.bodyText);
-    assertSchemaConformance(runtime, "getRegionByName", 200, result);
-  });
-
-  await t.test("getRegionByName returns 404 for unknown region", async () => {
-    const result = await invokeOperation(runtime, "getRegionByName", {
-      pathParams: {
-        regionName: `missing-region-${runtime.testStartTimestamp}`,
-      },
-    });
-    assert.equal(result.status, 404, result.bodyText);
-    assertSchemaConformance(runtime, "getRegionByName", 404, result);
   });
 
   await t.test(
