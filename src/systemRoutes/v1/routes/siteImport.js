@@ -10,13 +10,16 @@ const { convertPloneToSite } = require('./imports/convertPloneToSite.js')
 const { convertOpenstaxToSite } = require('./imports/convertOpenstaxToSite.js')
 const { convertVitepressToSite } = require('./imports/convertVitepressToSite.js')
 const { convertQuartoToSite } = require('./imports/convertQuartoToSite.js')
+const { convertPluginToSite } = require('./imports/convertPluginToSite.js')
 
 /**
  * POST /system/api/v1/site/import/:platform
  * Dispatcher that routes platform import requests to the correct converter.
  *
  * Supported platforms: haxcms, html, pressbooks, gitbook, notion, wordpress,
- * elmsln, drupal, plone, openstax, vitepress, quarto.
+ * elmsln, drupal, plone, openstax, vitepress, quarto, and any enabled
+ * import.platform plugin by its id (importer-hugo) or the id without
+ * "importer-" (hugo); see convertPluginToSite.js (haxtheweb/issues#3364).
  * Returns { status: 200, data: { items: [...], filename: string, ... } }.
  */
 async function siteImport(req, res) {
@@ -51,6 +54,9 @@ async function siteImport(req, res) {
     case 'quarto':
       return convertQuartoToSite(req, res)
     default:
+      if ((await convertPluginToSite(req, res, platform)) !== false) {
+        return
+      }
       return res.status(400).json({
         status: 400,
         data: {

@@ -1,0 +1,271 @@
+"use strict";
+
+// POST /system/api/v1/site/import/:platform for a platform core does not import
+// itself: an enabled import.platform plugin (haxtheweb/issues#3364). The
+// platform is the plugin's id (importer-hugo), or its id without "importer-"
+// (hugo). The plugin converts; this route hands it what the person gave (a
+// URL or one uploaded file) and turns its answer into the same response the
+// core importers give, so app-hax, the hax CLI and haxcms-mcp create the site
+// the same way they do for any import.
+//
+// Invariants (kept the same in haxcms-php's siteImport.php):
+// - only an active, non-hidden implementer the person could have picked runs;
+//   a hidden helper (import-source) never answers this route;
+// - the input kinds the plugin declares (implements.input, implements.uploads)
+//   are the only ones it is given;
+// - an uploaded file is read under the conversion upload cap, before the plugin
+//   sees it;
+// - a file the plugin returns as data is staged under the bulk-import root and
+//   a file it returns as a URL is left for createSite, which fetches it through
+//   safeFetch; either way createSite's build.files checks decide what is kept;
+// - a site made from an uploaded file is named after the file; the plugin's own
+//   title is returned as site.title for the person to use instead (the rule is
+//   core's, so every file importer names a site the same way).
+
+const fs = require("fs-extra");
+const path = require("path");
+const { HAXCMS } = require("../../../../lib/HAXCMS.js");
+const pluginSystem = require("../../../../lib/plugins/pluginSystem.js");
+const {
+  getBulkImportStagingRoot,
+  stageFileBuffer,
+} = require("../../../../lib/stageRemoteFile.js");
+const {
+  getConversionUploadMaxBytes,
+} = require("../../../../lib/uploadSecurity.js");
+
+const CONTRACT = "import.platform";
+
+function sendError(res, status, message, reason) {
+  const data = { error: message, items: [], filename: null, files: {} };
+  if (reason) {
+    data.reason = reason;
+  }
+  return res.status(status).json({ status: status, data: data });
+}
+
+/**
+ * The importer plugin a platform name picks, from the implementers a person
+ * could choose (active, not hidden), or null.
+ * @param {Array} implementers rows from contractImplementers
+ * @param {string} platform
+ */
+function pickImporter(implementers, platform) {
+  const name = String(platform || "")
+    .toLowerCase()
+    .trim();
+  if (name === "") {
+    return null;
+  }
+  return (
+    implementers.find((row) => row.id === name) ||
+    implementers.find((row) => row.id === `importer-${name}`) ||
+    null
+  );
+}
+
+/** The site name a file gives: its name without the extension. */
+function nameFromUpload(fileName) {
+  const base = path.basename(String(fileName || ""));
+  const ext = path.extname(base);
+  const name = (ext ? base.slice(0, -ext.length) : base).trim();
+  return name === "" ? null : name;
+}
+
+/** The URL the person gave, under either name the import routes accept. */
+function urlFrom(body) {
+  if (!body || typeof body !== "object") {
+    return "";
+  }
+  for (const key of ["url", "repoUrl"]) {
+    if (typeof body[key] === "string" && body[key].trim() !== "") {
+      return body[key].trim();
+    }
+  }
+  return "";
+}
+
+/**
+ * build.files for createSite from the plugin's files: a URL stays a URL
+ * (createSite fetches it through safeFetch), data is staged here.
+ * @returns {{ files: Object, warnings: Array }}
+ */
+function filesFor(list) {
+  const files = {};
+  const warnings = [];
+  if (!Array.isArray(list)) {
+    return { files, warnings };
+  }
+  const root = getBulkImportStagingRoot();
+  let idx = 0;
+  for (const entry of list) {
+    if (!entry || typeof entry.path !== "string" || entry.path === "") {
+      continue;
+    }
+    const name = entry.path.replace(/^\/+/, "").replace(/^files\//, "");
+    if (typeof entry.url === "string" && /^https?:\/\//i.test(entry.url)) {
+      files[name] = entry.url;
+    } else if (typeof entry.data === "string") {
+      const staged = stageFileBuffer(
+        Buffer.from(entry.data, "base64"),
+        root,
+        idx++,
+        name,
+      );
+      if (staged) {
+        files[name] = staged;
+      } else {
+        warnings.push({ file: name, reason: "File could not be staged" });
+      }
+    }
+  }
+  return { files, warnings };
+}
+
+/**
+ * Run an importer plugin for the platform. Resolves to false when no enabled
+ * importer plugin answers to that name, so the caller can refuse the platform
+ * as it always has.
+ */
+async function convertPluginToSite(req, res, platform) {
+  if (
+    process.env.HAXCMS_PLUGINS === "off" ||
+    !(await pluginSystem.engineAvailable())
+  ) {
+    return false;
+  }
+  const h = await pluginSystem.systemHost({
+    user: pluginSystem.userRecord(HAXCMS.getActiveUserName()),
+  });
+  const importer = pickImporter(h.contractImplementers(CONTRACT), platform);
+  if (!importer) {
+    return false;
+  }
+  const accepts = Array.isArray(importer.input) ? importer.input : ["url"];
+  const upload =
+    req && Array.isArray(req.files) && req.files.length > 0
+      ? req.files[0]
+      : null;
+  const url = urlFrom(req && req.body);
+  let input = null;
+  let siteName = null;
+  if (upload) {
+    if (!accepts.includes("upload")) {
+      return sendError(
+        res,
+        400,
+        `${importer.title} does not take an uploaded file`,
+        "INPUT",
+      );
+    }
+    const fileName = String(upload.originalname || upload.name || "");
+    const ext = path.extname(fileName).toLowerCase();
+    const uploads = Array.isArray(importer.uploads) ? importer.uploads : [];
+    if (uploads.length && !uploads.includes(ext)) {
+      return sendError(
+        res,
+        400,
+        `${importer.title} takes ${uploads.join(", ")} files`,
+        "INPUT",
+      );
+    }
+    // Security (SEC-DOS): the conversion upload cap; the file is read into memory
+    const maxBytes = getConversionUploadMaxBytes(HAXCMS.config);
+    if (typeof upload.size === "number" && upload.size > maxBytes) {
+      return sendError(
+        res,
+        400,
+        `File exceeds the maximum upload size of ${Math.round(maxBytes / (1024 * 1024))} MB`,
+        "UPLOAD_SIZE",
+      );
+    }
+    let bytes;
+    try {
+      bytes = fs.readFileSync(upload.path);
+    } catch {
+      return sendError(res, 400, "Unable to read uploaded file");
+    }
+    if (bytes.length > maxBytes) {
+      return sendError(
+        res,
+        400,
+        `File exceeds the maximum upload size of ${Math.round(maxBytes / (1024 * 1024))} MB`,
+        "UPLOAD_SIZE",
+      );
+    }
+    input = { files: [{ name: fileName, data: bytes.toString("base64") }] };
+    siteName = nameFromUpload(fileName);
+  } else if (url !== "") {
+    if (!accepts.includes("url")) {
+      return sendError(
+        res,
+        400,
+        `${importer.title} does not take a URL`,
+        "INPUT",
+      );
+    }
+    input = { url: url };
+  } else {
+    return sendError(
+      res,
+      400,
+      accepts.includes("upload")
+        ? "missing `url` param or uploaded file"
+        : "missing `url` param",
+      "INPUT",
+    );
+  }
+  let answers;
+  try {
+    answers = await h.callContract(CONTRACT, "convert", input, {
+      only: importer.id,
+    });
+  } catch {
+    // Security (SEC-ROUTE): what went wrong inside the engine is not shown to the caller
+    return sendError(res, 422, `${importer.title} could not import this`);
+  }
+  const hit = (answers || []).find((a) => a && a.plugin === importer.id);
+  const result = hit && hit.result ? hit.result : null;
+  if (!result) {
+    // the engine logged why (a thrown error is plugin health, not the person's to read)
+    return sendError(res, 422, `${importer.title} could not import this`);
+  }
+  if (typeof result.error === "string" && result.error !== "") {
+    return sendError(res, 422, result.error);
+  }
+  if (!Array.isArray(result.items) || result.items.length === 0) {
+    return sendError(res, 422, `${importer.title} found no pages to import`);
+  }
+  const { files, warnings } = filesFor(result.files);
+  const title =
+    typeof result.title === "string" && result.title.trim() !== ""
+      ? result.title.trim()
+      : null;
+  const site =
+    result.site && typeof result.site === "object" ? { ...result.site } : {};
+  if (title && !site.title) {
+    site.title = title;
+  }
+  const data = {
+    items: result.items,
+    filename: siteName || title || importer.title,
+    files: files,
+    site: site,
+    importer: importer.id,
+  };
+  if (result.truncated === true) {
+    data.truncated = true;
+  }
+  if (result.stats && typeof result.stats === "object") {
+    data.stats = result.stats;
+  }
+  if (warnings.length) {
+    data.warnings = warnings.map((w) => ({
+      code: "file:not-staged",
+      message: `${w.file}: ${w.reason}`,
+    }));
+  }
+  return res.json({ status: 200, data: data });
+}
+
+module.exports = { convertPluginToSite, pickImporter, nameFromUpload };
