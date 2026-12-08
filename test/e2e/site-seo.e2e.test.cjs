@@ -35,6 +35,7 @@ const {
   relocateCreatedSite,
   clickEditorButtonById,
   safeCompareBaseline,
+  clickDashboardButton,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -116,34 +117,6 @@ async function getSettingsDashboard(page) {
     return null;
   }
   return el;
-}
-
-async function clickDashboardButton(dashboardHandle, buttonText) {
-  return dashboardHandle.evaluate((el, text) => {
-    if (!el || !el.shadowRoot) {
-      return { error: "no shadowRoot" };
-    }
-    // launcher cards in haxcms-site-admin (the one admin dialog), or the
-    // section rail when the dialog reopens on a section; match the name, not
-    // the card's one-line description
-    var btns = el.shadowRoot.querySelectorAll(
-      "button.pcard, button.acard, button.rail-item",
-    );
-    for (var i = 0; i < btns.length; i++) {
-      var nameEl = btns[i].querySelector(".name, .label");
-      var t =
-        nameEl && nameEl.textContent
-          ? nameEl.textContent.trim()
-          : btns[i].textContent
-            ? btns[i].textContent.trim()
-            : "";
-      if (t.toLowerCase().indexOf(text.toLowerCase()) !== -1) {
-        btns[i].click();
-        return { clicked: true, text: t };
-      }
-    }
-    return { error: "button not found" };
-  }, buttonText);
 }
 
 async function getSubPanelDialog(page, dialogTag) {
