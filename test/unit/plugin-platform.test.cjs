@@ -1557,6 +1557,48 @@ describe("the log reaches a log sink, from plugins and from core", () => {
     assert.ok(!lines.some((l) => l.indexOf("] fx-log-sink:") !== -1));
   });
 
+  test("core's activity goes to the sink at info: site events by name, records by title and id", async () => {
+    await pluginSystem.event(null, "site.after.create", {
+      name: "activity-site",
+    });
+    await pluginSystem.event(null, "site.after.archive", {
+      name: "activity-site",
+      archivedName: "activity-site-2",
+    });
+    await pluginSystem.event(null, "user.after.login", { name: "ada" });
+    const lines = await got();
+    assert.ok(
+      lines.includes(
+        "fx-log-sink got [info] core: site created: activity-site",
+      ),
+      lines.join("\n"),
+    );
+    assert.ok(
+      lines.includes(
+        "fx-log-sink got [info] core: site archived: activity-site (as activity-site-2)",
+      ),
+      lines.join("\n"),
+    );
+    // sign-ins are not activity: no user names in the log
+    assert.ok(!lines.some((l) => l.indexOf("ada") !== -1));
+    assert.equal(
+      pluginSystem.activityLabel("page", { id: "item-1", title: "Intro" }),
+      "Intro (item-1)",
+    );
+    assert.equal(
+      pluginSystem.activityLabel("site", {
+        id: "u",
+        metadata: { site: { name: "my-site" } },
+      }),
+      "my-site",
+    );
+    assert.equal(
+      pluginSystem.activityLabel("page", { id: "x", title: "y".repeat(200) })
+        .length,
+      "y".repeat(80).length + 1 + " (x)".length,
+    );
+  });
+
   test("the engine's in-memory log stays bounded", async () => {
     const h = await pluginSystem.systemHost({ user: null });
     for (let i = 0; i < 1200; i++) {
@@ -1958,6 +2000,50 @@ describe("an outline save's trace", () => {
   after(async () => {
     await pluginSystem.disable(null, "fx-trace", {});
     pluginSystem.reset();
+  });
+
+  test("with the log plugin at info and Record traces on, an outline save is an entry and a trace", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    pluginSystem.reset();
+    const on = await pluginSystem.enable(null, "log", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+    const saved = await pluginSystem.saveSettings(null, "log", {
+      traces: true,
+      level: "info",
+      maxEntries: 2000,
+      maxTraces: 200,
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved));
+    pluginSystem.reset();
+    try {
+      const s = await traceSite();
+      const items = JSON.parse(JSON.stringify(s.manifest.items));
+      items.push({
+        id: "item-logged-page",
+        title: "Logged page",
+        parent: null,
+        order: items.length,
+        indent: 0,
+      });
+      const res = stubRes();
+      await saveOutline(siteReq(s, { items }), res);
+      assert.equal(res.body && res.body.status, 200, JSON.stringify(res.body));
+      const sys = await pluginSystem.systemHost({ user: null });
+      const list = await sys.call("logList", { query: { plugin: "core" } });
+      const messages = list.body.items.map((e) => e.message);
+      assert.ok(
+        messages.some((m) =>
+          /^saveOutline on site plugin-trace: pages 1 created/.test(m),
+        ),
+        JSON.stringify(messages),
+      );
+      const traces = await sys.call("logTraceList", { query: {} });
+      assert.ok(traces.body.total >= 1, JSON.stringify(traces.body));
+      assert.equal(traces.body.items[0].op, "saveOutline");
+    } finally {
+      await pluginSystem.disable(null, "log", {});
+      pluginSystem.reset();
+    }
   });
 
   test("lock, before hooks, writes, after hooks, response: one transaction", async (t) => {
