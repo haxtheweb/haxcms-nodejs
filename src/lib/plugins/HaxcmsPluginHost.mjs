@@ -41,6 +41,7 @@ import { setTimeout, clearTimeout } from "node:timers";
 import JSONOutlineSchemaItem from "../JSONOutlineSchemaItem.js";
 import JSONOutlineSchema from "../JSONOutlineSchema.js";
 import safeFetchModule from "../safeFetch.js";
+import markdownImport from "../markdownImport.js";
 import pluginRecords from "./pluginRecords.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
@@ -176,6 +177,22 @@ export class HaxcmsPluginHost extends MemoryBackend {
    * that define them; until this backend's spec pin carries them, the same rules run here (haxcms-php's engine has
    * its own copy, HAXCMSPluginEngine::contractImplementers / contractChoices).
    */
+  // import.file for the extensions the spec lists as core (Markdown) is answered by core's own Markdown import, the
+  // same steps as the importMd route (src/lib/markdownImport.js), for an upload and a plugin's contracts.call alike.
+  // Empty and binary files answer importMd's coded messages. Core sanitizes page HTML when it saves.
+  async coreImportFile(input) {
+    const bytes = Buffer.from(String((input && input.data) || ""), "base64");
+    if (!bytes.length) return { error: "Uploaded file is empty" };
+    if (bytes.indexOf(0) !== -1)
+      return { error: "Uploaded file is not a valid text file." };
+    const { title, body } = markdownImport.splitFrontMatter(
+      markdownImport.decodeTextBuffer(bytes),
+    );
+    return {
+      html: markdownImport.renderMarkdown(body),
+      ...(title ? { title } : {}),
+    };
+  }
   contractImplementers(name, opts = {}) {
     if (super.contractChoices) {
       return super.contractImplementers(name, opts);

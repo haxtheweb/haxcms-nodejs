@@ -1809,3 +1809,52 @@ describe("describe.before lets a plugin say what a site sells", () => {
     }
   });
 });
+
+describe("core answers import.file for Markdown", () => {
+  let host;
+  before(async () => {
+    const { HaxcmsPluginHost } = await import(
+      "../../src/lib/plugins/HaxcmsPluginHost.mjs"
+    );
+    const dir = fs.mkdtempSync(path.join(testRoot, "core-md-site-"));
+    host = new HaxcmsPluginHost({
+      site: {
+        siteDirectory: dir,
+        manifest: {
+          id: "site-core-md",
+          title: "x",
+          metadata: { site: { name: "x" } },
+          items: [],
+        },
+      },
+      root: testRoot,
+      version: "0.0.0",
+    });
+  });
+
+  test("coreImportFile runs core's Markdown import: front matter title, markdown-it HTML, empty and binary refused", async () => {
+    const md =
+      '---\ntitle: "Field notes"\n---\nHello *there*.\n\n# Part two\n\nMore `code` here.\n';
+    assert.deepEqual(
+      await host.coreImportFile({
+        name: "notes.md",
+        data: Buffer.from(md).toString("base64"),
+      }),
+      {
+        html: "<p>Hello <em>there</em>.</p>\n<h1>Part two</h1>\n<p>More <code>code</code> here.</p>\n",
+        title: "Field notes",
+      },
+    );
+    assert.deepEqual(
+      await host.coreImportFile({ name: "empty.md", data: "" }),
+      { error: "Uploaded file is empty" },
+    );
+    assert.deepEqual(
+      await host.coreImportFile({
+        name: "bin.md",
+        data: Buffer.from("a\0b").toString("base64"),
+      }),
+      { error: "Uploaded file is not a valid text file." },
+    );
+  });
+});
