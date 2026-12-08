@@ -1403,7 +1403,10 @@ function isSensitiveStaticPath(url = "") {
     if (segment === "") {
       continue;
     }
-    // the HAXcms config directory itself must never be web-served
+    // no _config folder is ever web-served raw: the HAXcms-level one holds
+    // secrets, and a site's own (public, published) _config reaches readers
+    // through rendered pages and the site API, which anyone may read at site
+    // scope (GET x/api/v1/entities/{type}). Same rule as the site .htaccess.
     if (segment === "_config") {
       return true;
     }
