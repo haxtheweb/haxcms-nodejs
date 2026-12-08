@@ -67,6 +67,9 @@
 //   "./", the folder it was loaded from, so a static export works at a
 //   domain root or any number of folders down without a request to find
 //   out; with a known address 404.html carries the same path
+// - a drawn page has the region records it shows (haxtheweb/issues#3408)
+//   stamped into every <site-region> of the drawn theme, as the light DOM
+//   the front end would insert, so they are in the HTML at first paint
 // - a caller can draw the site's theme into each page (options.renderShell,
 //   haxtheweb/issues#3431): the theme element goes inside
 //   haxcms-site-builder with the shadow root the caller rendered and the
@@ -99,6 +102,11 @@ const { resolveContainedPath } = require("./pathConfinement.js");
 const { homePageItem } = require("./outlineUpkeep.js");
 const { upToSiteRoot, rootPageHints } = require("./pageFolderHints.js");
 const { getLicense } = require("./licenses.js");
+const {
+  regionsForPage,
+  stampRegions,
+  siteRegionRecords,
+} = require("./regions.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -1332,6 +1340,11 @@ async function renderStaticPages(site, options = {}) {
   const shellStyles =
     typeof options.shellStyles === "string" ? options.shellStyles : "";
   const siteChrome = drawnChrome(options.siteChrome);
+  // the site's region records, stamped into each drawn page's site-region
+  // tags (haxtheweb/issues#3408)
+  const regionRecords = renderShell
+    ? siteRegionRecords(site)
+    : { records: [], contentOf: () => "" };
   // the theme drawn for one page, or null to leave the page without it
   async function drawShell(item, content) {
     if (!renderShell) {
@@ -1362,9 +1375,16 @@ async function renderStaticPages(site, options = {}) {
     if (theme.designSystem !== "" && typeof drawn.designSystem !== "string") {
       return null;
     }
-    const markup = shadowRootMarkup(drawn.shadow);
+    let markup = shadowRootMarkup(drawn.shadow);
     if (markup === null) {
       return null;
+    }
+    if (regionRecords.records.length > 0) {
+      markup = stampRegions(
+        markup,
+        regionsForPage(regionRecords.records, site.manifest.items, item.id),
+        regionRecords.contentOf,
+      );
     }
     const attributes = { ...theme.attributes };
     const sizing = sizingScript(drawn.responsive);

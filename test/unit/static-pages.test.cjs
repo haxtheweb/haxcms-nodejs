@@ -2179,3 +2179,61 @@ test("llms.txt keeps a large site's page list under the budget agents read", asy
     site.manifest.items = before;
   }
 });
+
+test("a drawn page has its region records stamped into the theme's site-region tags (#3408)", async () => {
+  const EntityRegistry = require("../../src/lib/EntityRegistry.js");
+  const JosIndexStorage = require("../../src/lib/JosIndexStorage.js");
+  const storage = new JosIndexStorage(
+    new EntityRegistry(site).getDefinition("region"),
+    { site },
+  );
+  await storage.put({
+    id: "call-us",
+    title: "Call us",
+    order: 1,
+    metadata: { region: "footerPrimary", visibility: "everywhere", page: null },
+    content: "<p>Call 555-0100</p>",
+  });
+  await storage.put({
+    id: "about-only",
+    title: "About only",
+    order: 0,
+    metadata: {
+      region: "footerPrimary",
+      visibility: "page",
+      page: "item-about",
+    },
+    content: "<p>About &amp; us footer</p>",
+  });
+  const shadow =
+    '<template shadowrootmode="open"><slot></slot>' +
+    '<site-region name="footerPrimary"><template shadowrootmode="open"><slot></slot></template></site-region>' +
+    '<site-region name="header"></site-region></template>';
+  try {
+    await withTheme("clean-one", {}, async () => {
+      const pages = await renderStaticPages(site, {
+        renderShell: async () => shadow,
+      });
+      const about = byPath(pages, "about/index.html").html;
+      assert.ok(
+        about.indexOf(
+          '<site-region data-haxcms-ssr name="footerPrimary"><template shadowrootmode="open"><slot></slot></template>' +
+            '<div class="site-region-wrapper" part="site-region-wrapper-footerPrimary" data-region-entity="about-only"><p>About &amp; us footer</p></div>' +
+            '<div class="site-region-wrapper" part="site-region-wrapper-footerPrimary" data-region-entity="call-us"><p>Call 555-0100</p></div>' +
+            "</site-region>",
+        ) !== -1,
+        "about page: both records, in order",
+      );
+      // a region with no records is left as the theme drew it
+      assert.ok(
+        about.indexOf('<site-region name="header"></site-region>') !== -1,
+      );
+      const team = byPath(pages, "about/team/index.html").html;
+      assert.equal(team.indexOf('data-region-entity="about-only"'), -1);
+      assert.ok(team.indexOf('data-region-entity="call-us"') !== -1);
+    });
+  } finally {
+    await storage.remove("call-us");
+    await storage.remove("about-only");
+  }
+});

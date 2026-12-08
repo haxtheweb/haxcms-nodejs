@@ -2324,7 +2324,10 @@ const appReady = systemStructureContext().then((site) => {
             "__site__";
           const outcome = await siteWriteLock.withSiteWriteLock(
             lockKey,
-            runSiteRoute,
+            async () => {
+              await movePageRegionsBeforeWrite(req);
+              return runSiteRoute();
+            },
           );
           if (outcome && outcome.busy === true && !res.headersSent) {
             res.set("Retry-After", String(siteWriteLock.RETRY_AFTER_SECONDS));
@@ -3647,6 +3650,27 @@ function validateHaxiamManagedUserIdentityForRequest(req = null) {
       status: 403,
       message: "Tenant identity validation failed",
     };
+  }
+}
+/**
+ * haxtheweb/issues#3408: a site with page-based regions (site.json
+ * metadata.theme.regions) moves them to region records inside the site
+ * write lock, before the first site API write that reaches it. A failure is
+ * logged and the write goes ahead; site.json is left as it was, so the next
+ * write tries again.
+ */
+async function movePageRegionsBeforeWrite(req) {
+  try {
+    const {
+      resolveSiteForRequest,
+    } = require("./siteRoutes/v1/siteRouteUtils.js");
+    const { hasPageRegions, moveSitePageRegions } = require("./lib/regions.js");
+    const site = await resolveSiteForRequest(req);
+    if (site && site.manifest && hasPageRegions(site.manifest)) {
+      await moveSitePageRegions(site);
+    }
+  } catch (e) {
+    console.warn("Unable to move page-based regions to region records", e);
   }
 }
 async function validateSiteApiRouteAccess(req, route = "", method = "get") {
