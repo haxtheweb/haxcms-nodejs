@@ -1,6 +1,8 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { HAXCMS, systemStructureContext } = require("../../lib/HAXCMS.js");
+const EntityRegistry = require("../../lib/EntityRegistry.js");
+const JosIndexStorage = require("../../lib/JosIndexStorage.js");
 // DRAFT plugin platform: the slug clean-up changes many pages, so it fires the page hooks (spec/06)
 const pluginSystem = require("../../lib/plugins/pluginSystem.js");
 const saveManifestRoute = require("./routes/saveManifest.js");
@@ -271,9 +273,25 @@ function joinRelativePath(basePath = "/", relativePath = "") {
   return `${normalizedBasePath}${cleanRelativePath}`;
 }
 
+// how many region records the site has (haxtheweb/issues#3408); 0 when it
+// has none or the index can't be read
+function countRegionRecords(site) {
+  try {
+    const definition = new EntityRegistry(site).getDefinition("region");
+    if (!definition) {
+      return 0;
+    }
+    return new JosIndexStorage(definition, { site }).query(
+      {},
+      { scope: "site" },
+    ).total;
+  } catch {
+    return 0;
+  }
+}
+
 function buildCounts(site, items) {
   const tagSet = new Set();
-  const regionSet = new Set();
   let publishedItems = 0;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -287,15 +305,12 @@ function buildCounts(site, items) {
     for (let t = 0; t < tags.length; t++) {
       tagSet.add(tags[t]);
     }
-    if (item.metadata.region) {
-      regionSet.add(String(item.metadata.region));
-    }
   }
   return {
     items: items.length,
     publishedItems,
     tags: tagSet.size,
-    regions: regionSet.size,
+    regions: countRegionRecords(site),
     files: countSiteFiles(site),
   };
 }

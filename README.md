@@ -166,7 +166,7 @@ The suite currently validates:
 - Discovery/spec endpoints:
   - `getSiteApiDiscovery`, `getSiteOpenApi`, `getSiteOpenApiJson`, `getSiteOpenApiYaml`, `getApiCatalog`
 - Site/content graph endpoints:
-  - `getSiteSummary`, `listEntityDescriptors`, `listSchemas`, `listItems`, `getItemByIdOrSlug`, `listContent`, `getContentByIdOrSlug`, `listTags`, `searchContent`
+  - `getSiteSummary`, `listEntityDescriptors`, `listEntityRecords`, `getEntityRecord`, `listSchemas`, `listItems`, `getItemByIdOrSlug`, `listContent`, `getContentByIdOrSlug`, `listTags`, `searchContent`
 - Component and metadata endpoints:
   - `listCustomElements`, `getCustomElementByName`, `listBlocks`, `getBlockByName`, `getBlockUsage`
 - Theme/report/view/analytics endpoints:
