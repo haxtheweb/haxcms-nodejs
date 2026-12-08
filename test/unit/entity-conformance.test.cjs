@@ -20,6 +20,12 @@ const JosIndexStorage = require("../../src/lib/JosIndexStorage.js");
 const { ItemStorage } = require("../../src/lib/ReadOnlyStorage.js");
 const { queryRecords } = require("../../src/lib/entityQuery.js");
 const entityRecordsRequest = require("../../src/lib/entityRecordsRequest.js");
+const EntityRegistry = require("../../src/lib/EntityRegistry.js");
+const {
+  regionsForPage,
+  regionOrphans,
+  movePageRegions,
+} = require("../../src/lib/regions.js");
 // Express's own query parser, the one that parses a request's address
 const parseAddressQuery =
   require("express/lib/utils").compileQueryParser("extended");
@@ -757,6 +763,102 @@ describe("conformance: entity routes (routes.json)", () => {
         }
       } finally {
         if (holder) holder.kill();
+        roots.cleanup();
+      }
+    });
+  }
+});
+
+describe("conformance: regions on a page (regions.json)", () => {
+  const doc = readCases("regions");
+  const ids = (byName) =>
+    Object.fromEntries(
+      Object.entries(byName).map(([name, records]) => [
+        name,
+        records.map((r) => r.id),
+      ]),
+    );
+  for (const c of doc.cases) {
+    test(`${c.id} ${c.title}`, async () => {
+      if (c.kind === "resolve") {
+        assert.deepEqual(
+          ids(regionsForPage(doc.records, doc.items, c.page)),
+          c.expect,
+        );
+        return;
+      }
+      if (c.kind === "orphans") {
+        assert.deepEqual(regionOrphans(doc.records, doc.items), c.expect);
+        return;
+      }
+      const roots = makeRoots();
+      try {
+        const manifest = {
+          metadata: { theme: {} },
+          items: JSON.parse(JSON.stringify(doc.migrateItems)),
+        };
+        if (c.themeRegions !== null) {
+          manifest.metadata.theme.regions = JSON.parse(
+            JSON.stringify(c.themeRegions),
+          );
+        }
+        const siteJson = path.join(roots.siteDirectory, "site.json");
+        const before = `${JSON.stringify(manifest, null, 2)}\n`;
+        fs.writeFileSync(siteJson, before);
+        for (const [id, html] of Object.entries(doc.migratePages)) {
+          const item = manifest.items.find((i) => i.id === id);
+          const file = path.join(roots.siteDirectory, item.location);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, html);
+        }
+        const storage = new JosIndexStorage(
+          new EntityRegistry(roots.site).getDefinition("region"),
+          { site: roots.site, systemDirectory: roots.system },
+        );
+        if (c.failIndexWrite) {
+          storage.writeIndex = () => {
+            throw Object.assign(new Error("injected"), { code: "EIO" });
+          };
+        }
+        const site = {
+          manifest,
+          readPage: (item) =>
+            fs.readFileSync(
+              path.join(roots.siteDirectory, item.location),
+              "utf8",
+            ),
+          saveManifest: () =>
+            fs.writeFileSync(
+              siteJson,
+              `${JSON.stringify(manifest, null, 2)}\n`,
+            ),
+        };
+        const regionsDir = path.join(roots.siteDirectory, "_config");
+        if (c.expect.error) {
+          await assert.rejects(() => movePageRegions(site, storage));
+          assert.equal(fs.readFileSync(siteJson, "utf8"), before);
+          return;
+        }
+        await movePageRegions(site, storage);
+        if (c.expect.untouched) {
+          assert.equal(fs.readFileSync(siteJson, "utf8"), before);
+          assert.equal(fs.existsSync(regionsDir), false);
+          return;
+        }
+        const stored = storage
+          .readIndex("site")
+          .map((record) => storage.get(record.id, { scope: "site" }));
+        assert.deepEqual(stored, c.expect.records);
+        const saved = JSON.parse(fs.readFileSync(siteJson, "utf8"));
+        for (const [id, metadata] of Object.entries(c.expect.itemMetadata)) {
+          assert.deepEqual(
+            saved.items.find((i) => i.id === id).metadata,
+            metadata,
+            id,
+          );
+        }
+        assert.deepEqual(saved.metadata.theme.regions, c.expect.themeRegions);
+      } finally {
         roots.cleanup();
       }
     });

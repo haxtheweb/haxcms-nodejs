@@ -2133,6 +2133,91 @@ test("site API conformance against site-spec", async (t) => {
     },
   );
 
+  await t.test(
+    "a site API write first moves page-based regions to region records (#3408)",
+    async () => {
+      // HAXCMS_ROOT is set without a trailing slash, so the app may keep
+      // sites beside it ("runtime_sites"); accept either layout
+      const siteJsonPath = [
+        path.join(
+          runtime.runtimeRoot,
+          SITE_DIRECTORY_NAME,
+          runtime.createdSiteName,
+          "site.json",
+        ),
+        path.join(
+          runtime.runtimeRoot + SITE_DIRECTORY_NAME,
+          runtime.createdSiteName,
+          "site.json",
+        ),
+      ].find((candidate) => fs.pathExistsSync(candidate));
+      assert.ok(siteJsonPath, "the harness site's site.json");
+      const manifest = JSON.parse(fs.readFileSync(siteJsonPath, "utf8"));
+      const page = manifest.items[manifest.items.length - 1];
+      manifest.metadata.theme = manifest.metadata.theme || {};
+      manifest.metadata.theme.regions = { footerSecondary: [page.id] };
+      fs.writeFileSync(siteJsonPath, JSON.stringify(manifest, null, 2));
+      // any write: this one saves an unrelated template
+      const write = await invokeOperation(
+        runtime,
+        "saveEntityRecord",
+        mergeInvocationOptions(
+          {
+            pathParams: { type: "template", key: "move-trigger" },
+            body: { title: "Trigger" },
+          },
+          { headers: getSiteAuthHeaders(runtime) },
+        ),
+      );
+      assert.equal(write.status, 200, write.bodyText);
+      const after = JSON.parse(fs.readFileSync(siteJsonPath, "utf8"));
+      assert.deepEqual(after.metadata.theme.regions, {});
+      const moved = after.items.find((item) => item.id === page.id);
+      assert.equal(moved.metadata.published, false);
+      assert.equal(moved.metadata.hideInMenu, true);
+      const listed = await invokeOperation(
+        runtime,
+        "listEntityRecords",
+        mergeInvocationOptions(
+          {
+            pathParams: { type: "region" },
+            query: { "filter[metadata.region]": "footerSecondary" },
+          },
+          { headers: getSiteAuthHeaders(runtime) },
+        ),
+      );
+      assert.equal(listed.status, 200, listed.bodyText);
+      assert.equal(listed.bodyJson.data.total, 1);
+      assert.match(listed.bodyJson.data.items[0].id, /^region-[0-9a-f]{32}$/);
+      // put the page back the way the other tests expect it
+      const restored = JSON.parse(fs.readFileSync(siteJsonPath, "utf8"));
+      const restoredPage = restored.items.find((item) => item.id === page.id);
+      restoredPage.metadata = page.metadata;
+      fs.writeFileSync(siteJsonPath, JSON.stringify(restored, null, 2));
+      await invokeOperation(
+        runtime,
+        "deleteEntityRecord",
+        mergeInvocationOptions(
+          {
+            pathParams: {
+              type: "region",
+              key: listed.bodyJson.data.items[0].id,
+            },
+          },
+          { headers: getSiteAuthHeaders(runtime) },
+        ),
+      );
+      await invokeOperation(
+        runtime,
+        "deleteEntityRecord",
+        mergeInvocationOptions(
+          { pathParams: { type: "template", key: "move-trigger" } },
+          { headers: getSiteAuthHeaders(runtime) },
+        ),
+      );
+    },
+  );
+
   await t.test("listThemes returns theme records", async () => {
     const result = await invokeOperation(runtime, "listThemes", {
       query: {
