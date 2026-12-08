@@ -265,6 +265,37 @@ function pluginSettings(dirs, site, config) {
   return out;
 }
 
+/**
+ * A site that lists a plugin missing or not running here (a site moved between a server and the browser, or a
+ * plugin removed since): one warning per plugin in the log (spec/13 section 7a, spec/14), once per engine load.
+ * Haxcms-php writes the same words (HAXCMSPluginSystem::siteListWarnings).
+ */
+function siteListWarnings(h, site, own) {
+  const name =
+    (site.manifest &&
+      site.manifest.metadata &&
+      site.manifest.metadata.site &&
+      site.manifest.metadata.site.name) ||
+    site.name ||
+    path.basename(String(site.siteDirectory || ""));
+  for (const id of [...new Set(own || [])].sort()) {
+    const p = h.get(id);
+    let state = null;
+    if (!p) {
+      state = "not installed";
+    } else if (p.status !== "active") {
+      state = p.status || "not active";
+    } else if (Array.isArray(p.limited) && p.limited.length) {
+      state = "limited";
+    }
+    if (state) {
+      // a log entry, not an API message: it is never sent to a client
+      const text = `site ${name} lists the plugin ${id}, which is ${state} here`;
+      h.log.push({ level: "warn", plugin: "core", message: text });
+    }
+  }
+}
+
 /** The engine itself for a site or (site null) the system, cached. Requests never work on this directly. */
 async function rootHost(site, root) {
   const haxRoot = haxRootOf(root);
@@ -292,6 +323,9 @@ async function rootHost(site, root) {
       required: on.locked,
       settings: pluginSettings(dirs, site, config),
     });
+    if (site) {
+      siteListWarnings(h, site, on.own);
+    }
     state.hosts.set(key, h);
   }
   return h;
@@ -1020,6 +1054,7 @@ module.exports = {
   siteSave,
   log,
   settle,
+  siteListWarnings,
   engineAvailable,
   // for tests: `loadEngine` replaces how the engine is loaded, `engine` and `engineMissing` are what was found
   _state: state,
