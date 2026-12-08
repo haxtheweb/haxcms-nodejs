@@ -100,647 +100,705 @@ async function saveOutline(req, res) {
           }
         : null,
     };
-    const pluginChanges =
-      process.env.HAXCMS_PLUGINS !== "off" &&
-      (await pluginSystem.listening(site))
-        ? pluginSystem.outlineChanges(site.manifest.items, req.body["items"])
-        : [];
-    if (pluginChanges.length) {
-      const pre = await pluginSystem.beforeMany(
-        site,
-        "page",
-        pluginChanges,
-        pluginOpts,
-      );
-      if (pre.veto) {
-        return saveOutlineError(res, pre.veto.status || 409, pre.veto.message);
-      }
-    }
-    let original = [...site.manifest.items];
-    let originalLocationMap = {};
-    for (let originalKey in original) {
-      let originalItem = original[originalKey];
-      originalLocationMap[originalItem.id] = normalizeOutlineLocation(
-        originalItem.location,
-      );
-    }
-    let safeLocationMap = {};
-    // #3114: the manifest is updated in memory per item and written, along
-    // with the RSS / Atom / sitemap / llms.txt / search index rebuild, once
-    // per request instead of once per item. These flags track what an
-    // early error return must still flush so the persisted site.json and
-    // generated files match what per-item saving used to leave behind.
-    let manifestDirty = false;
-    let alternateFormatsDirty = false;
-    // savedItems is the array per-item saving last wrote to site.json and
-    // feedItems the array its last rebuild read. (orderTree() no longer
-    // re-sorts the manifest in place, so nothing reorders the items between
-    // pages, the same as the PHP backend.)
-    let savedItems = null;
-    let feedItems = null;
-    // Invariant: a page folder exists only for a page site.json lists.
-    // createdFolders holds the folders this request created (page id ->
-    // folder); listedItems is what site.json lists once a write of it
-    // succeeded. A failure removes every created folder site.json does not
-    // list (removeUnlistedPageFolders below).
-    const createdFolders = new Map();
-    let listedItems = null;
-    // each write is attempted once, like per-item saving: a write that fails
-    // is not retried by the error handler
-    const withItems = async (items, fn) => {
-      const live = site.manifest.items;
-      if (items) {
-        site.manifest.items = items;
-      }
-      try {
-        await fn();
-      } finally {
-        site.manifest.items = live;
-      }
-    };
-    const flushPending = async () => {
-      if (manifestDirty) {
-        manifestDirty = false;
-        try {
-          await withItems(savedItems, () => site.manifest.save(false));
-          listedItems = savedItems;
-        } catch (e) {
-          // per-item saving never rebuilt after a failed site.json write,
-          // so the feeds keep describing the site.json that is on disk
-          alternateFormatsDirty = false;
-          throw e;
+    // spec/06: the whole save is one plugin transaction (before hooks, the writes, after hooks), so
+    // transaction.after.end fires once, after the files are written. With no active plugin this is just the save.
+    return pluginSystem.operation(
+      site,
+      {
+        ...pluginOpts,
+        op: "saveOutline",
+        lockWaitedMs: req.haxSiteLockWaitedMs,
+        res,
+      },
+      async () => {
+        const pluginChanges =
+          process.env.HAXCMS_PLUGINS !== "off" &&
+          (await pluginSystem.listening(site))
+            ? pluginSystem.outlineChanges(
+                site.manifest.items,
+                req.body["items"],
+              )
+            : [];
+        if (pluginChanges.length) {
+          const pre = await pluginSystem.beforeMany(
+            site,
+            "page",
+            pluginChanges,
+            pluginOpts,
+          );
+          if (pre.veto) {
+            return saveOutlineError(
+              res,
+              pre.veto.status || 409,
+              pre.veto.message,
+            );
+          }
         }
-      }
-      if (alternateFormatsDirty) {
-        alternateFormatsDirty = false;
-        await withItems(feedItems, () => site.updateAlternateFormats());
-      }
-    };
-    let items = [...req.body["items"]];
-    // client id -> server id; no prototype, so any client id is a plain key
-    let itemMap = Object.create(null);
-    // pages this save deletes, as they were: { id, parent, order }
-    const deleted = [];
-    // ids of the pages that were locked and stay locked through this save
-    const keptLocked = new Set();
-    // page id => the trash entry its folder went to
-    const trashed = {};
-    let pageAlternateContentMap = {};
-    var page, bytes, cleanTitle;
-    // Security (SEC-SANITIZE): incoming theme metadata is validated against this
-    const themes = HAXCMS.getThemes();
-    // a failure part-way through must not lose what per-item saving would
-    // already have written: persist what is in memory, then fail as before
-    try {
-      // items from the POST
-      for (var key in items) {
-        let item = items[key];
-        page = site.loadNode(item.id);
-        // a page that was locked and stays locked keeps its title and
-        // content; it can still move (and get a new slug) like any page.
-        // A save that locks or unlocks a page applies the rest of its
-        // changes to it, as the outline designer showed them.
-        const keepTitle = page
-          ? isLocked(page) && lockedAfterSave(page, item)
-          : false;
-        if (keepTitle) {
-          keptLocked.add(String(page.id));
+        let original = [...site.manifest.items];
+        let originalLocationMap = {};
+        for (let originalKey in original) {
+          let originalItem = original[originalKey];
+          originalLocationMap[originalItem.id] = normalizeOutlineLocation(
+            originalItem.location,
+          );
         }
-        // an existing page keeps the slug it has unless this save changes
-        // its title or its parent (haxtheweb/issues#3466): outline-designer
-        // sends every page, and regenerating untouched pages' slugs from
-        // their titles changed addresses nobody asked to change
-        const previousState = page
-          ? {
-              title: typeof page.title === "string" ? page.title : "",
-              parent: String(parentOf(page) == null ? "" : parentOf(page)),
-              slug: typeof page.slug === "string" ? page.slug : "",
+        let safeLocationMap = {};
+        // #3114: the manifest is updated in memory per item and written, along
+        // with the RSS / Atom / sitemap / llms.txt / search index rebuild, once
+        // per request instead of once per item. These flags track what an
+        // early error return must still flush so the persisted site.json and
+        // generated files match what per-item saving used to leave behind.
+        let manifestDirty = false;
+        let alternateFormatsDirty = false;
+        // savedItems is the array per-item saving last wrote to site.json and
+        // feedItems the array its last rebuild read. (orderTree() no longer
+        // re-sorts the manifest in place, so nothing reorders the items between
+        // pages, the same as the PHP backend.)
+        let savedItems = null;
+        let feedItems = null;
+        // Invariant: a page folder exists only for a page site.json lists.
+        // createdFolders holds the folders this request created (page id ->
+        // folder); listedItems is what site.json lists once a write of it
+        // succeeded. A failure removes every created folder site.json does not
+        // list (removeUnlistedPageFolders below).
+        const createdFolders = new Map();
+        let listedItems = null;
+        // each write is attempted once, like per-item saving: a write that fails
+        // is not retried by the error handler
+        const withItems = async (items, fn) => {
+          const live = site.manifest.items;
+          if (items) {
+            site.manifest.items = items;
+          }
+          try {
+            await fn();
+          } finally {
+            site.manifest.items = live;
+          }
+        };
+        const flushPending = async () => {
+          if (manifestDirty) {
+            manifestDirty = false;
+            try {
+              await withItems(savedItems, () => site.manifest.save(false));
+              listedItems = savedItems;
+            } catch (e) {
+              // per-item saving never rebuilt after a failed site.json write,
+              // so the feeds keep describing the site.json that is on disk
+              alternateFormatsDirty = false;
+              throw e;
             }
-          : null;
-        // get a fake item of the existing
-        if (!page) {
-          page = HAXCMS.outlineSchema.newItem();
-          // we don't trust the front end UUID if it wasn't existing already
-          itemMap[item.id] = page.id;
-        }
-        // set a title if we have one
-        if (item.title != "" && item.title && !keepTitle) {
-          // Security (SEC-SANITIZE): titles are plain text, same as saveNode
-          const plainTitle = toPlainText(item.title);
-          if (plainTitle !== "") {
-            // the text "null" or only white space is no title
-            // stored without leading or trailing white space
-            page.title = isBlankPageTitle(plainTitle)
-              ? DEFAULT_PAGE_TITLE
-              : plainTitle.trim();
           }
-        }
-        // description belongs to the JSON Outline Schema item; same handling
-        // as the setDescription node operation
-        if (typeof item.description === "string") {
-          page.description =
-            item.description === "" ? "" : stripTags(item.description);
-        }
-        cleanTitle = HAXCMS.cleanTitle(page.title);
-        if (item.parent == null) {
-          page.parent = null;
-          page.indent = 0;
-        } else {
-          // check the item map as backend dictates unique ID
-          if (typeof itemMap[item.parent] !== "undefined") {
-            page.parent = itemMap[item.parent];
-          } else {
-            // set to the parent id
-            page.parent = item.parent;
+          if (alternateFormatsDirty) {
+            alternateFormatsDirty = false;
+            await withItems(feedItems, () => site.updateAlternateFormats());
           }
-          // move it one indentation below the parent; this can be changed later if desired
-          page.indent = item.indent;
-        }
-        if (typeof item.order !== "undefined") {
-          page.order = parseInt(item.order);
-        } else {
-          page.order = parseInt(key);
-        }
-        // location is backend-controlled to prevent arbitrary writes
-        if (originalLocationMap[page.id]) {
-          page.location = originalLocationMap[page.id];
-        } else {
-          // generate a logical page slug
-          page.location = "pages/" + page.id + "/index.html";
-        }
-        // Check for per-page overridePathauto flag
-        let overridePathauto = false;
-        if (item.metadata && item.metadata.overridePathauto === true) {
-          overridePathauto = true;
-        }
-        let pathautoEnabled = isPathautoEnabled(site);
-        const slugUnchanged =
-          previousState !== null &&
-          previousState.slug !== "" &&
-          previousState.title === String(page.title) &&
-          previousState.parent ===
-            String(parentOf(page) == null ? "" : parentOf(page));
-        // Determine slug based on pathauto and overridePathauto
-        if (slugUnchanged && pathautoEnabled && !overridePathauto) {
-          // nothing that builds the address changed: keep it
-          page.slug = previousState.slug;
-        } else if (pathautoEnabled && !overridePathauto) {
-          // Pathauto is on and user has not overridden: auto-generate from title
-          page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
-        } else {
-          // Pathauto is off, or user has overridden: use client-provided slug or generate from title
-          if (typeof item.slug !== "undefined" && item.slug != "") {
-            page.slug = normalizeOutlineSlug(site, item.slug, page, false);
-          } else {
-            page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
-          }
-        }
-        // verify this exists, front end could have set what they wanted
-        // or it could have just been renamed
-        // if it doesn't exist currently make sure the name is unique
-        let tmpLoad = site.loadNode(page.id);
-        if (!tmpLoad) {
-          await copyPageBoilerplate(site, page, createdFolders);
-          pageAlternateContentMap[page.id] = "";
-        }
-        // this would imply existing item, lets see if it moved or needs moved
-        else {
-          let moved = false;
-          for (var moveKey in original) {
-            let tmpItem = original[moveKey];
-            // see if this is something moving as opposed to brand new
-            if (tmpItem.id == page.id && tmpItem.slug != "") {
-              // core support for automatically managing paths to make them nice
-              if (slugUnchanged && pathautoEnabled && !overridePathauto) {
-                moved = true;
-              } else if (pathautoEnabled && !overridePathauto) {
-                moved = true;
-                page.slug = normalizeOutlineSlug(
-                  site,
-                  HAXCMS.cleanTitle(page.title),
-                  page,
-                  true,
-                );
-              } else if (tmpItem.slug != page.slug) {
-                moved = true;
-                page.slug = normalizeOutlineSlug(site, page.slug, page, false);
+        };
+        let items = [...req.body["items"]];
+        // client id -> server id; no prototype, so any client id is a plain key
+        let itemMap = Object.create(null);
+        // pages this save deletes, as they were: { id, parent, order }
+        const deleted = [];
+        // ids of the pages that were locked and stay locked through this save
+        const keptLocked = new Set();
+        // page id => the trash entry its folder went to
+        const trashed = {};
+        let pageAlternateContentMap = {};
+        var page, bytes, cleanTitle;
+        // Security (SEC-SANITIZE): incoming theme metadata is validated against this
+        const themes = HAXCMS.getThemes();
+        // a failure part-way through must not lose what per-item saving would
+        // already have written: persist what is in memory, then fail as before
+        try {
+          // items from the POST
+          for (var key in items) {
+            let item = items[key];
+            page = site.loadNode(item.id);
+            // a page that was locked and stays locked keeps its title and
+            // content; it can still move (and get a new slug) like any page.
+            // A save that locks or unlocks a page applies the rest of its
+            // changes to it, as the outline designer showed them.
+            const keepTitle = page
+              ? isLocked(page) && lockedAfterSave(page, item)
+              : false;
+            if (keepTitle) {
+              keptLocked.add(String(page.id));
+            }
+            // an existing page keeps the slug it has unless this save changes
+            // its title or its parent (haxtheweb/issues#3466): outline-designer
+            // sends every page, and regenerating untouched pages' slugs from
+            // their titles changed addresses nobody asked to change
+            const previousState = page
+              ? {
+                  title: typeof page.title === "string" ? page.title : "",
+                  parent: String(parentOf(page) == null ? "" : parentOf(page)),
+                  slug: typeof page.slug === "string" ? page.slug : "",
+                }
+              : null;
+            // get a fake item of the existing
+            if (!page) {
+              page = HAXCMS.outlineSchema.newItem();
+              // we don't trust the front end UUID if it wasn't existing already
+              itemMap[item.id] = page.id;
+            }
+            // set a title if we have one
+            if (item.title != "" && item.title && !keepTitle) {
+              // Security (SEC-SANITIZE): titles are plain text, same as saveNode
+              const plainTitle = toPlainText(item.title);
+              if (plainTitle !== "") {
+                // the text "null" or only white space is no title
+                // stored without leading or trailing white space
+                page.title = isBlankPageTitle(plainTitle)
+                  ? DEFAULT_PAGE_TITLE
+                  : plainTitle.trim();
               }
             }
+            // description belongs to the JSON Outline Schema item; same handling
+            // as the setDescription node operation
+            if (typeof item.description === "string") {
+              page.description =
+                item.description === "" ? "" : stripTags(item.description);
+            }
+            cleanTitle = HAXCMS.cleanTitle(page.title);
+            if (item.parent == null) {
+              page.parent = null;
+              page.indent = 0;
+            } else {
+              // check the item map as backend dictates unique ID
+              if (typeof itemMap[item.parent] !== "undefined") {
+                page.parent = itemMap[item.parent];
+              } else {
+                // set to the parent id
+                page.parent = item.parent;
+              }
+              // move it one indentation below the parent; this can be changed later if desired
+              page.indent = item.indent;
+            }
+            if (typeof item.order !== "undefined") {
+              page.order = parseInt(item.order);
+            } else {
+              page.order = parseInt(key);
+            }
+            // location is backend-controlled to prevent arbitrary writes
+            if (originalLocationMap[page.id]) {
+              page.location = originalLocationMap[page.id];
+            } else {
+              // generate a logical page slug
+              page.location = "pages/" + page.id + "/index.html";
+            }
+            // Check for per-page overridePathauto flag
+            let overridePathauto = false;
+            if (item.metadata && item.metadata.overridePathauto === true) {
+              overridePathauto = true;
+            }
+            let pathautoEnabled = isPathautoEnabled(site);
+            const slugUnchanged =
+              previousState !== null &&
+              previousState.slug !== "" &&
+              previousState.title === String(page.title) &&
+              previousState.parent ===
+                String(parentOf(page) == null ? "" : parentOf(page));
+            // Determine slug based on pathauto and overridePathauto
+            if (slugUnchanged && pathautoEnabled && !overridePathauto) {
+              // nothing that builds the address changed: keep it
+              page.slug = previousState.slug;
+            } else if (pathautoEnabled && !overridePathauto) {
+              // Pathauto is on and user has not overridden: auto-generate from title
+              page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
+            } else {
+              // Pathauto is off, or user has overridden: use client-provided slug or generate from title
+              if (typeof item.slug !== "undefined" && item.slug != "") {
+                page.slug = normalizeOutlineSlug(site, item.slug, page, false);
+              } else {
+                page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
+              }
+            }
+            // verify this exists, front end could have set what they wanted
+            // or it could have just been renamed
+            // if it doesn't exist currently make sure the name is unique
+            let tmpLoad = site.loadNode(page.id);
+            if (!tmpLoad) {
+              await copyPageBoilerplate(site, page, createdFolders);
+              pageAlternateContentMap[page.id] = "";
+            }
+            // this would imply existing item, lets see if it moved or needs moved
+            else {
+              let moved = false;
+              for (var moveKey in original) {
+                let tmpItem = original[moveKey];
+                // see if this is something moving as opposed to brand new
+                if (tmpItem.id == page.id && tmpItem.slug != "") {
+                  // core support for automatically managing paths to make them nice
+                  if (slugUnchanged && pathautoEnabled && !overridePathauto) {
+                    moved = true;
+                  } else if (pathautoEnabled && !overridePathauto) {
+                    moved = true;
+                    page.slug = normalizeOutlineSlug(
+                      site,
+                      HAXCMS.cleanTitle(page.title),
+                      page,
+                      true,
+                    );
+                  } else if (tmpItem.slug != page.slug) {
+                    moved = true;
+                    page.slug = normalizeOutlineSlug(
+                      site,
+                      page.slug,
+                      page,
+                      false,
+                    );
+                  }
+                }
+              }
+              // it wasn't moved and it doesn't exist... let's fix that
+              // this is beyond an edge case
+              if (
+                !moved &&
+                !fs.existsSync(site.siteDirectory + "/" + page.location)
+              ) {
+                let pAuto = pathautoEnabled && !overridePathauto;
+                let tmpTitle = normalizeOutlineSlug(
+                  site,
+                  cleanTitle,
+                  page,
+                  pAuto,
+                );
+                page.location = "pages/" + page.id + "/index.html";
+                page.slug = tmpTitle;
+                await copyPageBoilerplate(site, page, createdFolders);
+                pageAlternateContentMap[page.id] = "";
+              }
+            }
+            if (typeof page.slug !== "string" || page.slug == "") {
+              page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
+            }
+            safeLocationMap[page.id] = page.location;
+            // check for any metadata keys that did come over
+            // Security (SEC-SANITIZE): per-field sanitisation (same rules as
+            // saveNode) instead of copying every client-supplied key verbatim
+            applyPageMetadata(page, item.metadata, { themes: themes });
+            // safety check for new things
+            if (typeof page.metadata.created === "undefined") {
+              page.metadata.created = Math.floor(Date.now() / 1000);
+              page.metadata.images = [];
+              page.metadata.videos = [];
+            }
+            // always update at this time
+            page.metadata.updated = Math.floor(Date.now() / 1000);
+            let tmp = site.loadNode(page.id);
+            if (tmp) {
+              await site.updateNode(page, false);
+              alternateFormatsDirty = true;
+            } else {
+              site.manifest.addItem(page);
+            }
+            manifestDirty = true;
+            // what per-item saving had just written to site.json (and, for an
+            // existing page, what its rebuild then read)
+            savedItems = site.manifest.items.slice();
+            if (tmp) {
+              feedItems = savedItems;
+            }
           }
-          // it wasn't moved and it doesn't exist... let's fix that
-          // this is beyond an edge case
-          if (
-            !moved &&
-            !fs.existsSync(site.siteDirectory + "/" + page.location)
-          ) {
-            let pAuto = pathautoEnabled && !overridePathauto;
-            let tmpTitle = normalizeOutlineSlug(site, cleanTitle, page, pAuto);
-            page.location = "pages/" + page.id + "/index.html";
-            page.slug = tmpTitle;
-            await copyPageBoilerplate(site, page, createdFolders);
-            pageAlternateContentMap[page.id] = "";
+          // a page's address is built from its ancestors' as they were when the
+          // page was processed. A save that lists a page before an ancestor it
+          // renames or moves leaves that page under the ancestor's old address:
+          // re-slug those, top-down. outline-designer sends parents first, so
+          // its saves have nothing stale here and are written as before.
+          if (isPathautoEnabled(site)) {
+            const sentIds = new Set(
+              req.body["items"].map((sent) =>
+                String(
+                  typeof itemMap[sent.id] !== "undefined"
+                    ? itemMap[sent.id]
+                    : sent.id,
+                ),
+              ),
+            );
+            const live = site.manifest.items;
+            const depthOf = (item) => {
+              let depth = 0;
+              const seen = new Set([String(item.id)]);
+              let up = item;
+              while (
+                up.parent != null &&
+                up.parent !== "" &&
+                (up = site.loadNode(up.parent)) &&
+                !seen.has(String(up.id))
+              ) {
+                seen.add(String(up.id));
+                depth++;
+              }
+              return depth;
+            };
+            live
+              .filter((item) => item && sentIds.has(String(item.id)))
+              .map((item, position) => ({
+                item,
+                position,
+                depth: depthOf(item),
+              }))
+              .sort((x, y) => x.depth - y.depth || x.position - y.position)
+              .forEach((entry) => {
+                if (hasStaleAncestorSlug(site, entry.item)) {
+                  reslugPageAndBranch(site, entry.item, live);
+                }
+              });
           }
-        }
-        if (typeof page.slug !== "string" || page.slug == "") {
-          page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
-        }
-        safeLocationMap[page.id] = page.location;
-        // check for any metadata keys that did come over
-        // Security (SEC-SANITIZE): per-field sanitisation (same rules as
-        // saveNode) instead of copying every client-supplied key verbatim
-        applyPageMetadata(page, item.metadata, { themes: themes });
-        // safety check for new things
-        if (typeof page.metadata.created === "undefined") {
-          page.metadata.created = Math.floor(Date.now() / 1000);
-          page.metadata.images = [];
-          page.metadata.videos = [];
-        }
-        // always update at this time
-        page.metadata.updated = Math.floor(Date.now() / 1000);
-        let tmp = site.loadNode(page.id);
-        if (tmp) {
-          await site.updateNode(page, false);
-          alternateFormatsDirty = true;
-        } else {
-          site.manifest.addItem(page);
-        }
-        manifestDirty = true;
-        // what per-item saving had just written to site.json (and, for an
-        // existing page, what its rebuild then read)
-        savedItems = site.manifest.items.slice();
-        if (tmp) {
-          feedItems = savedItems;
-        }
-      }
-      // a page's address is built from its ancestors' as they were when the
-      // page was processed. A save that lists a page before an ancestor it
-      // renames or moves leaves that page under the ancestor's old address:
-      // re-slug those, top-down. outline-designer sends parents first, so
-      // its saves have nothing stale here and are written as before.
-      if (isPathautoEnabled(site)) {
-        const sentIds = new Set(
-          req.body["items"].map((sent) =>
-            String(
+          // siblings that share an order are told apart by their position in
+          // the manifest; keep the order the request sent them in (the order the
+          // outline showed), so a tie never depends on how the save ran. Only
+          // tied siblings move, and only between the slots they already hold:
+          // every other page keeps the position per-item saving left it in, so
+          // saves without ties write exactly what they always did
+          const requested = new Map();
+          req.body["items"].forEach((sent, position) => {
+            const id =
               typeof itemMap[sent.id] !== "undefined"
                 ? itemMap[sent.id]
-                : sent.id,
-            ),
-          ),
-        );
-        const live = site.manifest.items;
-        const depthOf = (item) => {
+                : sent.id;
+            if (!requested.has(id)) {
+              requested.set(id, position);
+            }
+          });
+          const tied = new Map();
+          site.manifest.items.forEach((manifestItem, position) => {
+            const key =
+              String(manifestItem.parent == null ? "" : manifestItem.parent) +
+              "\u0000" +
+              String(manifestItem.order);
+            if (!tied.has(key)) {
+              tied.set(key, []);
+            }
+            tied.get(key).push(position);
+          });
+          const reordered = site.manifest.items.slice();
+          tied.forEach((slots) => {
+            // pages the request did not send keep their slot
+            const sentSlots = slots.filter((slot) =>
+              requested.has(site.manifest.items[slot].id),
+            );
+            if (sentSlots.length < 2) {
+              return;
+            }
+            const group = sentSlots.map((slot) => site.manifest.items[slot]);
+            group.sort((a, b) => requested.get(a.id) - requested.get(b.id));
+            sentSlots.forEach((slot, k) => {
+              reordered[slot] = group[k];
+            });
+          });
+          // in place: anything holding the manifest's items array keeps seeing it
+          reordered.forEach((manifestItem, position) => {
+            site.manifest.items[position] = manifestItem;
+          });
+          // checkpoint: write the structure once here. Saving per item had
+          // written all of it by this point, so a failure in the content or
+          // delete phase below leaves the same site.json behind as before
+          await flushPending();
+          // process any duplicate / contents requests we had now that structure is sane
+          // including potentially duplication of material from something
+          // we are about to act on and now that we have the map
+          items = [...req.body["items"]];
+          for (let dupKey in items) {
+            let item = items[dupKey];
+            // load the item, or the item as built out of the itemMap
+            // since we reset the UUID on creation
+            page = site.loadNode(item.id);
+            if (!page) {
+              page = site.loadNode(itemMap[item.id]);
+            }
+            if (!page) {
+              await flushPending();
+              return saveOutlineError(res, 400, "invalid page reference");
+            }
+            let expectedLocation = safeLocationMap[page.id];
+            if (!expectedLocation) {
+              expectedLocation = normalizeOutlineLocation(page.location);
+            }
+            if (!expectedLocation) {
+              await flushPending();
+              return saveOutlineError(res, 400, "invalid page location");
+            }
+            // location is backend-controlled based on page id, ignore client input
+            if (!getValidatedWritePath(site.siteDirectory, expectedLocation)) {
+              await flushPending();
+              return saveOutlineError(res, 400, "invalid write target");
+            }
+            page.location = expectedLocation;
+            // a page that was locked before this save and is still locked after
+            // it keeps its content
+            const keepContent = keptLocked.has(String(page.id));
+            let alternateContent = "";
+            let shouldWriteAlternate = false;
+            if (typeof pageAlternateContentMap[page.id] !== "undefined") {
+              shouldWriteAlternate = true;
+            }
+            if (typeof item.duplicate !== "undefined" && !keepContent) {
+              let nodeToDuplicate = site.loadNode(item.duplicate);
+              // load the node we are duplicating with support for the same map needed for page loading
+              if (!nodeToDuplicate) {
+                nodeToDuplicate = site.loadNode(itemMap[item.duplicate]);
+              }
+              if (!nodeToDuplicate) {
+                await flushPending();
+                return saveOutlineError(res, 400, "invalid duplicate source");
+              }
+              let content = await site.getPageContent(nodeToDuplicate);
+              if (!isLikelyHtmlContent(content)) {
+                await flushPending();
+                return saveOutlineError(res, 400, "invalid duplicate content");
+              }
+              // write it to the file system
+              alternateContent = sanitizeHTMLForStorage(content);
+              bytes = await page.writeLocation(
+                alternateContent,
+                site.siteDirectory,
+              );
+              if (bytes === false) {
+                await flushPending();
+                return saveOutlineError(res, 500, "failed to write");
+              }
+              shouldWriteAlternate = true;
+            }
+            // contents that were shipped across, and not null, take priority over a dup request
+            if (
+              !keepContent &&
+              typeof item.contents !== "undefined" &&
+              item.contents &&
+              item.contents != ""
+            ) {
+              if (!isLikelyHtmlContent(item.contents)) {
+                await flushPending();
+                return saveOutlineError(res, 400, "invalid page contents");
+              }
+              // write it to the file system
+              alternateContent = sanitizeHTMLForStorage(item.contents);
+              bytes = await page.writeLocation(
+                alternateContent,
+                site.siteDirectory,
+              );
+              if (bytes === false) {
+                await flushPending();
+                return saveOutlineError(res, 500, "failed to write");
+              }
+              shouldWriteAlternate = true;
+            }
+            if (shouldWriteAlternate) {
+              site.writePageAlternateFormats(page, alternateContent);
+            }
+            // #3043: rebuild page.metadata.files from a content path-scan so
+            // the uuid set stays in sync. If content was just written, scan that;
+            // otherwise read the current on-disk content so moved pages keep
+            // their uuid refs and legacy object-shape entries self-heal.
+            let scanContent = shouldWriteAlternate ? alternateContent : "";
+            if (
+              scanContent === "" &&
+              site &&
+              typeof site.getPageContent === "function"
+            ) {
+              try {
+                scanContent = String((await site.getPageContent(page)) || "");
+              } catch {
+                scanContent = "";
+              }
+            }
+            await FileContentScanner.rebuildPageFilesUuids(
+              site,
+              page,
+              scanContent,
+            );
+          }
+          items = [...req.body["items"]];
+          // now, we can finally delete as content operations have finished
+          // (each deleted page as it was, for its children: see below)
+          for (let delKey in items) {
+            let item = items[delKey];
+            // verify if we were told to delete this item via flag not in the real spec
+            if (typeof item.delete !== "undefined" && item.delete === true) {
+              // load the item, or the item as built out of the itemMap
+              // since we reset the UUID on creation
+              page = site.loadNode(item.id);
+              if (!page) {
+                page = site.loadNode(itemMap[item.id]);
+              }
+              deleted.push({
+                id: page.id,
+                parent: page.parent,
+                order: page.order,
+              });
+              // its folder goes to the site's trash first and comes back if the
+              // outline cannot be saved (haxtheweb/issues#3466). A folder that
+              // cannot be moved leaves the page where it was, as before.
+              const folder = siteTrash.pageFolder(
+                site,
+                page,
+                site.manifest.items,
+              );
+              let trashId = null;
+              try {
+                trashId = siteTrash.trashPage(
+                  site,
+                  page,
+                  "saveOutline",
+                  site.manifest.items,
+                  activeUserName,
+                );
+              } catch {
+                trashId = null;
+              }
+              try {
+                await site.deleteNode(page);
+              } catch (deleteError) {
+                if (trashId !== null) {
+                  siteTrash.undoTrashPage(site, trashId, folder);
+                }
+                throw deleteError;
+              }
+              if (trashId !== null) {
+                trashed[String(page.id)] = trashId;
+              }
+              await site.gitCommit(
+                "Page deleted: " + page.title + " (" + page.id + ")",
+              );
+            }
+          }
+        } catch (e) {
+          try {
+            await flushPending();
+          } catch {
+            // the original failure is the one to report
+          }
+          removeUnlistedPageFolders(
+            site,
+            createdFolders,
+            listedItems === null ? original : listedItems,
+          );
+          throw e;
+        }
+        await site.manifest.save();
+        // a deleted page's children that this save keeps move up one level,
+        // into its place, with addresses and depths to match. outline-designer
+        // deletes a page's whole branch, so its saves leave no such children
+        // and are written exactly as before. A deleted page inside another
+        // deleted page hands its children on, so they end up under the nearest
+        // page that is kept.
+        // innermost first: a deleted page's children reach its deleted parent
+        // before that parent hands all of its children on, once
+        const deletedIds = new Set(deleted.map((d) => String(d.id)));
+        const deletedById = new Map(deleted.map((d) => [String(d.id), d]));
+        const nesting = (d) => {
           let depth = 0;
-          const seen = new Set([String(item.id)]);
-          let up = item;
+          const seen = new Set([String(d.id)]);
+          let p = d.parent;
           while (
-            up.parent != null &&
-            up.parent !== "" &&
-            (up = site.loadNode(up.parent)) &&
-            !seen.has(String(up.id))
+            p !== null &&
+            p !== undefined &&
+            deletedIds.has(String(p)) &&
+            !seen.has(String(p))
           ) {
-            seen.add(String(up.id));
+            seen.add(String(p));
             depth++;
+            p = deletedById.get(String(p)).parent;
           }
           return depth;
         };
-        live
-          .filter((item) => item && sentIds.has(String(item.id)))
-          .map((item, position) => ({ item, position, depth: depthOf(item) }))
-          .sort((x, y) => x.depth - y.depth || x.position - y.position)
+        let adopted = [];
+        deleted
+          .map((d, position) => ({ d, position, depth: nesting(d) }))
+          .sort((x, y) => y.depth - x.depth || x.position - y.position)
           .forEach((entry) => {
-            if (hasStaleAncestorSlug(site, entry.item)) {
-              reslugPageAndBranch(site, entry.item, live);
-            }
+            adopted = adopted.concat(
+              adoptChildren(site.manifest.items, entry.d),
+            );
           });
-      }
-      // siblings that share an order are told apart by their position in
-      // the manifest; keep the order the request sent them in (the order the
-      // outline showed), so a tie never depends on how the save ran. Only
-      // tied siblings move, and only between the slots they already hold:
-      // every other page keeps the position per-item saving left it in, so
-      // saves without ties write exactly what they always did
-      const requested = new Map();
-      req.body["items"].forEach((sent, position) => {
-        const id =
-          typeof itemMap[sent.id] !== "undefined" ? itemMap[sent.id] : sent.id;
-        if (!requested.has(id)) {
-          requested.set(id, position);
-        }
-      });
-      const tied = new Map();
-      site.manifest.items.forEach((manifestItem, position) => {
-        const key =
-          String(manifestItem.parent == null ? "" : manifestItem.parent) +
-          "\u0000" +
-          String(manifestItem.order);
-        if (!tied.has(key)) {
-          tied.set(key, []);
-        }
-        tied.get(key).push(position);
-      });
-      const reordered = site.manifest.items.slice();
-      tied.forEach((slots) => {
-        // pages the request did not send keep their slot
-        const sentSlots = slots.filter((slot) =>
-          requested.has(site.manifest.items[slot].id),
-        );
-        if (sentSlots.length < 2) {
-          return;
-        }
-        const group = sentSlots.map((slot) => site.manifest.items[slot]);
-        group.sort((a, b) => requested.get(a.id) - requested.get(b.id));
-        sentSlots.forEach((slot, k) => {
-          reordered[slot] = group[k];
-        });
-      });
-      // in place: anything holding the manifest's items array keeps seeing it
-      reordered.forEach((manifestItem, position) => {
-        site.manifest.items[position] = manifestItem;
-      });
-      // checkpoint: write the structure once here. Saving per item had
-      // written all of it by this point, so a failure in the content or
-      // delete phase below leaves the same site.json behind as before
-      await flushPending();
-      // process any duplicate / contents requests we had now that structure is sane
-      // including potentially duplication of material from something
-      // we are about to act on and now that we have the map
-      items = [...req.body["items"]];
-      for (let dupKey in items) {
-        let item = items[dupKey];
-        // load the item, or the item as built out of the itemMap
-        // since we reset the UUID on creation
-        page = site.loadNode(item.id);
-        if (!page) {
-          page = site.loadNode(itemMap[item.id]);
-        }
-        if (!page) {
-          await flushPending();
-          return saveOutlineError(res, 400, "invalid page reference");
-        }
-        let expectedLocation = safeLocationMap[page.id];
-        if (!expectedLocation) {
-          expectedLocation = normalizeOutlineLocation(page.location);
-        }
-        if (!expectedLocation) {
-          await flushPending();
-          return saveOutlineError(res, 400, "invalid page location");
-        }
-        // location is backend-controlled based on page id, ignore client input
-        if (!getValidatedWritePath(site.siteDirectory, expectedLocation)) {
-          await flushPending();
-          return saveOutlineError(res, 400, "invalid write target");
-        }
-        page.location = expectedLocation;
-        // a page that was locked before this save and is still locked after
-        // it keeps its content
-        const keepContent = keptLocked.has(String(page.id));
-        let alternateContent = "";
-        let shouldWriteAlternate = false;
-        if (typeof pageAlternateContentMap[page.id] !== "undefined") {
-          shouldWriteAlternate = true;
-        }
-        if (typeof item.duplicate !== "undefined" && !keepContent) {
-          let nodeToDuplicate = site.loadNode(item.duplicate);
-          // load the node we are duplicating with support for the same map needed for page loading
-          if (!nodeToDuplicate) {
-            nodeToDuplicate = site.loadNode(itemMap[item.duplicate]);
+        if (adopted.length > 0) {
+          const live = site.manifest.items;
+          const seenAdopted = new Set();
+          for (let a = 0; a < adopted.length; a++) {
+            if (seenAdopted.has(adopted[a].id)) {
+              continue;
+            }
+            seenAdopted.add(adopted[a].id);
+            reslugPageAndBranch(site, adopted[a], live);
           }
-          if (!nodeToDuplicate) {
-            await flushPending();
-            return saveOutlineError(res, 400, "invalid duplicate source");
-          }
-          let content = await site.getPageContent(nodeToDuplicate);
-          if (!isLikelyHtmlContent(content)) {
-            await flushPending();
-            return saveOutlineError(res, 400, "invalid duplicate content");
-          }
-          // write it to the file system
-          alternateContent = sanitizeHTMLForStorage(content);
-          bytes = await page.writeLocation(
-            alternateContent,
-            site.siteDirectory,
-          );
-          if (bytes === false) {
-            await flushPending();
-            return saveOutlineError(res, 500, "failed to write");
-          }
-          shouldWriteAlternate = true;
+          syncIndentToDepth(live);
+          await site.manifest.save();
+          // the feeds follow, as the orphan rescue below does, so a failure in
+          // the managed files rebuild leaves feeds that match site.json
+          await site.updateAlternateFormats();
         }
-        // contents that were shipped across, and not null, take priority over a dup request
-        if (
-          !keepContent &&
-          typeof item.contents !== "undefined" &&
-          item.contents &&
-          item.contents != ""
-        ) {
-          if (!isLikelyHtmlContent(item.contents)) {
-            await flushPending();
-            return saveOutlineError(res, 400, "invalid page contents");
-          }
-          // write it to the file system
-          alternateContent = sanitizeHTMLForStorage(item.contents);
-          bytes = await page.writeLocation(
-            alternateContent,
-            site.siteDirectory,
-          );
-          if (bytes === false) {
-            await flushPending();
-            return saveOutlineError(res, 500, "failed to write");
-          }
-          shouldWriteAlternate = true;
-        }
-        if (shouldWriteAlternate) {
-          site.writePageAlternateFormats(page, alternateContent);
-        }
-        // #3043: rebuild page.metadata.files from a content path-scan so
-        // the uuid set stays in sync. If content was just written, scan that;
-        // otherwise read the current on-disk content so moved pages keep
-        // their uuid refs and legacy object-shape entries self-heal.
-        let scanContent = shouldWriteAlternate ? alternateContent : "";
-        if (
-          scanContent === "" &&
-          site &&
-          typeof site.getPageContent === "function"
-        ) {
-          try {
-            scanContent = String((await site.getPageContent(page)) || "");
-          } catch {
-            scanContent = "";
-          }
-        }
-        await FileContentScanner.rebuildPageFilesUuids(site, page, scanContent);
-      }
-      items = [...req.body["items"]];
-      // now, we can finally delete as content operations have finished
-      // (each deleted page as it was, for its children: see below)
-      for (let delKey in items) {
-        let item = items[delKey];
-        // verify if we were told to delete this item via flag not in the real spec
-        if (typeof item.delete !== "undefined" && item.delete === true) {
-          // load the item, or the item as built out of the itemMap
-          // since we reset the UUID on creation
+        // now, we need to look for orphans if we deleted anything
+        let orphanCheck = [...site.manifest.items];
+        // per-item saving rebuilt (and so sorted) after every rescued orphan
+        let orphanFeedItems = null;
+        for (let orKey in orphanCheck) {
+          let item = orphanCheck[orKey];
+          // just to be safe..
           page = site.loadNode(item.id);
-          if (!page) {
-            page = site.loadNode(itemMap[item.id]);
+          if (page && page.parent != null) {
+            let parentPage = site.loadNode(page.parent);
+            // ensure that parent is valid to rescue orphan items
+            if (!parentPage) {
+              page.parent = null;
+              // force to bottom of things while still being in old order if lots of things got axed
+              page.order =
+                parseInt(page.order) + site.manifest.items.length - 1;
+              // in memory only: the save and rebuild below cover every orphan
+              await site.updateNode(page, false);
+              orphanFeedItems = site.manifest.items.slice();
+            }
           }
-          deleted.push({ id: page.id, parent: page.parent, order: page.order });
-          // its folder goes to the site's trash first and comes back if the
-          // outline cannot be saved (haxtheweb/issues#3466). A folder that
-          // cannot be moved leaves the page where it was, as before.
-          const folder = siteTrash.pageFolder(site, page, site.manifest.items);
-          let trashId = null;
+        }
+        // the feeds as the last orphan's rebuild left them, so a failure in the
+        // managed files rebuild below leaves the same feeds per-item saving did
+        if (orphanFeedItems) {
+          await withItems(orphanFeedItems, () => site.updateAlternateFormats());
+        }
+        site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
+        await site.manifest.save();
+        // rebuild managed files after manifest changes that may affect generated output
+        await site.rebuildManagedFiles();
+        await site.gitCommit("Managed files updated");
+        // update alt formats like rss as we did massive changes
+        await site.updateAlternateFormats();
+        await site.gitCommit("Outline updated in bulk");
+        // DRAFT plugin platform: the page after hooks, with each page as it was stored (a new page under its server id),
+        // in the save's transaction
+        if (pluginChanges.length) {
           try {
-            trashId = siteTrash.trashPage(
+            await pluginSystem.afterMany(
               site,
-              page,
-              "saveOutline",
-              site.manifest.items,
-              activeUserName,
+              "page",
+              pluginChanges.map((c) => {
+                if (c.op === "delete") {
+                  return c;
+                }
+                const stored = site.loadNode(
+                  itemMap[c.record.id] || c.record.id,
+                );
+                return stored
+                  ? { ...c, record: JSON.parse(JSON.stringify(stored)) }
+                  : c;
+              }),
+              pluginOpts,
             );
           } catch {
-            trashId = null;
+            // the outline is saved; a plugin failing afterwards never turns that into an error
           }
-          try {
-            await site.deleteNode(page);
-          } catch (deleteError) {
-            if (trashId !== null) {
-              siteTrash.undoTrashPage(site, trashId, folder);
-            }
-            throw deleteError;
-          }
-          if (trashId !== null) {
-            trashed[String(page.id)] = trashId;
-          }
-          await site.gitCommit(
-            "Page deleted: " + page.title + " (" + page.id + ")",
-          );
         }
-      }
-    } catch (e) {
-      try {
-        await flushPending();
-      } catch {
-        // the original failure is the one to report
-      }
-      removeUnlistedPageFolders(
-        site,
-        createdFolders,
-        listedItems === null ? original : listedItems,
-      );
-      throw e;
-    }
-    await site.manifest.save();
-    // a deleted page's children that this save keeps move up one level,
-    // into its place, with addresses and depths to match. outline-designer
-    // deletes a page's whole branch, so its saves leave no such children
-    // and are written exactly as before. A deleted page inside another
-    // deleted page hands its children on, so they end up under the nearest
-    // page that is kept.
-    // innermost first: a deleted page's children reach its deleted parent
-    // before that parent hands all of its children on, once
-    const deletedIds = new Set(deleted.map((d) => String(d.id)));
-    const deletedById = new Map(deleted.map((d) => [String(d.id), d]));
-    const nesting = (d) => {
-      let depth = 0;
-      const seen = new Set([String(d.id)]);
-      let p = d.parent;
-      while (
-        p !== null &&
-        p !== undefined &&
-        deletedIds.has(String(p)) &&
-        !seen.has(String(p))
-      ) {
-        seen.add(String(p));
-        depth++;
-        p = deletedById.get(String(p)).parent;
-      }
-      return depth;
-    };
-    let adopted = [];
-    deleted
-      .map((d, position) => ({ d, position, depth: nesting(d) }))
-      .sort((x, y) => y.depth - x.depth || x.position - y.position)
-      .forEach((entry) => {
-        adopted = adopted.concat(adoptChildren(site.manifest.items, entry.d));
-      });
-    if (adopted.length > 0) {
-      const live = site.manifest.items;
-      const seenAdopted = new Set();
-      for (let a = 0; a < adopted.length; a++) {
-        if (seenAdopted.has(adopted[a].id)) {
-          continue;
-        }
-        seenAdopted.add(adopted[a].id);
-        reslugPageAndBranch(site, adopted[a], live);
-      }
-      syncIndentToDepth(live);
-      await site.manifest.save();
-      // the feeds follow, as the orphan rescue below does, so a failure in
-      // the managed files rebuild leaves feeds that match site.json
-      await site.updateAlternateFormats();
-    }
-    // now, we need to look for orphans if we deleted anything
-    let orphanCheck = [...site.manifest.items];
-    // per-item saving rebuilt (and so sorted) after every rescued orphan
-    let orphanFeedItems = null;
-    for (let orKey in orphanCheck) {
-      let item = orphanCheck[orKey];
-      // just to be safe..
-      page = site.loadNode(item.id);
-      if (page && page.parent != null) {
-        let parentPage = site.loadNode(page.parent);
-        // ensure that parent is valid to rescue orphan items
-        if (!parentPage) {
-          page.parent = null;
-          // force to bottom of things while still being in old order if lots of things got axed
-          page.order = parseInt(page.order) + site.manifest.items.length - 1;
-          // in memory only: the save and rebuild below cover every orphan
-          await site.updateNode(page, false);
-          orphanFeedItems = site.manifest.items.slice();
-        }
-      }
-    }
-    // the feeds as the last orphan's rebuild left them, so a failure in the
-    // managed files rebuild below leaves the same feeds per-item saving did
-    if (orphanFeedItems) {
-      await withItems(orphanFeedItems, () => site.updateAlternateFormats());
-    }
-    site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
-    await site.manifest.save();
-    // rebuild managed files after manifest changes that may affect generated output
-    await site.rebuildManagedFiles();
-    await site.gitCommit("Managed files updated");
-    // update alt formats like rss as we did massive changes
-    await site.updateAlternateFormats();
-    await site.gitCommit("Outline updated in bulk");
-    // DRAFT plugin platform: the page after hooks, with each page as it was stored (a new page under its server id)
-    if (pluginChanges.length) {
-      try {
-        await pluginSystem.afterMany(
-          site,
-          "page",
-          pluginChanges.map((c) => {
-            if (c.op === "delete") {
-              return c;
-            }
-            const stored = site.loadNode(itemMap[c.record.id] || c.record.id);
-            return stored
-              ? { ...c, record: JSON.parse(JSON.stringify(stored)) }
-              : c;
-          }),
-          pluginOpts,
-        );
-      } catch {
-        // the outline is saved; a plugin failing afterwards never turns that into an error
-      }
-    }
-    // new items get server ids; idMap (client id -> server id) lets
-    // clients update their own references to the pages they created
-    res.json({
-      status: 200,
-      // trashed: page id => trash entry id for each page this save deleted
-      data: { items: site.manifest.items, idMap: itemMap, trashed: trashed },
-    });
+        // new items get server ids; idMap (client id -> server id) lets
+        // clients update their own references to the pages they created
+        res.json({
+          status: 200,
+          // trashed: page id => trash entry id for each page this save deleted
+          data: {
+            items: site.manifest.items,
+            idMap: itemMap,
+            trashed: trashed,
+          },
+        });
+      },
+    );
   } else {
     res
       .status(403)

@@ -2305,8 +2305,13 @@ const appReady = systemStructureContext().then((site) => {
           }
           // haxtheweb/issues#3191: commits made by this request carry its
           // actor + operationId + txn
-          const runSiteRoute = () =>
-            runCommitScopedHandler(
+          // spec/06 traces: how long this write waited for the site write lock (set as the route starts)
+          const lockAsked = Date.now();
+          const runSiteRoute = () => {
+            if (!siteWriteLock.isReadMethod(siteMethod)) {
+              req.haxSiteLockWaitedMs = Date.now() - lockAsked;
+            }
+            return runCommitScopedHandler(
               req,
               "site",
               siteMethod,
@@ -2315,6 +2320,7 @@ const appReady = systemStructureContext().then((site) => {
               res,
               next,
             );
+          };
           if (siteWriteLock.isReadMethod(siteMethod)) {
             return runSiteRoute();
           }

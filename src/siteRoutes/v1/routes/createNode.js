@@ -203,87 +203,109 @@ async function createNode(req, res) {
       });
     }
     if (hasItems) {
-      // create pages; site.json is written and the generated files rebuilt
-      // once for the whole request, not once per page (haxtheweb/issues#3248)
-      // DRAFT plugin platform: every page about to be added goes to the before hooks first, as one bulk
-      // transaction; a veto refuses the whole request before a folder is made
-      const pluginChanges = pluginsOn()
-        ? pluginSystem.outlineChanges([], nodeParams["items"])
-        : [];
-      if (pluginChanges.length) {
-        const pre = await pluginSystem.beforeMany(site, "page", pluginChanges, {
+      // spec/06: a bulk create is one plugin transaction for the request (before hooks, the writes, after hooks)
+      return pluginSystem.operation(
+        site,
+        {
           origin: "createNode",
+          op: "createNode",
           user: pluginUser(activeUserName),
-        });
-        if (pre.veto) {
-          return res.status(pre.veto.status || 409).json({
-            status: pre.veto.status || 409,
-            data: { message: pre.veto.message, plugin: pre.veto.plugin },
-          });
-        }
-      }
-      const bulk = { createdFolders: [] };
-      let added = 0;
-      try {
-        for (let i = 0; i < nodeParams["items"].length; i++) {
-          // outline-designer allows delete + confirmation but we don't have anything
-          // so instead, just don't process the thing in question if asked to delete it
-          if (
-            nodeParams["items"][i]["delete"] &&
-            nodeParams["items"][i]["delete"] == true
-          ) {
-            // do nothing
-          } else {
-            item = await site.addPage(
-              nodeParams["items"][i]["parent"],
-              nodeParams["items"][i]["title"],
-              "html",
-              // no slug: "" so addPage makes it from the title, as
-              // haxcms-php does (undefined would take its "welcome" default)
-              typeof nodeParams["items"][i]["slug"] === "string"
-                ? nodeParams["items"][i]["slug"]
-                : "",
-              nodeParams["items"][i]["id"],
-              nodeParams["items"][i]["indent"],
-              nodeParams["items"][i]["content"] ||
-                nodeParams["items"][i]["contents"] ||
-                "",
-              nodeParams["items"][i]["order"],
-              nodeParams["items"][i]["metadata"]
-                ? nodeParams["items"][i]["metadata"]
-                : null,
-              bulk,
+          lockWaitedMs: req.haxSiteLockWaitedMs,
+          res,
+        },
+        async () => {
+          // create pages; site.json is written and the generated files rebuilt
+          // once for the whole request, not once per page (haxtheweb/issues#3248)
+          // DRAFT plugin platform: every page about to be added goes to the before hooks first, as one bulk
+          // transaction; a veto refuses the whole request before a folder is made
+          const pluginChanges = pluginsOn()
+            ? pluginSystem.outlineChanges([], nodeParams["items"])
+            : [];
+          if (pluginChanges.length) {
+            const pre = await pluginSystem.beforeMany(
+              site,
+              "page",
+              pluginChanges,
+              {
+                origin: "createNode",
+                user: pluginUser(activeUserName),
+              },
             );
-            added++;
+            if (pre.veto) {
+              return res.status(pre.veto.status || 409).json({
+                status: pre.veto.status || 409,
+                data: { message: pre.veto.message, plugin: pre.veto.plugin },
+              });
+            }
           }
-        }
-      } catch (e) {
-        // a page failed part way: keep the pages added before it, as the
-        // per-page writes did, then report the error
-        if (added > 0 || bulk.createdFolders.length > 0) {
-          await site.finishBulkAddPages(bulk);
-        }
-        throw e;
-      }
-      if (added > 0) {
-        await site.finishBulkAddPages(bulk);
-      }
-      // every entry was marked delete: nothing was created or committed
-      if (!item) {
-        return res.status(400).json({
-          status: 400,
-          data: {
-            message: "Invalid items payload (every item is marked delete)",
-          },
-        });
-      }
-      await site.gitCommit(nodeParams["items"].length + " pages added");
-      if (pluginChanges.length) {
-        await pluginSystem.afterMany(site, "page", pluginChanges, {
-          origin: "createNode",
-          user: pluginUser(activeUserName),
-        });
-      }
+          const bulk = { createdFolders: [] };
+          let added = 0;
+          try {
+            for (let i = 0; i < nodeParams["items"].length; i++) {
+              // outline-designer allows delete + confirmation but we don't have anything
+              // so instead, just don't process the thing in question if asked to delete it
+              if (
+                nodeParams["items"][i]["delete"] &&
+                nodeParams["items"][i]["delete"] == true
+              ) {
+                // do nothing
+              } else {
+                item = await site.addPage(
+                  nodeParams["items"][i]["parent"],
+                  nodeParams["items"][i]["title"],
+                  "html",
+                  // no slug: "" so addPage makes it from the title, as
+                  // haxcms-php does (undefined would take its "welcome" default)
+                  typeof nodeParams["items"][i]["slug"] === "string"
+                    ? nodeParams["items"][i]["slug"]
+                    : "",
+                  nodeParams["items"][i]["id"],
+                  nodeParams["items"][i]["indent"],
+                  nodeParams["items"][i]["content"] ||
+                    nodeParams["items"][i]["contents"] ||
+                    "",
+                  nodeParams["items"][i]["order"],
+                  nodeParams["items"][i]["metadata"]
+                    ? nodeParams["items"][i]["metadata"]
+                    : null,
+                  bulk,
+                );
+                added++;
+              }
+            }
+          } catch (e) {
+            // a page failed part way: keep the pages added before it, as the
+            // per-page writes did, then report the error
+            if (added > 0 || bulk.createdFolders.length > 0) {
+              await site.finishBulkAddPages(bulk);
+            }
+            throw e;
+          }
+          if (added > 0) {
+            await site.finishBulkAddPages(bulk);
+          }
+          // every entry was marked delete: nothing was created or committed
+          if (!item) {
+            return res.status(400).json({
+              status: 400,
+              data: {
+                message: "Invalid items payload (every item is marked delete)",
+              },
+            });
+          }
+          await site.gitCommit(nodeParams["items"].length + " pages added");
+          if (pluginChanges.length) {
+            await pluginSystem.afterMany(site, "page", pluginChanges, {
+              origin: "createNode",
+              user: pluginUser(activeUserName),
+            });
+          }
+          res.send({
+            status: 200,
+            data: item,
+          });
+        },
+      );
     } else {
       // generate a new item based on the site
       item = site.itemFromParams(nodeParams);

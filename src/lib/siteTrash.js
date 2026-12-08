@@ -24,6 +24,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { HAXCMS } = require("./HAXCMS.js");
+const traceRecorder = require("./plugins/traceRecorder.js");
 const {
   MAX_MENU_DEPTH,
   lastSiblingOrder,
@@ -269,9 +270,14 @@ function trashPage(site, page, via, items, userName = "") {
     removeTree(entry);
     throw new Error("Could not move the page into the trash");
   }
+  traceRecorder.file("write", path.join(entry, "entry.json"));
   if (!moveFolder(folder, path.join(entry, "page"))) {
     removeTree(entry);
     throw new Error("Could not move the page into the trash");
+  }
+  // spec/06 traces: the page leaves the site folder
+  if (typeof page.location === "string" && page.location) {
+    traceRecorder.file("delete", path.join(site.siteDirectory, page.location));
   }
   return entryId;
 }

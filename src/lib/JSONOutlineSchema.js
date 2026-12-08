@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { v4: uuidv4 } = require("uuid");
 const JSONOutlineSchemaItem = require("./JSONOutlineSchemaItem.js");
+const traceRecorder = require("./plugins/traceRecorder.js");
 const { getLicenseMap } = require("./licenses.js");
 
 /**
@@ -318,6 +319,7 @@ class JSONOutlineSchema {
       );
       JSONOutlineSchema.fsyncPath(temp, "r+", true);
       fs.renameSync(temp, target);
+      traceRecorder.file("write", target);
     } catch (error) {
       try {
         fs.unlinkSync(temp);
