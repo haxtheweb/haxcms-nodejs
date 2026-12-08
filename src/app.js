@@ -109,6 +109,7 @@ const {
   sendRouteHandlerError,
   guardApiRouteHandler,
 } = require("./lib/routeHandlerError.js");
+const coreLog = require("./lib/coreLog.js");
 const { registryMethod } = require("./lib/routeMethod.js");
 const { apiMessageCodesMiddleware } = require("./lib/apiMessageCodes.js");
 const { setUncachedResponseHeaders } = require("./lib/responseCache.js");
@@ -1340,6 +1341,14 @@ app.use((req, res, next) => {
 });
 // translatable API messages: add a `code` next to response messages (issues#3157)
 app.use(apiMessageCodesMiddleware);
+// an API route that answers 5xx is written to the plugin log (spec/13 section
+// 7a; src/lib/coreLog.js); nothing it answers changes
+app.use((req, res, next) => {
+  if (req.url.includes("/system/api/") || isSiteApiRequestPath(req.url)) {
+    return coreLog.apiErrorLogMiddleware(req, res, next);
+  }
+  next();
+});
 app.use((req, res, next) => {
   if (isSystemAdminApiRequest(req) && !isPublicSystemApiDocRequest(req)) {
     // system API answers (login JWTs, tokens, settings) are never stored

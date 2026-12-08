@@ -25,6 +25,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { HAXCMS } = require("./HAXCMS.js");
 const traceRecorder = require("./plugins/traceRecorder.js");
+const coreLog = require("./coreLog.js");
 const {
   MAX_MENU_DEPTH,
   lastSiblingOrder,
@@ -266,13 +267,23 @@ function trashPage(site, page, via, items, userName = "") {
       path.join(entry, "entry.json"),
       JSON.stringify(record, null, 4),
     );
-  } catch {
+  } catch (error) {
     removeTree(entry);
+    coreLog.writeFailed(
+      "deleting the page, writing",
+      path.join(entry, "entry.json"),
+      error,
+    );
     throw new Error("Could not move the page into the trash");
   }
   traceRecorder.file("write", path.join(entry, "entry.json"));
   if (!moveFolder(folder, path.join(entry, "page"))) {
     removeTree(entry);
+    coreLog.writeFailed(
+      "deleting the page, moving",
+      folder,
+      "the folder could not be moved into the trash",
+    );
     throw new Error("Could not move the page into the trash");
   }
   // spec/06 traces: the page leaves the site folder
