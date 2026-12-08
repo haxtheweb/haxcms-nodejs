@@ -38,6 +38,7 @@ const {
   relocateCreatedSite,
   clickEditorButtonById,
   safeCompareBaseline,
+  clickAdminSection,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -175,31 +176,7 @@ async function getSettingsDashboard(page) {
 }
 
 async function clickDashboardButton(dashboardHandle, buttonText) {
-  return dashboardHandle.evaluate((el, text) => {
-    if (!el || !el.shadowRoot) {
-      return { error: "no shadowRoot" };
-    }
-    // launcher cards in haxcms-site-admin (the one admin dialog), or the
-    // section rail when the dialog reopens on a section; match the name, not
-    // the card's one-line description
-    var btns = el.shadowRoot.querySelectorAll(
-      "button.pcard, button.acard, button.rail-item",
-    );
-    for (var i = 0; i < btns.length; i++) {
-      var nameEl = btns[i].querySelector(".name, .label");
-      var t =
-        nameEl && nameEl.textContent
-          ? nameEl.textContent.trim()
-          : btns[i].textContent
-            ? btns[i].textContent.trim()
-            : "";
-      if (t.toLowerCase().indexOf(text.toLowerCase()) !== -1) {
-        btns[i].click();
-        return { clicked: true, text: t };
-      }
-    }
-    return { error: "button not found" };
-  }, buttonText);
+  return clickAdminSection(dashboardHandle, buttonText);
 }
 
 async function getSubPanelDialog(page, dialogTag) {
@@ -387,7 +364,9 @@ async function clickDialogSave(dialogHandle) {
       shell.shadowRoot
     ) {
       for (var w = 0; w < 30; w++) {
-        var shellSave = shell.shadowRoot.querySelector(".ftr button.save");
+        var shellSave = shell.shadowRoot.querySelector(
+          '[data-testid="haxcms-site-admin-save"], .ftr button.save',
+        );
         if (shellSave && !shellSave.disabled) {
           shellSave.click();
           return { clicked: true, shell: true };

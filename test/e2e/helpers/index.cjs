@@ -32,6 +32,8 @@ module.exports = {
   // selectors
   selectors: selectors.selectors,
   FIXED_SITE_NAME: selectors.FIXED_SITE_NAME,
+  TEST_IDS: selectors.TEST_IDS,
+  testId: selectors.testId,
   deepQuery: selectors.deepQuery,
   deepQueryAll: selectors.deepQueryAll,
   // flows (consolidated high-level UI flow helpers — single source of truth).

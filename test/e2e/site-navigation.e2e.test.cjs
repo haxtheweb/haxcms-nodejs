@@ -242,7 +242,9 @@ test(
           if (!ui || !ui.shadowRoot) {
             return { found: false };
           }
-          const editBtn = ui.shadowRoot.querySelector("#editbutton");
+          const editBtn = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return {
             found: true,
             editButtonFound: !!editBtn,
@@ -258,7 +260,7 @@ test(
         );
         assert.ok(
           editorReady.editButtonFound,
-          "editor #editbutton should be present",
+          "editor Edit/Save button should be present",
         );
       },
     );

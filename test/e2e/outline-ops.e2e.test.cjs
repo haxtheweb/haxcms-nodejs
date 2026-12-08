@@ -410,7 +410,9 @@ async function clickSaveOutline(page, t) {
           shell.shadowRoot
         ) {
           for (var w = 0; w < 30; w++) {
-            var shellSave = shell.shadowRoot.querySelector(".ftr button.save");
+            var shellSave = shell.shadowRoot.querySelector(
+              '[data-testid="haxcms-site-admin-save"], .ftr button.save',
+            );
             if (shellSave && !shellSave.disabled) {
               shellSave.click();
               return { clicked: true, shell: true };
@@ -421,7 +423,9 @@ async function clickSaveOutline(page, t) {
           }
           return { error: "shell Save stayed disabled" };
         }
-        var saveBtn = d.shadowRoot.querySelector(".hax-modal-btn:not(.import)");
+        var saveBtn = d.shadowRoot.querySelector(
+          '[data-testid="haxcms-outline-editor-dialog-save"], .hax-modal-btn:not(.import)',
+        );
         if (saveBtn) {
           saveBtn.click();
           return { clicked: true };

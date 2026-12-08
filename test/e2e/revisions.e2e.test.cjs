@@ -158,13 +158,15 @@ async function siteApiPost(suffix, body) {
 // Enter edit mode, inject content via importContent, save. Creates a git commit.
 // Returns the saveNode API response record.
 async function editAndSave(markerText) {
-  // wait for #editbutton to be enabled
+  // wait for the Edit/Save button to be enabled
   await waitFor(
     async () =>
       page.evaluate(() => {
         const ui = document.querySelector("haxcms-site-editor-ui");
         if (!ui || !ui.shadowRoot) return false;
-        const b = ui.shadowRoot.querySelector("#editbutton");
+        const b = ui.shadowRoot.querySelector(
+          '[data-testid="haxcms-site-editor-ui-edit-save"]',
+        );
         return !!(
           b &&
           !b.hasAttribute("disabled") &&
@@ -173,7 +175,10 @@ async function editAndSave(markerText) {
       }),
     30000,
   );
-  const enterResult = await clickEditorButtonById(page, "#editbutton");
+  const enterResult = await clickEditorButtonById(
+    page,
+    '[data-testid="haxcms-site-editor-ui-edit-save"]',
+  );
   assert.ok(
     enterResult && enterResult.clicked,
     "edit button clicked to enter edit mode",
@@ -239,8 +244,11 @@ async function editAndSave(markerText) {
     "test content appeared in hax-body before save: " + markerText,
   );
 
-  // click Save (#editbutton toggles to Save in edit mode)
-  const saveResult = await clickEditorButtonById(page, "#editbutton");
+  // click Save (the Edit/Save button turns into Save in edit mode)
+  const saveResult = await clickEditorButtonById(
+    page,
+    '[data-testid="haxcms-site-editor-ui-edit-save"]',
+  );
   assert.ok(saveResult && saveResult.clicked, "save button clicked");
   let saveResp = null;
   try {

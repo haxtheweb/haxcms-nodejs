@@ -361,7 +361,9 @@ async function clickImportDialogSave(page, t) {
     var step = document.querySelector("haxcms-outline-import-dialog");
     var shell = document.querySelector("haxcms-site-admin");
     if (step && shell && shell.shadowRoot) {
-      var shellSave = shell.shadowRoot.querySelector(".ftr button.save");
+      var shellSave = shell.shadowRoot.querySelector(
+        '[data-testid="haxcms-site-admin-save"], .ftr button.save',
+      );
       if (shellSave && !shellSave.disabled) {
         shellSave.click();
         return { clicked: true, source: "site-admin", text: "save" };

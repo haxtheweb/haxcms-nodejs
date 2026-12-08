@@ -206,13 +206,15 @@ test(
     await page.waitForSelector("haxcms-site-editor-ui", { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 4000));
 
-    // 5. Enter edit mode: wait for #editbutton to be enabled, then click it.
+    // 5. Enter edit mode: wait for the Edit/Save button to be enabled, then click it.
     const editBtnReady = await waitFor(
       async () =>
         page.evaluate(() => {
           const ui = document.querySelector("haxcms-site-editor-ui");
           if (!ui || !ui.shadowRoot) return false;
-          const b = ui.shadowRoot.querySelector("#editbutton");
+          const b = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return !!(
             b &&
             !b.hasAttribute("disabled") &&
@@ -221,8 +223,11 @@ test(
         }),
       30000,
     );
-    assert.ok(editBtnReady, "#editbutton is enabled and visible");
-    const enterResult = await clickEditorButtonById(page, "#editbutton");
+    assert.ok(editBtnReady, "Edit/Save button is enabled and visible");
+    const enterResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     assert.ok(
       enterResult && enterResult.clicked,
       "edit button clicked to enter edit mode: " + JSON.stringify(enterResult),
@@ -329,11 +334,15 @@ test(
       "question content appeared in hax-body before save",
     );
 
-    // 7. Click Save (#editbutton now reads 'Save') + intercept saveNode.
-    const saveResult = await clickEditorButtonById(page, "#editbutton");
+    // 7. Click Save (the Edit/Save button) + intercept saveNode.
+    const saveResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     assert.ok(
       saveResult && saveResult.clicked,
-      "save button (#editbutton) clicked: " + JSON.stringify(saveResult),
+      "save button (the Edit/Save button) clicked: " +
+        JSON.stringify(saveResult),
     );
     let saveResp = null;
     try {

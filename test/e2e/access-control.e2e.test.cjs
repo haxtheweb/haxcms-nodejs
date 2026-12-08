@@ -406,7 +406,9 @@ test(
             const editBtnState = await anonPage.evaluate(() => {
               const ui = document.querySelector("haxcms-site-editor-ui");
               if (!ui || !ui.shadowRoot) return { found: false };
-              const btn = ui.shadowRoot.querySelector("#editbutton");
+              const btn = ui.shadowRoot.querySelector(
+                '[data-testid="haxcms-site-editor-ui-edit-save"]',
+              );
               if (!btn) return { found: false, editButtonMissing: true };
               return {
                 found: true,
@@ -501,7 +503,9 @@ test(
         const editorState = await page.evaluate(() => {
           const ui = document.querySelector("haxcms-site-editor-ui");
           if (!ui || !ui.shadowRoot) return { found: false };
-          const btn = ui.shadowRoot.querySelector("#editbutton");
+          const btn = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return {
             found: true,
             editButtonFound: !!btn,
@@ -518,7 +522,7 @@ test(
         );
         assert.ok(
           editorState.editButtonFound,
-          "authenticated editor should have #editbutton",
+          "authenticated editor should have the Edit/Save button",
         );
         // The edit button should be present (it may be momentarily disabled while
         // the content loads, but it should not be permanently hidden).

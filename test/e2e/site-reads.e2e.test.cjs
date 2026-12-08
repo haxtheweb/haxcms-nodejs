@@ -142,7 +142,9 @@ async function editAndSaveWithContent() {
       page.evaluate(() => {
         const ui = document.querySelector("haxcms-site-editor-ui");
         if (!ui || !ui.shadowRoot) return false;
-        const b = ui.shadowRoot.querySelector("#editbutton");
+        const b = ui.shadowRoot.querySelector(
+          '[data-testid="haxcms-site-editor-ui-edit-save"]',
+        );
         return !!(
           b &&
           !b.hasAttribute("disabled") &&
@@ -151,7 +153,10 @@ async function editAndSaveWithContent() {
       }),
     30000,
   );
-  const enterResult = await clickEditorButtonById(page, "#editbutton");
+  const enterResult = await clickEditorButtonById(
+    page,
+    '[data-testid="haxcms-site-editor-ui-edit-save"]',
+  );
   assert.ok(enterResult && enterResult.clicked, "edit button clicked");
   await new Promise((r) => setTimeout(r, 4000));
 
@@ -211,7 +216,10 @@ async function editAndSaveWithContent() {
   }
   assert.ok(appeared, "searchable content appeared in hax-body before save");
 
-  const saveResult = await clickEditorButtonById(page, "#editbutton");
+  const saveResult = await clickEditorButtonById(
+    page,
+    '[data-testid="haxcms-site-editor-ui-edit-save"]',
+  );
   assert.ok(saveResult && saveResult.clicked, "save button clicked");
   let saveResp = null;
   try {
