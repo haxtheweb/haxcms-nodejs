@@ -305,6 +305,134 @@ async function markerInHaxBody(page, marker) {
 // Click a button inside the haxcms-site-editor-ui shadowRoot by id. The
 // simple-toolbar-button hosts wrap an inner <button>; click the inner button
 // if present, else click the host. Returns { clicked: true } or { error: ... }.
+// ---------------------------------------------------------------------------
+// locators: role first, test ID where the name changes or is shared
+// (praw RULES.md 85995bb2, haxtheweb/issues#3478)
+// ---------------------------------------------------------------------------
+
+// The first element with this data-testid anywhere on the page, through
+// every open shadow root. Returns an element handle or null.
+async function byTestId(page, id) {
+  const handle = await page.evaluateHandle((wanted) => {
+    const sel = '[data-testid="' + wanted + '"]';
+    const walk = (root) => {
+      const hit = root.querySelector(sel);
+      if (hit) {
+        return hit;
+      }
+      const all = root.querySelectorAll("*");
+      for (let i = 0; i < all.length; i++) {
+        if (all[i].shadowRoot) {
+          const found = walk(all[i].shadowRoot);
+          if (found) {
+            return found;
+          }
+        }
+      }
+      return null;
+    };
+    return walk(document);
+  }, id);
+  const el = handle.asElement();
+  if (!el) {
+    await handle.dispose();
+    return null;
+  }
+  return el;
+}
+
+// The element with this role and exact accessible name, read from the
+// browser's accessibility tree (which crosses shadow roots), optionally only
+// inside `scope` (an element handle). Returns an element handle or null.
+async function byRole(page, role, name, scope) {
+  const q =
+    "::-p-aria(" +
+    JSON.stringify(String(name)).slice(1, -1).replace(/[()]/g, "\\$&") +
+    '[role="' +
+    role +
+    '"])';
+  return (scope || page).$(q);
+}
+
+// Click what a locator found; a custom element's own inner button gets the
+// click, the way a person's click lands. Throws when nothing was found.
+async function clickHandle(handle, what) {
+  if (!handle) {
+    throw new Error("not found: " + what);
+  }
+  await handle.evaluate((el) => {
+    const inner = el.shadowRoot && el.shadowRoot.querySelector("button");
+    (inner || el).click();
+  });
+  return { clicked: true };
+}
+
+async function clickByTestId(page, id) {
+  return clickHandle(await byTestId(page, id), "data-testid " + id);
+}
+
+async function clickByRole(page, role, name, scope) {
+  return clickHandle(
+    await byRole(page, role, name, scope),
+    role + ' named "' + name + '"',
+  );
+}
+
+// Open a section of the site admin dialog (haxcms-site-admin) by its name:
+// a launcher card, or an item in the section rail. Sections such as SEO,
+// Editor and Blocks are parts of a group (Details, Features) that the rail
+// shows only when the group is open, so groups are opened until the section
+// shows. Matches the visible name, not the card's one-line description.
+async function clickAdminSection(dashboardHandle, name) {
+  return dashboardHandle.evaluate(async (el, text) => {
+    if (!el || !el.shadowRoot) {
+      return { error: "no shadowRoot" };
+    }
+    const want = text.toLowerCase();
+    const find = () => {
+      const btns = el.shadowRoot.querySelectorAll(
+        "button.pcard, button.acard, button.rail-item",
+      );
+      for (let i = 0; i < btns.length; i++) {
+        const nameEl = btns[i].querySelector(".name, .label");
+        const t = (
+          nameEl && nameEl.textContent
+            ? nameEl.textContent
+            : btns[i].textContent || ""
+        ).trim();
+        if (
+          t.toLowerCase() === want ||
+          t.toLowerCase().startsWith(want + " ")
+        ) {
+          return { btn: btns[i], t };
+        }
+      }
+      return null;
+    };
+    let hit = find();
+    const toggles = Array.from(
+      el.shadowRoot.querySelectorAll(
+        'button.rail-toggle[aria-label^="Show parts of"]',
+      ),
+    );
+    for (let i = 0; !hit && i < toggles.length; i++) {
+      toggles[i].click();
+      if (el.updateComplete) {
+        await el.updateComplete;
+      }
+      hit = find();
+    }
+    if (!hit) {
+      return { error: "section not found: " + text };
+    }
+    hit.btn.click();
+    return { clicked: true, text: hit.t };
+  }, name);
+}
+
+// Click an editor top-bar button found with a selector inside
+// haxcms-site-editor-ui's shadow root (selectors.editor.editButton /
+// cancelButton: test IDs, since Edit turns into Save).
 async function clickEditorButtonById(page, id) {
   return page.evaluate((btnId) => {
     const ui = document.querySelector("haxcms-site-editor-ui");
@@ -449,47 +577,28 @@ async function loginSetInput(page, inputId, text) {
 // Click the first button whose visible text contains `text`, searching the
 // login element's shadowRoot. Waits for the button to appear first.
 async function loginClickButton(page, text) {
+  // a button named `text` (Next, Login) inside the login form
+  let login = null;
+  let btn = null;
   await page.waitForFunction(
-    (t) => {
+    () => {
       const modal = document.querySelector("simple-modal");
-      const login = modal && modal.querySelector("app-hax-site-login");
-      if (!login || !login.shadowRoot) {
-        return false;
-      }
-      const btns = login.shadowRoot.querySelectorAll("button");
-      for (let i = 0; i < btns.length; i++) {
-        if (
-          btns[i].textContent.trim().toLowerCase().indexOf(t.toLowerCase()) !==
-          -1
-        ) {
-          return true;
-        }
-      }
-      return false;
+      const el = modal && modal.querySelector("app-hax-site-login");
+      return !!(el && el.shadowRoot);
     },
     { timeout: 10000 },
-    text,
   );
-  const clicked = await page.evaluate((t) => {
-    const modal = document.querySelector("simple-modal");
-    const login = modal && modal.querySelector("app-hax-site-login");
-    if (!login || !login.shadowRoot) {
-      return false;
+  const deadline = Date.now() + 10000;
+  while (!btn && Date.now() < deadline) {
+    login = await getLoginElement(page);
+    btn = login ? await byRole(page, "button", text, login) : null;
+    if (!btn) {
+      await page
+        .waitForNetworkIdle({ idleTime: 100, timeout: 2000 })
+        .catch(() => {});
     }
-    const btns = login.shadowRoot.querySelectorAll("button");
-    for (let i = 0; i < btns.length; i++) {
-      if (
-        btns[i].textContent.trim().toLowerCase().indexOf(t.toLowerCase()) !== -1
-      ) {
-        btns[i].click();
-        return true;
-      }
-    }
-    return false;
-  }, text);
-  if (!clicked) {
-    throw new Error("login button not found: " + text);
   }
+  await clickHandle(btn, 'login button named "' + text + '"');
 }
 
 // Drive the two-step login form inside a single page.evaluate (proven by the
@@ -1257,7 +1366,9 @@ async function acceptAdminConfirm(page, titleMatch, timeoutMs, opts) {
           }
         }
         if (!target) return out;
-        const ok = target.el.shadowRoot.querySelector("button.ok");
+        const ok = target.el.shadowRoot.querySelector(
+          '[data-testid="haxcms-admin-confirm-ok"], button.ok',
+        );
         if (!ok || ok.disabled) return out;
         ok.click();
         out.accepted = true;
@@ -1273,6 +1384,11 @@ async function acceptAdminConfirm(page, titleMatch, timeoutMs, opts) {
 }
 
 module.exports = {
+  clickAdminSection,
+  byTestId,
+  byRole,
+  clickByTestId,
+  clickByRole,
   // small utils
   findCookie,
   parseJsonSafely,

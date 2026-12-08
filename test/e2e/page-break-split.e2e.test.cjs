@@ -5,8 +5,8 @@
 //
 // Flow: boot isolated runtime (JWT auth ENABLED) -> loginViaUI -> createSiteViaUI
 // -> relocateCreatedSite -> navigate to /_sites/<name>/ -> enter edit mode
-// (#editbutton) -> importContent with HTML containing MULTIPLE <page-break> tags
-// (each followed by distinctive content) -> click Save (#editbutton) -> intercept
+// (the Edit/Save button) -> importContent with HTML containing MULTIPLE <page-break> tags
+// (each followed by distinctive content) -> click Save (the Edit/Save button) -> intercept
 // PATCH /x/api/v1/content -> assert 200 + data.id -> disk cross-check (saved
 // page HTML contains the content from each page-break section).
 //
@@ -143,7 +143,9 @@ test(
         page.evaluate(() => {
           const ui = document.querySelector("haxcms-site-editor-ui");
           if (!ui || !ui.shadowRoot) return false;
-          const b = ui.shadowRoot.querySelector("#editbutton");
+          const b = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return !!(
             b &&
             !b.hasAttribute("disabled") &&
@@ -152,8 +154,11 @@ test(
         }),
       30000,
     );
-    assert.ok(editBtnReady, "#editbutton is enabled and visible");
-    await clickEditorButtonById(page, "#editbutton");
+    assert.ok(editBtnReady, "Edit/Save button is enabled and visible");
+    await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     await new Promise((r) => setTimeout(r, 4000));
     const bodyReady = await waitFor(
       async () => haxBodyEditModeActive(page),
@@ -261,7 +266,10 @@ test(
 
     // 8. Click Save + intercept PATCH. The saveNode handler runs
     //    pageBreakParser(body) which splits into sections and writes each.
-    const saveResult = await clickEditorButtonById(page, "#editbutton");
+    const saveResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     assert.ok(saveResult && saveResult.clicked, "save button clicked");
     let saveResp = null;
     try {

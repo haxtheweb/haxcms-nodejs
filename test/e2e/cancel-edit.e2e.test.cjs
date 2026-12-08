@@ -4,8 +4,8 @@
 //
 // Flow: boot isolated runtime (JWT auth ENABLED) -> loginViaUI -> createSiteViaUI
 // -> relocateCreatedSite -> navigate to /_sites/<name>/ -> enter edit mode
-// (#editbutton) -> modify hax-body content via importContent (a unique marker
-// that would be saved) -> click #cancelbutton -> assert NO PATCH /x/api/v1/content
+// (the Edit/Save button) -> modify hax-body content via importContent (a unique marker
+// that would be saved) -> click Cancel -> assert NO PATCH /x/api/v1/content
 // fired (the response collector has no new save) AND the marker is gone from
 // hax-body (content reverted to the original page content) -> visual baseline.
 //
@@ -127,13 +127,15 @@ test(
     await page.waitForSelector("haxcms-site-editor-ui", { timeout: 30000 });
     await new Promise((r) => setTimeout(r, 4000));
 
-    // 3. Enter edit mode (wait for #editbutton enabled, then click).
+    // 3. Enter edit mode (wait for the Edit/Save button to be enabled, then click).
     const editBtnReady = await waitFor(
       async () =>
         page.evaluate(() => {
           const ui = document.querySelector("haxcms-site-editor-ui");
           if (!ui || !ui.shadowRoot) return false;
-          const b = ui.shadowRoot.querySelector("#editbutton");
+          const b = ui.shadowRoot.querySelector(
+            '[data-testid="haxcms-site-editor-ui-edit-save"]',
+          );
           return !!(
             b &&
             !b.hasAttribute("disabled") &&
@@ -142,8 +144,11 @@ test(
         }),
       30000,
     );
-    assert.ok(editBtnReady, "#editbutton is enabled and visible");
-    const enterResult = await clickEditorButtonById(page, "#editbutton");
+    assert.ok(editBtnReady, "Edit/Save button is enabled and visible");
+    const enterResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-edit-save"]',
+    );
     assert.ok(
       enterResult && enterResult.clicked,
       "edit button clicked to enter edit mode",
@@ -220,17 +225,20 @@ test(
     t.diagnostic("[e2e] marker present before cancel: " + !!markerBefore);
 
     // 5. Record the collector's content-save responses count BEFORE cancel, then
-    //    click #cancelbutton and assert NO new PATCH /x/api/v1/content fired.
+    //    click Cancel and assert NO new PATCH /x/api/v1/content fired.
     const saveResponsesBefore = collector.getResponsesFor("/x/api/v1/content/");
     const saveCountBefore = saveResponsesBefore.length;
     t.diagnostic(
       "[e2e] /x/api/v1/content responses before cancel: " + saveCountBefore,
     );
 
-    const cancelResult = await clickEditorButtonById(page, "#cancelbutton");
+    const cancelResult = await clickEditorButtonById(
+      page,
+      '[data-testid="haxcms-site-editor-ui-cancel"]',
+    );
     assert.ok(
       cancelResult && cancelResult.clicked,
-      "#cancelbutton clicked to discard changes",
+      "Cancel clicked to discard changes",
     );
     // Give the editor a moment to exit edit mode + revert content.
     await new Promise((r) => setTimeout(r, 3000));

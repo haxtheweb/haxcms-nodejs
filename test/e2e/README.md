@@ -82,6 +82,31 @@ boots an isolated temp runtime so the name never collides with real work.
    against committed baselines with `pixelmatch`/`sharp`. Diffs **warn but never
    fail**; a human reviews the notice because a diff may be intentional.
 
+## Finding controls: role first, test ID where the name changes
+
+Test IDs are a contract between the UI and these scripts ([praw RULES.md
+`85995bb2`](https://github.com/haxtheweb/praw/blob/main/RULES.md),
+[haxtheweb/issues#3478](https://github.com/haxtheweb/issues/issues/3478)):
+
+1. **Role and accessible name first**: `byRole(page, "button", "Next", scope)`
+   in `helpers/flows.cjs` reads the browser's accessibility tree, which
+   crosses shadow roots. The login form's Next and Login are found this way.
+2. **A test ID** when the name changes or is shared: the editor's Edit
+   button turns into Save, one confirm dialog serves many prompts.
+   `byTestId(page, id)` / `clickByTestId(page, id)` search every shadow
+   root, and `TEST_IDS` / `testId(id)` in `helpers/selectors.cjs` name the
+   ones the tests use (`selectors.editor.editButton` is
+   `haxcms-site-editor-ui-edit-save`). Inside a known shadow root,
+   `querySelector(testId(...))` is enough.
+3. Not by label text, class names or DOM position: those change with
+   translations and redesigns.
+
+The outline and site admin save and confirm lookups list the test ID first
+and the class the current committed build uses second (`[data-testid="..."],
+.ftr button.save`); both match the same button, and the class can go once the
+build carries the IDs from
+[webcomponents#1759](https://github.com/haxtheweb/webcomponents/pull/1759).
+
 ## UI inventory (reuses these helpers, not a test)
 
 `npm run ui:inventory` boots the same isolated runtime, walks the real editor and
