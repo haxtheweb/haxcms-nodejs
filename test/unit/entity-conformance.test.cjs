@@ -16,6 +16,9 @@ const Ajv2020 = require("ajv/dist/2020");
 
 const { resolveStorage } = require("../../src/lib/storageResolver.js");
 const ConfigStorage = require("../../src/lib/ConfigStorage.js");
+const JosIndexStorage = require("../../src/lib/JosIndexStorage.js");
+const { ItemStorage } = require("../../src/lib/ReadOnlyStorage.js");
+const { queryRecords } = require("../../src/lib/entityQuery.js");
 const EntityDefinition = require("../../src/lib/EntityDefinition.js");
 const {
   transaction,
@@ -524,4 +527,231 @@ describe("public means safe to publish, not served raw", () => {
     );
     assert.ok(htaccess.includes('RewriteRule "(^|/)_config(/|$)" - [R=404,L]'));
   });
+});
+
+describe("conformance: JOS index entities (jos-index.json)", () => {
+  const doc = readCases("jos-index");
+  for (const c of doc.cases) {
+    test(`${c.id} ${c.title}`, async (t) => {
+      if (c.links && process.platform === "win32") {
+        t.skip("making a link needs a privilege on Windows");
+        return;
+      }
+      const roots = makeRoots();
+      const storage = new JosIndexStorage(
+        new EntityDefinition(JSON.parse(JSON.stringify(doc.definition))),
+        { systemDirectory: roots.system, site: roots.site },
+      );
+      const indexFile = (scope) =>
+        roots.fill(
+          scope === "user"
+            ? "{system}/user/entities/conformance-indexs.json"
+            : "{site}/_config/entities/conformance-indexs.json",
+        );
+      try {
+        for (const step of c.steps) {
+          const expect = step.expect || {};
+          const scoped = step.scope ? { scope: step.scope } : {};
+          const run = async () => {
+            switch (step.op) {
+              case "save": {
+                const record = Object.assign({}, step.record);
+                if (step.fillContent) {
+                  record.content = "x".repeat(step.fillContent);
+                }
+                return storage.put(record, scoped);
+              }
+              case "load":
+                return storage.get(step.key, scoped);
+              case "delete":
+                return storage.remove(step.key, scoped);
+              case "list":
+                return storage.query({ limit: 500 }, scoped).items;
+              case "listRecords":
+                return storage.query({}, scoped).items;
+              default:
+                return undefined;
+            }
+          };
+          if (expect.error || expect.errorAny) {
+            await assert.rejects(
+              async () => run(),
+              (e) => !!expect.errorAny || e.code === expect.error,
+            );
+            continue;
+          }
+          if (step.op === "armFailure") {
+            // the next index write fails, after the HTML is written
+            storage.writeIndex = () => {
+              throw Object.assign(new Error("injected"), { code: "EIO" });
+            };
+          } else if (step.op === "readFile") {
+            assert.equal(
+              fs.readFileSync(roots.fill(step.path), "utf8"),
+              expect.bytes,
+            );
+          } else if (step.op === "writeFile") {
+            fs.mkdirSync(path.dirname(roots.fill(step.path)), {
+              recursive: true,
+            });
+            fs.writeFileSync(roots.fill(step.path), step.bytes);
+          } else if (step.op === "removeFile") {
+            fs.unlinkSync(roots.fill(step.path));
+          } else if (step.op === "symlink") {
+            fs.mkdirSync(path.dirname(roots.fill(step.path)), {
+              recursive: true,
+            });
+            fs.symlinkSync(roots.fill(step.target), roots.fill(step.path));
+          } else if (step.op === "fileExists") {
+            assert.equal(fs.existsSync(roots.fill(step.path)), expect.exists);
+          } else if (step.op === "listDir") {
+            assert.deepEqual(
+              fs.readdirSync(roots.fill(step.path)).sort(),
+              expect.names,
+            );
+          } else if (step.op === "siteFolderHasNo") {
+            assert.ok(
+              !siteFiles(roots.siteDirectory).some((f) =>
+                f.endsWith(step.path),
+              ),
+              `${step.path} is under the site folder`,
+            );
+          } else if (step.op === "indexIds") {
+            const parsed = JSON.parse(
+              fs.readFileSync(indexFile(step.scope), "utf8"),
+            );
+            assert.deepEqual(
+              parsed.items.map((item) => item.id),
+              expect.keys,
+            );
+          } else {
+            const result = await run();
+            if (Object.prototype.hasOwnProperty.call(expect, "value"))
+              assert.deepEqual(result, expect.value);
+            if (expect.record) assert.deepEqual(result, expect.record);
+            if (expect.keys)
+              assert.deepEqual(
+                result.map((r) => r.id),
+                expect.keys,
+              );
+            if (expect.count !== undefined)
+              assert.equal(result.length, expect.count);
+            if (expect.records) assert.deepEqual(result, expect.records);
+            if (expect.idPattern)
+              assert.match(result.id, new RegExp(expect.idPattern));
+            for (const field of ["title", "content"]) {
+              if (Object.prototype.hasOwnProperty.call(expect, field))
+                assert.equal(result[field], expect[field]);
+            }
+            for (const text of expect.contentHas || [])
+              assert.ok(result.content.includes(text), `content has ${text}`);
+            for (const text of expect.contentHasNo || [])
+              assert.ok(
+                !result.content.includes(text),
+                `content has no ${text}`,
+              );
+          }
+        }
+      } finally {
+        roots.cleanup();
+      }
+    });
+  }
+});
+
+describe("conformance: the shared query (query.json)", () => {
+  const doc = readCases("query");
+  const recordsFor = (c) =>
+    c.records === "many"
+      ? Array.from({ length: doc.manyRecords.count }, (_, i) => ({
+          id: `${doc.manyRecords.idPrefix}${String(i).padStart(2, "0")}`,
+          title: `Many ${i}`,
+          order: 0,
+          metadata: {},
+        }))
+      : JSON.parse(JSON.stringify(doc.records));
+  const check = (c, answer) => {
+    if (c.expect.ids)
+      assert.deepEqual(
+        answer.items.map((r) => r.id),
+        c.expect.ids,
+      );
+    if (c.expect.total !== undefined)
+      assert.equal(answer.total, c.expect.total);
+    if (c.expect.count !== undefined)
+      assert.equal(answer.items.length, c.expect.count);
+    if (c.expect.first) assert.deepEqual(answer.items[0], c.expect.first);
+  };
+  // the same cases through the query function, a jos.index list and the
+  // item list, so the three answer alike
+  const definitionFor = (storageType) =>
+    new EntityDefinition({
+      type: "conformance-query",
+      scope: "site",
+      description: "query cases",
+      primaryKey: doc.fields.primaryKey,
+      storage:
+        storageType === "jos.index"
+          ? {
+              type: "jos.index",
+              enabled: true,
+              scope: "site",
+              location: "q/{key}.html",
+            }
+          : { type: "jos.items", enabled: true, scope: "site" },
+      supportedOperations: ["load", "list"],
+      filterableFields: doc.fields.filterableFields,
+      sortableFields: doc.fields.sortableFields,
+      selectableFields: doc.fields.selectableFields,
+      auth: "internal",
+      enabled: true,
+    });
+  for (const via of ["function", "jos.index", "item"]) {
+    for (const c of doc.cases) {
+      test(`${c.id} (${via}) ${c.title}`, async () => {
+        const records = recordsFor(c);
+        const roots = makeRoots();
+        try {
+          let answer;
+          const ask = async () => {
+            if (via === "function")
+              return queryRecords(records, c.query, doc.fields);
+            if (via === "item") {
+              const storage = new ItemStorage(definitionFor("jos.items"), {
+                site: { manifest: { items: records } },
+              });
+              return storage.query(c.query);
+            }
+            const storage = new JosIndexStorage(definitionFor("jos.index"), {
+              systemDirectory: roots.system,
+              site: roots.site,
+            });
+            for (const record of records) {
+              await storage.put(
+                {
+                  id: record.id,
+                  title: record.title,
+                  order: record.order,
+                  metadata: record.metadata,
+                },
+                {},
+              );
+            }
+            return storage.query(c.query);
+          };
+          if (c.expect.error) {
+            await assert.rejects(
+              async () => ask(),
+              (e) => e.code === c.expect.error,
+            );
+            return;
+          }
+          answer = await ask();
+          check(c, answer);
+        } finally {
+          roots.cleanup();
+        }
+      });
+    }
+  }
 });

@@ -12,6 +12,7 @@ const Entity = require("./Entity.js");
 const themeSettings = require("./themeSettings.js");
 const skeletonSettings = require("./skeletonSettings.js");
 const { listSiteRecords, readSiteRecord } = require("./siteRecords.js");
+const { queryRecords, queryFieldsOf } = require("./entityQuery.js");
 
 class ReadOnlyStorageError extends Error {
   constructor(type) {
@@ -177,6 +178,12 @@ class ItemStorage extends ReadOnlyStorage {
       records.find((record) => record.id === key) ||
       records.find((record) => record.slug === key);
     return found ? new Entity(this.definition, found) : null;
+  }
+
+  // the shared list query (entityQuery.js), the same one regions and
+  // templates use: { items, total }
+  query(query = {}) {
+    return queryRecords(this.records(), query, queryFieldsOf(this.definition));
   }
 }
 

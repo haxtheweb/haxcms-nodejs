@@ -14,14 +14,14 @@ const EntityStorageNotImplementedException = require('../../src/lib/EntityStorag
 const KNOWN_TYPES = ['file', 'item', 'theme', 'skeleton', 'site', 'system', 'config', 'plugin']
 
 describe('EntityRegistry — Phase 1 (#3043)', () => {
-  test('getDefinitions returns all six types merged', () => {
+  test('getDefinitions returns all ten types merged', () => {
     const registry = new EntityRegistry()
     const definitions = registry.getDefinitions()
     const types = definitions.map((d) => d.getType())
     for (const expected of KNOWN_TYPES) {
       assert.ok(types.indexOf(expected) !== -1, `Expected type "${expected}" in definitions`)
     }
-    assert.equal(definitions.length, 8)
+    assert.equal(definitions.length, 10)
   })
 
   for (const type of KNOWN_TYPES) {
@@ -127,11 +127,11 @@ describe('EntityRegistry — Phase 1 (#3043)', () => {
     })
   }
 
-  test('scope=site filter returns file and item', () => {
+  test('scope=site filter returns the site-level types', () => {
     const registry = new EntityRegistry()
     const definitions = registry.getDefinitions('site')
     const types = definitions.map((d) => d.getType()).sort()
-    assert.deepEqual(types, ['file', 'item'])
+    assert.deepEqual(types, ['file', 'item', 'region', 'template'])
   })
 
   test('scope=system filter returns theme, skeleton, site, system', () => {
