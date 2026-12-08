@@ -19,6 +19,10 @@ const ConfigStorage = require("../../src/lib/ConfigStorage.js");
 const JosIndexStorage = require("../../src/lib/JosIndexStorage.js");
 const { ItemStorage } = require("../../src/lib/ReadOnlyStorage.js");
 const { queryRecords } = require("../../src/lib/entityQuery.js");
+const entityRecordsRequest = require("../../src/lib/entityRecordsRequest.js");
+// Express's own query parser, the one that parses a request's address
+const parseAddressQuery =
+  require("express/lib/utils").compileQueryParser("extended");
 const EntityDefinition = require("../../src/lib/EntityDefinition.js");
 const {
   transaction,
@@ -559,7 +563,12 @@ describe("conformance: JOS index entities (jos-index.json)", () => {
                 if (step.fillContent) {
                   record.content = "x".repeat(step.fillContent);
                 }
-                return storage.put(record, scoped);
+                return storage.put(
+                  record,
+                  step.create
+                    ? Object.assign({ create: true }, scoped)
+                    : scoped,
+                );
               }
               case "load":
                 return storage.get(step.key, scoped);
@@ -653,6 +662,101 @@ describe("conformance: JOS index entities (jos-index.json)", () => {
           }
         }
       } finally {
+        roots.cleanup();
+      }
+    });
+  }
+});
+
+// the definition for one step: definitionChanges merged in, storage one
+// level down
+function changedDefinition(base, changes) {
+  const out = JSON.parse(JSON.stringify(base));
+  for (const [name, value] of Object.entries(changes || {})) {
+    if (name === "storage") Object.assign(out.storage, value);
+    else out[name] = value;
+  }
+  return out;
+}
+
+// the subset of actual that expected names, compared deeply
+function assertHas(actual, expected, label) {
+  for (const [name, value] of Object.entries(expected)) {
+    assert.deepEqual(actual[name], value, `${label}.${name}`);
+  }
+}
+
+describe("conformance: entity routes (routes.json)", () => {
+  const doc = readCases("routes");
+  for (const c of doc.cases) {
+    test(`${c.id} ${c.title}`, async () => {
+      const roots = makeRoots();
+      let holder = null;
+      try {
+        if (c.holdLock) holder = await holdLockElsewhere(roots, c.holdLock);
+        for (const step of c.steps) {
+          const expect = step.expect || {};
+          if (step.op === "fileExists") {
+            assert.equal(fs.existsSync(roots.fill(step.path)), expect.exists);
+            continue;
+          }
+          if (step.op === "readFile") {
+            const bytes = fs.readFileSync(roots.fill(step.path), "utf8");
+            for (const text of expect.hasNo || [])
+              assert.ok(!bytes.includes(text), `file has no ${text}`);
+            continue;
+          }
+          const definition = new EntityDefinition(
+            changedDefinition(doc.definition, step.definitionChanges),
+          );
+          let body = step.body;
+          if (step.fillContent) {
+            body = Object.assign({}, body, {
+              content: "x".repeat(step.fillContent),
+            });
+          }
+          // the address query, parsed as Express parses a request's
+          const query = step.query ? parseAddressQuery(step.query) : {};
+          const result = await entityRecordsRequest(
+            definition,
+            {
+              method: step.method,
+              key: step.key === undefined ? null : step.key,
+              query,
+              body,
+            },
+            {
+              site: roots.site,
+              systemDirectory: roots.system,
+              lockTimeoutMs: c.holdLock ? 300 : undefined,
+            },
+          );
+          const label = `${step.method} ${step.key || ""}`;
+          assert.equal(
+            result.status,
+            expect.status,
+            `${label}: ${JSON.stringify(result.data)}`,
+          );
+          if (expect.data) assert.deepEqual(result.data, expect.data, label);
+          if (expect.dataHas) assertHas(result.data, expect.dataHas, label);
+          if (expect.reason) assert.equal(result.data.reason, expect.reason);
+          if (expect.idPattern)
+            assert.match(result.data.id, new RegExp(expect.idPattern));
+          if (expect.retryAfter)
+            assert.equal(result.retryAfter, expect.retryAfter);
+          for (const text of expect.contentHas || [])
+            assert.ok(
+              result.data.content.includes(text),
+              `content has ${text}`,
+            );
+          for (const text of expect.contentHasNo || [])
+            assert.ok(
+              !result.data.content.includes(text),
+              `content has no ${text}`,
+            );
+        }
+      } finally {
+        if (holder) holder.kill();
         roots.cleanup();
       }
     });

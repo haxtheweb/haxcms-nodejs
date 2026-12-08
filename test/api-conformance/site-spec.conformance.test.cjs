@@ -1491,6 +1491,11 @@ test("site API conformance against site-spec", async (t) => {
     "getBlockUsage",
     "listRegions",
     "getRegionByName",
+    "listEntityRecords",
+    "createEntityRecord",
+    "getEntityRecord",
+    "saveEntityRecord",
+    "deleteEntityRecord",
     "listThemes",
     "getActiveTheme",
     "getThemeByName",
@@ -1984,6 +1989,149 @@ test("site API conformance against site-spec", async (t) => {
     assert.equal(result.status, 404, result.bodyText);
     assertSchemaConformance(runtime, "getRegionByName", 404, result);
   });
+
+  await t.test(
+    "entity record routes save, list, load and delete regions and templates",
+    async () => {
+      const site = (extra) =>
+        mergeInvocationOptions(extra, { headers: getSiteAuthHeaders(runtime) });
+      const regionId = `api-region-${runtime.testStartTimestamp}`;
+      const record = {
+        title: "Call us",
+        order: 1,
+        metadata: { region: "footer", visibility: "everywhere" },
+        content: "<p>Call 555-0100</p><script>alert(1)</script>",
+      };
+      // every route needs a signed-in caller with this site's token
+      await assertSecuredOperationAuthMatrix(runtime, "listEntityRecords", {
+        pathParams: { type: "region" },
+      });
+      await assertSecuredOperationAuthMatrix(runtime, "saveEntityRecord", {
+        pathParams: { type: "region", key: regionId },
+        body: record,
+      });
+
+      const saved = await invokeOperation(
+        runtime,
+        "saveEntityRecord",
+        site({ pathParams: { type: "region", key: regionId }, body: record }),
+      );
+      assert.equal(saved.status, 200, saved.bodyText);
+      assertSchemaConformance(runtime, "saveEntityRecord", 200, saved);
+      assert.equal(saved.bodyJson.data.id, regionId);
+      assert.equal(saved.bodyJson.data.location, `regions/${regionId}.html`);
+      assert.ok(!saved.bodyJson.data.content.includes("<script"));
+
+      const taken = await invokeOperation(
+        runtime,
+        "createEntityRecord",
+        site({
+          pathParams: { type: "region" },
+          body: Object.assign({ id: regionId }, record),
+        }),
+      );
+      assert.equal(taken.status, 409, taken.bodyText);
+      assertSchemaConformance(runtime, "createEntityRecord", 409, taken);
+      assert.equal(taken.bodyJson.data.reason, "key-exists");
+
+      const listed = await invokeOperation(
+        runtime,
+        "listEntityRecords",
+        site({
+          pathParams: { type: "region" },
+          query: { "filter[metadata.region]": "footer", fields: "title" },
+        }),
+      );
+      assert.equal(listed.status, 200, listed.bodyText);
+      assertSchemaConformance(runtime, "listEntityRecords", 200, listed);
+      assert.deepEqual(listed.bodyJson.data.items, [
+        { id: regionId, title: "Call us" },
+      ]);
+
+      const loaded = await invokeOperation(
+        runtime,
+        "getEntityRecord",
+        site({ pathParams: { type: "region", key: regionId } }),
+      );
+      assert.equal(loaded.status, 200, loaded.bodyText);
+      assertSchemaConformance(runtime, "getEntityRecord", 200, loaded);
+      assert.ok(loaded.bodyJson.data.content.includes("555-0100"));
+
+      const refused = await invokeOperation(
+        runtime,
+        "saveEntityRecord",
+        site({
+          pathParams: { type: "region", key: regionId },
+          body: { title: "x", metadata: { region: "footer" } },
+        }),
+      );
+      assert.equal(refused.status, 400, refused.bodyText);
+      assertSchemaConformance(runtime, "saveEntityRecord", 400, refused);
+      assert.equal(refused.bodyJson.data.reason, "invalid-document");
+
+      const unknownType = await invokeOperation(
+        runtime,
+        "listEntityRecords",
+        site({ pathParams: { type: "plugin" } }),
+      );
+      assert.equal(unknownType.status, 404, unknownType.bodyText);
+      assertSchemaConformance(runtime, "listEntityRecords", 404, unknownType);
+
+      // the signed-in user's own templates
+      const mine = await invokeOperation(
+        runtime,
+        "createEntityRecord",
+        site({
+          pathParams: { type: "template" },
+          query: { scope: "user" },
+          body: { title: "My lesson opener", content: "<h2>Welcome</h2>" },
+        }),
+      );
+      assert.equal(mine.status, 201, mine.bodyText);
+      assertSchemaConformance(runtime, "createEntityRecord", 201, mine);
+      const templateId = mine.bodyJson.data.id;
+      assert.match(templateId, /^template-/);
+      const siteTemplates = await invokeOperation(
+        runtime,
+        "listEntityRecords",
+        site({ pathParams: { type: "template" } }),
+      );
+      assert.equal(siteTemplates.status, 200, siteTemplates.bodyText);
+      assert.ok(
+        !siteTemplates.bodyJson.data.items.some((i) => i.id === templateId),
+        "a user template is not one of the site's",
+      );
+      const removedTemplate = await invokeOperation(
+        runtime,
+        "deleteEntityRecord",
+        site({
+          pathParams: { type: "template", key: templateId },
+          query: { scope: "user" },
+        }),
+      );
+      assert.equal(removedTemplate.status, 200, removedTemplate.bodyText);
+
+      const removed = await invokeOperation(
+        runtime,
+        "deleteEntityRecord",
+        site({ pathParams: { type: "region", key: regionId } }),
+      );
+      assert.equal(removed.status, 200, removed.bodyText);
+      assertSchemaConformance(runtime, "deleteEntityRecord", 200, removed);
+      assert.deepEqual(removed.bodyJson.data, {
+        type: "region",
+        scope: "site",
+        id: regionId,
+      });
+      const gone = await invokeOperation(
+        runtime,
+        "getEntityRecord",
+        site({ pathParams: { type: "region", key: regionId } }),
+      );
+      assert.equal(gone.status, 404, gone.bodyText);
+      assertSchemaConformance(runtime, "getEntityRecord", 404, gone);
+    },
+  );
 
   await t.test("listThemes returns theme records", async () => {
     const result = await invokeOperation(runtime, "listThemes", {
