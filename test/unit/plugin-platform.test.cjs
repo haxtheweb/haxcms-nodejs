@@ -2119,6 +2119,46 @@ describe("an outline save's trace", () => {
     assert.ok(!JSON.stringify(ev).includes(testRoot));
   });
 
+  // spec/06 Traces, "Where it came from" (haxtheweb/issues#3486); mirrors
+  // testAnOutlineSaveTraceSaysWhereItCameFrom in haxcms-php tests/Unit/PluginOutlineHooksTest.php
+  test("a trace says where it came from: this backend and the client the request declared", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const s = await traceSite();
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    const req = siteReq(s, { items });
+    req.headers["x-hax-client"] = "haxcms-mcp/1.4.0";
+    const res = stubRes();
+    res.req = req;
+    await saveOutline(req, res);
+    assert.equal(res.body && res.body.status, 200, JSON.stringify(res.body));
+    const info = traced().info;
+    assert.equal(info.format, 1);
+    assert.deepEqual(
+      [info.haxcms.runtime, info.haxcms.target],
+      ["nodejs", "server"],
+    );
+    assert.equal(typeof info.haxcms.version, "string");
+    assert.deepEqual(info.caller, {
+      name: "haxcms-mcp",
+      version: "1.4.0",
+      declared: true,
+    });
+    // markup or an unknown name is never copied; with no header there is no caller
+    req.headers["x-hax-client"] = "haxcms-mcp/<img src=x onerror=alert(1)>";
+    const res2 = stubRes();
+    res2.req = req;
+    await saveOutline(req, res2);
+    assert.equal(res2.body && res2.body.status, 200);
+    assert.deepEqual(traced().info.caller, { name: "unknown", declared: true });
+    assert.ok(!JSON.stringify(traced()).includes("onerror"));
+    delete req.headers["x-hax-client"];
+    const res3 = stubRes();
+    res3.req = req;
+    await saveOutline(req, res3);
+    assert.equal(res3.body && res3.body.status, 200);
+    assert.equal(traced().info.caller, undefined);
+  });
+
   test("a deleted page is a delete of its file, and the save is still one transaction", async (t) => {
     t.mock.method(HAXCMS, "validateRequestToken", () => true);
     const s = await traceSite();
