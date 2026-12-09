@@ -482,29 +482,26 @@ export class HaxcmsPluginHost extends MemoryBackend {
       p.form.filter((f) => f && f["x-secret"]).map((f) => f.property),
     );
   }
-  async saveConfig(id, values) {
-    const r = await super.saveConfig(id, values);
-    const p = this.get(id);
-    if (r.status === 200 && p) {
-      const secret = this.secretFields(p);
-      const site = this.settingsScopeSite(p) ? this.haxSite : null;
-      const plain = {};
-      const hidden = {};
-      for (const k of p.explicit) {
-        (secret.has(k) ? hidden : plain)[k] = p.settings[k];
-      }
-      await pluginRecords.saveSettings(this.configDir, site, p.id, plain);
-      if (secret.size) {
-        const file = pluginRecords.secretsFile(this.configDir, site, p.id);
-        if (!file) {
-          throw new Error(
-            `${p.id}: this site's private folder is not available for its secret settings`,
-          );
-        }
-        this.writeFile(file, JSON.stringify(hidden, null, 2) + "\n", 0o600);
-      }
+  // the engine calls this between config.before.save and config.after.save, so the settings are on disk before
+  // an after hook runs (spec/06: config.after.save fires once configuration was written)
+  async persistConfig(p) {
+    const secret = this.secretFields(p);
+    const site = this.settingsScopeSite(p) ? this.haxSite : null;
+    const plain = {};
+    const hidden = {};
+    for (const k of p.explicit) {
+      (secret.has(k) ? hidden : plain)[k] = p.settings[k];
     }
-    return r;
+    await pluginRecords.saveSettings(this.configDir, site, p.id, plain);
+    if (secret.size) {
+      const file = pluginRecords.secretsFile(this.configDir, site, p.id);
+      if (!file) {
+        throw new Error(
+          `${p.id}: this site's private folder is not available for its secret settings`,
+        );
+      }
+      this.writeFile(file, JSON.stringify(hidden, null, 2) + "\n", 0o600);
+    }
   }
   /** A plugin's settings for a screen: the form, and the values with every secret replaced by whether it is set. */
   settingsView(id) {

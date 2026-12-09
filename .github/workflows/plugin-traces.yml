@@ -1,0 +1,58 @@
+name: plugin traces
+# Runs the plugin spec's conformance cases and every plugin's own cases twice:
+# once against this backend's plugin host on real HAXcms storage
+# (test/plugins/haxcms-adapter.mjs), once against the reference engine from the
+# same spec copy. Each records every transaction as a spec/06 trace line, and
+# scripts/trace-diff.mjs --flow names the first step where this backend and the
+# reference part (haxcms-plugins spec/06, Comparing engines in CI). Both files
+# are uploaded: open one in the trace player (haxcms-trace-player) and Compare a
+# trace with the same trace from the other engine.
+on:
+  push:
+    branches: [main]
+  # No branch filter: stacked PRs (base is another feature branch) must run too.
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugin-traces-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  SPEC: src/lib/plugins/spec
+jobs:
+  traces:
+    name: This backend and the reference, compared
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Nothing to compare on this copy
+        id: able
+        run: |
+          if [ -f "$SPEC/scripts/export-traces.mjs" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "::notice title=plugin traces::The spec copy has no scripts/export-traces.mjs yet."; fi
+      - name: Record traces
+        if: steps.able.outputs.run == 'true'
+        run: |
+          export HAXCMS_ROOT="$(mktemp -d)/"
+          node "$SPEC/scripts/export-traces.mjs" --out traces --runtime nodejs --backend test/plugins/haxcms-adapter.mjs --label haxcms-nodejs
+          node "$SPEC/scripts/export-traces.mjs" --out traces --runtime nodejs
+      - name: Compare
+        if: steps.able.outputs.run == 'true'
+        run: node "$SPEC/scripts/trace-diff.mjs" traces/reference-nodejs.ndjson traces/haxcms-nodejs-nodejs.ndjson --flow --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload the traces
+        if: always() && hashFiles('traces/*.ndjson') != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plugin-traces
+          path: traces/*.ndjson
+          retention-days: 14
+          if-no-files-found: ignore
