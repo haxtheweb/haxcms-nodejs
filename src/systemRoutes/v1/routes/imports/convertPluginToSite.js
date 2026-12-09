@@ -29,6 +29,7 @@ const pluginSystem = require("../../../../lib/plugins/pluginSystem.js");
 const {
   getBulkImportStagingRoot,
   stageFileBuffer,
+  stageArchiveEntry,
 } = require("../../../../lib/stageRemoteFile.js");
 const {
   getConversionUploadMaxBytes,
@@ -85,12 +86,29 @@ function urlFrom(body) {
   return "";
 }
 
+/** The upload handles a request's input carries, forgotten once the plugin has answered. */
+function forgetUploads(h, input) {
+  for (const f of (input && Array.isArray(input.files) && input.files) || []) {
+    if (
+      f &&
+      typeof f.upload === "string" &&
+      typeof h.forgetUpload === "function"
+    ) {
+      h.forgetUpload(f.upload);
+    }
+  }
+}
+
 /**
  * build.files for createSite from the plugin's files: a URL stays a URL
- * (createSite fetches it through safeFetch), data is staged here so createSite
- * copies it like a fetched file.
+ * (createSite fetches it through safeFetch), data is staged here, and an
+ * entry of the uploaded archive is copied out of it into the staging root a
+ * part at a time, under the archive's per-entry guards (haxtheweb/issues#3493).
+ * @param {Array} list the plugin's files
+ * @param {string|null} archivePath the saved upload, for { entry } files
+ * @returns {Promise<{ files: Object, warnings: Array }>}
  */
-function filesFor(list) {
+async function filesFor(list, archivePath) {
   const files = {};
   const warnings = [];
   if (!Array.isArray(list)) {
@@ -116,6 +134,18 @@ function filesFor(list) {
         files[name] = staged;
       } else {
         warnings.push({ file: name, reason: "File could not be staged" });
+      }
+    } else if (typeof entry.entry === "string" && entry.entry !== "") {
+      const staged = archivePath
+        ? await stageArchiveEntry(archivePath, entry.entry, root, idx++, name)
+        : { problem: "no uploaded archive to copy it from" };
+      if (staged && staged.path) {
+        files[name] = staged.path;
+      } else {
+        warnings.push({
+          file: name,
+          reason: `File could not be copied from the upload: ${(staged && staged.problem) || "unknown"}`,
+        });
       }
     }
   }
@@ -151,6 +181,7 @@ async function importerRequest(req, res, platform) {
   const url = urlFrom(req && req.body);
   let input = null;
   let siteName = null;
+  let uploadPath = null;
   if (upload) {
     if (!accepts.includes("upload")) {
       return sendError(
@@ -171,23 +202,15 @@ async function importerRequest(req, res, platform) {
         "INPUT",
       );
     }
-    // Security (SEC-DOS): the conversion upload cap; the file is read into memory
+    // Security (SEC-DOS): the conversion upload cap, on the file as saved
     const maxBytes = getConversionUploadMaxBytes(HAXCMS.config);
-    if (typeof upload.size === "number" && upload.size > maxBytes) {
-      return sendError(
-        res,
-        400,
-        `File exceeds the maximum upload size of ${Math.round(maxBytes / (1024 * 1024))} MB`,
-        "UPLOAD_SIZE",
-      );
-    }
-    let bytes;
+    let size;
     try {
-      bytes = fs.readFileSync(upload.path);
+      size = fs.statSync(upload.path).size;
     } catch {
       return sendError(res, 400, "Unable to read uploaded file");
     }
-    if (bytes.length > maxBytes) {
+    if (size > maxBytes) {
       return sendError(
         res,
         400,
@@ -195,7 +218,13 @@ async function importerRequest(req, res, platform) {
         "UPLOAD_SIZE",
       );
     }
-    input = { files: [{ name: fileName, data: bytes.toString("base64") }] };
+    // the plugin gets a handle to the saved file, never its bytes: ctx.archive
+    // reads it in place and media comes back as entries for core to copy
+    // (haxtheweb/issues#3493)
+    uploadPath = upload.path;
+    input = {
+      files: [{ name: fileName, upload: h.registerUpload(upload.path), size }],
+    };
     siteName = nameFromUpload(fileName);
   } else if (url !== "") {
     if (!accepts.includes("url")) {
@@ -217,7 +246,7 @@ async function importerRequest(req, res, platform) {
       "INPUT",
     );
   }
-  return { h, importer, input, siteName };
+  return { h, importer, input, siteName, uploadPath };
 }
 
 /**
@@ -230,7 +259,7 @@ async function convertPluginToSite(req, res, platform) {
   if (ask === false || !ask || !ask.importer) {
     return ask === false ? false : ask;
   }
-  const { h, importer, input, siteName } = ask;
+  const { h, importer, input, siteName, uploadPath } = ask;
   let answers;
   try {
     answers = await h.callContract(CONTRACT, "convert", input, {
@@ -239,6 +268,8 @@ async function convertPluginToSite(req, res, platform) {
   } catch {
     // Security (SEC-ROUTE): what went wrong inside the engine is not shown to the caller
     return sendError(res, 422, `${importer.title} could not import this`);
+  } finally {
+    forgetUploads(h, input);
   }
   const hit = (answers || []).find((a) => a && a.plugin === importer.id);
   const result = hit && hit.result ? hit.result : null;
@@ -252,7 +283,7 @@ async function convertPluginToSite(req, res, platform) {
   if (!Array.isArray(result.items) || result.items.length === 0) {
     return sendError(res, 422, `${importer.title} found no pages to import`);
   }
-  const { files, warnings } = filesFor(result.files);
+  const { files, warnings } = await filesFor(result.files, uploadPath);
   const title =
     typeof result.title === "string" && result.title.trim() !== ""
       ? result.title.trim()
@@ -307,6 +338,8 @@ async function inspectPluginImport(req, res, platform) {
   } catch {
     // Security (SEC-ROUTE): what went wrong inside the engine is not shown to the caller
     return sendError(res, 422, `${importer.title} could not read this`);
+  } finally {
+    forgetUploads(h, input);
   }
   const hit = (answers || []).find((a) => a && a.plugin === importer.id);
   // no answer: the importer has no inspect (optional), or it failed and the

@@ -67,4 +67,53 @@ function stageFileBuffer(buf, stagingRoot, idx, relPath) {
   }
 }
 
-module.exports = { getBulkImportStagingRoot, stageRemoteFile, stageFileBuffer };
+/**
+ * Copy one entry of an uploaded zip into the bulk-import staging root, a part
+ * at a time, for an importer plugin's files: [{ path, entry }]
+ * (haxtheweb/issues#3493). The plugin spec's own reader does the work, so the
+ * guards are the ones ctx.archive keeps: a per-entry cap, a zip-bomb ratio,
+ * and the bytes written checked against the entry's stated size.
+ * Resolves to { path } or { problem }.
+ */
+async function stageArchiveEntry(
+  archivePath,
+  entryName,
+  stagingRoot,
+  idx,
+  relPath,
+) {
+  const ext = path.extname(relPath || "");
+  const stagedPath = path.join(
+    stagingRoot,
+    "haximp-" + Date.now() + "-" + idx + "-" + crypto.randomUUID() + ext,
+  );
+  try {
+    // Security (SEC-UPLOAD): the staged file is created exclusive at 0600 before anything is written to it
+    fs.writeFileSync(stagedPath, "", { mode: 0o600, flag: "wx" });
+    const { extractZipEntry } = await import(
+      "./plugins/spec/harness/memory-backend.mjs"
+    );
+    await extractZipEntry({ path: archivePath }, String(entryName), stagedPath);
+    return { path: stagedPath };
+  } catch (e) {
+    try {
+      fs.rmSync(stagedPath, { force: true });
+    } catch {
+      // nothing was staged
+    }
+    // Security (SEC-ROUTE): only the reader's own message (an entry name and a limit), never a path
+    return {
+      problem:
+        e && e.message
+          ? String(e.message).replace(stagingRoot, "")
+          : "copy failed",
+    };
+  }
+}
+
+module.exports = {
+  getBulkImportStagingRoot,
+  stageRemoteFile,
+  stageFileBuffer,
+  stageArchiveEntry,
+};
