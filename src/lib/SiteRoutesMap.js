@@ -382,6 +382,19 @@ addRouteHandler(
   "v1/themes/:themeName",
   v1ThemesRoutes.themeDetail,
 );
+// haxtheweb/issues#3467: a theme's settings for this site
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/themes/:themeName/settings",
+  v1ThemesRoutes.themeSettings,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/themes/:themeName/settings",
+  v1ThemesRoutes.saveThemeSettings,
+);
 addRouteHandler(
   SiteRoutesMap,
   "get",

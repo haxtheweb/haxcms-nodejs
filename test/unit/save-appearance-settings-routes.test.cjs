@@ -302,6 +302,42 @@ describe("saveAppearanceSettings — theme fields", () => {
     );
   });
 
+  test("a site's own theme (not in the registry) saves the rest of Appearance and stays as it is", async (t) => {
+    const site = makeFakeSite();
+    site.manifest.metadata.theme = {
+      element: "custom-geocities-theme",
+      path: "./custom/build/custom.es6.js",
+      settings: "./custom/theme-settings.json",
+      variables: {},
+    };
+    mockSiteAuth(t, site);
+    mockThemes(t);
+    const res = stubRes();
+    await saveAppearanceSettings(
+      appearanceReq({
+        "manifest-metadata-theme-element": "custom-geocities-theme",
+        "manifest-metadata-theme-variables-icon": "icons:face",
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, null);
+    const theme = site.manifest.metadata.theme;
+    assert.equal(theme.element, "custom-geocities-theme");
+    assert.equal(theme.path, "./custom/build/custom.es6.js");
+    assert.equal(theme.settings, "./custom/theme-settings.json");
+    assert.equal(theme.variables.icon, "icons:face");
+    // switching to some other unregistered element is still refused
+    const other = stubRes();
+    await saveAppearanceSettings(
+      appearanceReq({
+        "manifest-metadata-theme-element": "custom-other-theme",
+      }),
+      other,
+    );
+    assert.equal(other.statusCode, 400);
+    assert.equal(other.body.data.message, "invalid theme element");
+  });
+
   test("theme element validation rejects unknown and non-string elements", async (t) => {
     const site = makeFakeSite();
     mockSiteAuth(t, site);

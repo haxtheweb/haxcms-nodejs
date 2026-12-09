@@ -1,4 +1,6 @@
 const { HAXCMS } = require("../../lib/HAXCMS.js");
+const themeSettingsForm = require("../../lib/themeSettingsForm.js");
+const { RETRY_AFTER_SECONDS } = require("../../lib/siteWriteLock.js");
 const {
   normalizeBoolean,
   discoverThemes,
@@ -226,8 +228,74 @@ async function activeTheme(req, res) {
   });
 }
 
+// /x/api/v1/themes/{themeName}/settings (haxtheweb/issues#3467): the theme's
+// settings form and this site's values for it, kept at
+// _config/themes/<element>.json. Anyone may read them (they are published
+// with the site); saving is authenticated-site at the route gate
+// (site-spec.yaml). Spec: json-outline-schema ENTITIES.md, Theme settings.
+async function themeSettingsRequest(req, res, saving) {
+  const site = await resolveSiteForRequest(req);
+  if (!site || !site.manifest || !site.siteDirectory) {
+    return res.status(404).json({
+      status: 404,
+      data: {
+        message:
+          "Unable to resolve site context for /x/api/v1/themes/:themeName/settings",
+      },
+    });
+  }
+  const themeName =
+    req && req.params && typeof req.params.themeName === "string"
+      ? req.params.themeName.trim()
+      : "";
+  const form = themeSettingsForm.loadForm(HAXCMS, site, themeName);
+  if (!form) {
+    return res.status(404).json({
+      status: 404,
+      // an unknown theme and a theme without a settings form answer alike
+      data: { message: `Theme "${themeName}" not found` },
+    });
+  }
+  const storage = themeSettingsForm.storageFor(site, {
+    systemDirectory: HAXCMS.configDirectory,
+  });
+  try {
+    const body =
+      req && req.body && typeof req.body === "object" ? req.body : {};
+    const data = saving
+      ? await themeSettingsForm.save(storage, form, body.values)
+      : await themeSettingsForm.readView(storage, form);
+    return res.status(200).json({ status: 200, data });
+  } catch (e) {
+    if (e && e.name === "ConfigStorageError") {
+      return res.status(e.status).json({
+        status: e.status,
+        data: { message: e.message, reason: e.code },
+      });
+    }
+    if (e && e.code === "site-locked") {
+      res.set("Retry-After", String(RETRY_AFTER_SECONDS));
+      return res.status(503).json({
+        status: 503,
+        data: { message: e.message, reason: e.code },
+      });
+    }
+    throw e;
+  }
+}
+
+async function themeSettings(req, res) {
+  return themeSettingsRequest(req, res, false);
+}
+
+async function saveThemeSettings(req, res) {
+  return themeSettingsRequest(req, res, true);
+}
+
 module.exports = {
   listThemes,
   themeDetail,
   activeTheme,
+  themeSettings,
+  saveThemeSettings,
 };
