@@ -1,6 +1,7 @@
 const JSZip = require("jszip");
 const { boundZipBuffer } = require("./boundedZip.js");
 const { parseDocument } = require("htmlparser2");
+const { xmlPartText, declaresDoctypeOrEntity } = require("./xmlPart.js");
 
 /**
  * PowerPoint (.pptx) to semantic HTML, one page per slide.
@@ -169,12 +170,12 @@ async function readXml(zip, path, required) {
   if (entryUncompressedSize(entry) > MAX_XML_BYTES) {
     throw new Error(`The .pptx file's ${path} is too large to import.`);
   }
-  const xml = await entry.async("string");
+  const xml = xmlPartText(await entry.async("uint8array"));
   if (xml.length > MAX_XML_BYTES) {
     throw new Error(`The .pptx file's ${path} is too large to import.`);
   }
-  // Security: no DTD / entity declarations (billion laughs); OOXML never needs them
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
+  // Security (SEC-DOS): no DTD, in any encoding (xmlPart.js); OOXML never needs one
+  if (declaresDoctypeOrEntity(xml)) {
     throw new Error(`The .pptx file's ${path} is not valid PowerPoint XML.`);
   }
   return parseDocument(xml, { xmlMode: true });

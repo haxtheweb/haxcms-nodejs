@@ -1,6 +1,7 @@
 const JSZip = require("jszip");
 const { boundZipBuffer } = require("./boundedZip.js");
 const { parseDocument } = require("htmlparser2");
+const { xmlPartText, declaresDoctypeOrEntity } = require("./xmlPart.js");
 
 /**
  * OpenDocument Text (.odt) to semantic HTML.
@@ -958,12 +959,12 @@ async function readXml(zip, path, required, ext) {
   if (entryUncompressedSize(entry) > MAX_XML_BYTES) {
     throw new Error(`The .${ext} file's ${path} is too large to import.`);
   }
-  const xml = await entry.async("string");
+  const xml = xmlPartText(await entry.async("uint8array"));
   if (xml.length > MAX_XML_BYTES) {
     throw new Error(`The .${ext} file's ${path} is too large to import.`);
   }
-  // Security: no DTD / entity declarations (billion laughs); ODF never needs them
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
+  // Security (SEC-DOS): no DTD, in any encoding (xmlPart.js); ODF never needs one
+  if (declaresDoctypeOrEntity(xml)) {
     throw new Error(
       `The .${ext} file's ${path} is not valid OpenDocument XML.`,
     );

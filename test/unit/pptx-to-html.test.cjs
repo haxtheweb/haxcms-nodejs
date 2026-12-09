@@ -109,6 +109,52 @@ test("pptxToHtml: refuses a non-zip and entity declarations", async () => {
   );
 });
 
+// the same answers as haxcms-php PptxToHtmlTest::testRefusesADoctypeWrittenInUtf16
+test("pptxToHtml: a part is read in its own encoding; a UTF-16 DOCTYPE is refused", async () => {
+  let dtd = '<!ENTITY e0 "AAAAAAAAAA">';
+  for (let i = 1; i <= 5; i++) {
+    dtd += `<!ENTITY e${i} "${`&e${i - 1};`.repeat(10)}">`;
+  }
+  const withDtd = `<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE p:sld [${dtd}]><p:sld ${NS}><p:cSld><p:spTree>${shape("title", ["&e5;"])}</p:spTree></p:cSld></p:sld>`;
+  const le = (text) =>
+    Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
+  const be = (text) => {
+    const body = Buffer.from(text, "utf16le");
+    for (let i = 0; i < body.length; i += 2) {
+      const first = body[i];
+      body[i] = body[i + 1];
+      body[i + 1] = first;
+    }
+    return Buffer.concat([Buffer.from([0xfe, 0xff]), body]);
+  };
+  for (const bytes of [le(withDtd), be(withDtd)]) {
+    assert.equal(/<!DOCTYPE|<!ENTITY/i.test(bytes.toString("latin1")), false);
+    await assert.rejects(
+      convertPptxBufferToHtml(await zipOf({ "ppt/slides/slide1.xml": bytes })),
+      /not valid PowerPoint XML/,
+    );
+  }
+  // an ordinary slide converts in UTF-16 (either byte order, with or without a mark) and with a UTF-8 mark
+  const plain = `<?xml version="1.0" encoding="UTF-16"?><p:sld ${NS}><p:cSld><p:spTree>${shape("title", ["Wide title"])}</p:spTree></p:cSld></p:sld>`;
+  const variants = [
+    le(plain),
+    be(plain),
+    Buffer.from(plain, "utf16le"),
+    Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from(slide(shape("title", ["Wide title"])), "utf8"),
+    ]),
+  ];
+  for (const bytes of variants) {
+    assert.equal(
+      await convertPptxBufferToHtml(
+        await zipOf({ "ppt/slides/slide1.xml": bytes }),
+      ),
+      "<h1>Wide title</h1>",
+    );
+  }
+});
+
 test("importPptx: each slide is a page, pictures inline for createNode", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "hax-pptx-"));
   const filePath = path.join(dir, "upload");
