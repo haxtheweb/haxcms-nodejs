@@ -16,15 +16,9 @@ const jobsModule = require("../../../lib/jobs.js");
  * never says whether it exists.
  * Mirrors haxcms-php lib/systemRoutes/v1/jobs.php.
  */
-function ownerOf(req) {
-  const name =
-    typeof HAXCMS.getRequestAuthenticatedUserName === "function"
-      ? HAXCMS.getRequestAuthenticatedUserName(req)
-      : "";
-  return typeof name === "string" && name
-    ? name
-    : HAXCMS.getActiveUserName() || "";
-}
+// job kinds must be registered wherever a queued job can be run
+require("../../../lib/jobKinds.js");
+const ownerOf = jobsModule.ownerOf;
 
 function refuse(res, e) {
   if (e && e instanceof jobsModule.JobsError) {

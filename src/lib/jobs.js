@@ -81,7 +81,8 @@ const kinds = new Map();
  * Register a kind of job.
  * @param {string} kind machine name
  * @param {object} spec { steps: [names], timeLimitSeconds?, run(input, ctx) => result, cleanup?(job) }
- *   ctx.step(name, { done, total }?) reports a step (await it).
+ *   ctx.step(name, { done, total }?) reports a step (await it); ctx.owner is
+ *   who started the job.
  */
 function registerKind(kind, spec = {}) {
   if (
@@ -371,6 +372,8 @@ function createJobs(options = {}) {
         const ctx = {
           id,
           input: record.input || {},
+          // who started the job: what it does, it does as them
+          owner: record.owner || "",
           step: (name, progress) => api.step(id, name, progress),
         };
         const result = await kind.run(record.input || {}, ctx);
@@ -493,6 +496,22 @@ function runLater(jobs, ids) {
 }
 
 /**
+ * Who a request's jobs belong to: the signed-in person, or the active user
+ * when logins are off (desktop, local mode).
+ */
+function ownerOf(req) {
+  // required here, not at the top: HAXCMS loads this module's callers
+  const { HAXCMS } = require("./HAXCMS.js");
+  const name =
+    typeof HAXCMS.getRequestAuthenticatedUserName === "function"
+      ? HAXCMS.getRequestAuthenticatedUserName(req)
+      : "";
+  return typeof name === "string" && name
+    ? name
+    : HAXCMS.getActiveUserName() || "";
+}
+
+/**
  * What a route that does long work calls: start the job and, when it got a
  * slot, run it after the answer.
  * @returns the job as the client sees it
@@ -515,4 +534,5 @@ module.exports = {
   jobsFor,
   runLater,
   startJob,
+  ownerOf,
 };
