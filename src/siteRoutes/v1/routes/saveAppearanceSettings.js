@@ -208,26 +208,34 @@ async function saveAppearanceSettings(req, res) {
     }
     const themeElement = sanitizeSettingText(themeElementValue).trim();
     const themes = await HAXCMS.getThemes();
-    if (
-      !themeElement ||
-      !themes ||
-      typeof themes[themeElement] === "undefined"
-    ) {
-      res
-        .status(400)
-        .json({ status: 400, data: { message: "invalid theme element" } });
-      return;
-    }
-    // the design system is the site's choice, not the theme's: keep it
-    // when the theme changes
-    const designSystem = site.manifest.metadata.theme.designSystem;
-    // a copy: the site's theme is edited below and must never change the
-    // shared HAXCMS.config.themes entry (later sites would inherit regions)
-    site.manifest.metadata.theme = JSON.parse(
-      JSON.stringify(themes[themeElement]),
-    );
-    if (typeof designSystem === "string" && designSystem !== "") {
-      site.manifest.metadata.theme.designSystem = designSystem;
+    // the site's own theme (custom/, not in the registry) is valid as long
+    // as it stays the theme: saving the rest of Appearance keeps it as it is
+    const keepsOwnTheme =
+      themeElement !== "" &&
+      site.manifest.metadata.theme.element === themeElement &&
+      (!themes || typeof themes[themeElement] === "undefined");
+    if (!keepsOwnTheme) {
+      if (
+        !themeElement ||
+        !themes ||
+        typeof themes[themeElement] === "undefined"
+      ) {
+        res
+          .status(400)
+          .json({ status: 400, data: { message: "invalid theme element" } });
+        return;
+      }
+      // the design system is the site's choice, not the theme's: keep it
+      // when the theme changes
+      const designSystem = site.manifest.metadata.theme.designSystem;
+      // a copy: the site's theme is edited below and must never change the
+      // shared HAXCMS.config.themes entry (later sites would inherit regions)
+      site.manifest.metadata.theme = JSON.parse(
+        JSON.stringify(themes[themeElement]),
+      );
+      if (typeof designSystem === "string" && designSystem !== "") {
+        site.manifest.metadata.theme.designSystem = designSystem;
+      }
     }
   }
 
