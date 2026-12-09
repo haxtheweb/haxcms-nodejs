@@ -423,20 +423,12 @@ test("indent follows depth for the moved page and the branch under it", async ()
   );
 });
 
-test("a locked page refuses every operation but unlocking", async () => {
+test("a locked page refuses every change but moving and unlocking", async () => {
   const site = mkSite([
     node("a", 0, "", 0, { metadata: { locked: true } }),
     node("b", 1, "", 0),
   ]);
-  const refused = [
-    "moveDown",
-    "indent",
-    "setParent",
-    "setTitle",
-    "setTags",
-    "setPublished",
-    "setSlug",
-  ];
+  const refused = ["setTitle", "setTags", "setPublished", "setSlug"];
   for (let i = 0; i < refused.length; i++) {
     await assert.rejects(
       applyNodeDetailOperation(site, "a", {
@@ -460,16 +452,30 @@ test("a locked page refuses every operation but unlocking", async () => {
   // moving another page around a locked one is fine
   await applyNodeDetailOperation(site, "b", { operation: "moveUp" });
   assert.equal(a.order, 1);
-  // unlocking works, and then the page can change again
+  // a lock keeps title and content, not position: the locked page moves,
+  // the same as an outline save moves it, and stays locked
+  const movedLocked = await applyNodeDetailOperation(site, "a", {
+    operation: "moveUp",
+  });
+  assert.equal(movedLocked.item.order, 0);
+  assert.equal(movedLocked.item.metadata.locked, true);
+  const nested = await applyNodeDetailOperation(site, "a", {
+    operation: "setParent",
+    parent: "b",
+  });
+  assert.equal(nested.item.parent, "b");
+  assert.equal(nested.item.metadata.locked, true);
+  // unlocking works, and then every change is allowed again
   const unlocked = await applyNodeDetailOperation(site, "a", {
     operation: "setLocked",
     locked: false,
   });
   assert.equal(unlocked.item.metadata.locked, false);
-  const moved = await applyNodeDetailOperation(site, "a", {
-    operation: "moveUp",
+  const renamed = await applyNodeDetailOperation(site, "a", {
+    operation: "setTitle",
+    title: "Renamed",
   });
-  assert.equal(moved.item.order, 0);
+  assert.equal(renamed.item.title, "Renamed");
 });
 
 test("moveDown swaps with the next sibling", async () => {

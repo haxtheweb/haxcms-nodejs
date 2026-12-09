@@ -6626,10 +6626,22 @@ class HAXCMSClass {
           { encoding: "utf8", flag: "r" },
           "utf8",
         );
-        if (vFile) {
-          return vFile;
+        if (vFile && vFile.trim() !== "") {
+          return vFile.trim();
         }
       }
+    }
+    // an install with no version file answers the version its package.json
+    // carries, never null (haxcms-php does the same)
+    try {
+      const pkg = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "/../../package.json"), "utf8"),
+      );
+      if (pkg && typeof pkg.version === "string" && pkg.version !== "") {
+        version = pkg.version;
+      }
+    } catch {
+      version = null;
     }
     return version;
   }

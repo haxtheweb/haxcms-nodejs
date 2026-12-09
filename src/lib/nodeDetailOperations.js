@@ -424,8 +424,13 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
     throw createStatusError(404, "Node not found");
   }
 
-  // a locked page is changed by nothing but unlocking it
-  if (isLocked(page) && operation !== "setLocked") {
+  // a lock keeps a page's title and content; it can still move, the same as
+  // an outline save moves it. Anything else waits for it to be unlocked.
+  if (
+    isLocked(page) &&
+    operation !== "setLocked" &&
+    !OUTLINE_OPERATIONS.has(operation)
+  ) {
     throw createStatusError(423, "Page is locked", { reason: "locked" });
   }
 

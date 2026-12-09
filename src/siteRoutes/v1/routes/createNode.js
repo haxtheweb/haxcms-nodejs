@@ -4,6 +4,8 @@ const {
   makeRoomFor,
   lastSiblingOrder,
   syncIndentToDepth,
+  levelUnder,
+  MAX_MENU_DEPTH,
 } = require("../../../lib/outlineUpkeep.js");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 // DRAFT plugin platform: page.before.save / page.after.save (entity create on page) around new pages
@@ -309,6 +311,22 @@ async function createNode(req, res) {
     } else {
       // generate a new item based on the site
       item = site.itemFromParams(nodeParams);
+      // the outline is never deeper than MAX_MENU_DEPTH levels; a page under
+      // a parent already at the last level is refused before anything is
+      // written, the same as an outline save (haxtheweb/issues#3466)
+      if (
+        item.parent != null &&
+        item.parent !== "" &&
+        levelUnder(site.manifest.items, item.parent) > MAX_MENU_DEPTH
+      ) {
+        return res.status(400).json({
+          status: 400,
+          data: {
+            message: "Pages can be nested at most 10 levels deep",
+            reason: "tooDeep",
+          },
+        });
+      }
       item.metadata.images = [];
       item.metadata.videos = [];
       // DRAFT plugin page.before.save for the new page: a veto refuses it before anything is copied

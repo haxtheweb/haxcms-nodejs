@@ -201,6 +201,12 @@ async function saveOutline(req, res) {
         const deleted = [];
         // ids of the pages that were locked and stay locked through this save
         const keptLocked = new Set();
+        // ids of the pages whose address this save changes: new pages, pages
+        // given a new slug or a new parent. Only those, and the pages under
+        // them, have their ancestor part re-checked below, so a page whose
+        // branch this save leaves alone keeps its address even when it does
+        // not follow the canonical slug rule (a Kit's starter pages)
+        const addressChanged = new Set();
         // page id => the trash entry its folder went to
         const trashed = {};
         let pageAlternateContentMap = {};
@@ -375,6 +381,14 @@ async function saveOutline(req, res) {
             if (typeof page.slug !== "string" || page.slug == "") {
               page.slug = normalizeOutlineSlug(site, cleanTitle, page, true);
             }
+            if (
+              previousState === null ||
+              previousState.slug !== page.slug ||
+              previousState.parent !==
+                String(parentOf(page) == null ? "" : parentOf(page))
+            ) {
+              addressChanged.add(String(page.id));
+            }
             safeLocationMap[page.id] = page.location;
             // check for any metadata keys that did come over
             // Security (SEC-SANITIZE): per-field sanitisation (same rules as
@@ -443,7 +457,10 @@ async function saveOutline(req, res) {
               }))
               .sort((x, y) => x.depth - y.depth || x.position - y.position)
               .forEach((entry) => {
-                if (hasStaleAncestorSlug(site, entry.item)) {
+                if (
+                  inChangedBranch(site, entry.item, addressChanged) &&
+                  hasStaleAncestorSlug(site, entry.item)
+                ) {
                   reslugPageAndBranch(site, entry.item, live);
                 }
               });
@@ -880,6 +897,23 @@ function lockedAfterSave(page, item) {
     return isLocked({ metadata: { locked: item.metadata.locked } });
   }
   return isLocked(page);
+}
+// whether this save changed the address of the page or of one of its
+// ancestors (haxtheweb/issues#3466)
+function inChangedBranch(site, page, changed) {
+  const seen = new Set();
+  let up = page;
+  while (up && !seen.has(String(up.id))) {
+    if (changed.has(String(up.id))) {
+      return true;
+    }
+    seen.add(String(up.id));
+    if (up.parent == null || up.parent === "") {
+      return false;
+    }
+    up = site.loadNode(up.parent);
+  }
+  return false;
 }
 // whether the ancestor part of a page's address no longer matches its
 // ancestors: every segment before the last is an ancestor's last segment,
