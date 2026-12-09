@@ -587,13 +587,19 @@ async function saveNode(req, res) {
             ) {
               page.metadata.plugins = pluginRecord.metadata.plugins;
             }
-            await site.updateNode(page);
+            // haxtheweb/issues#3293: site.json is written once, then the
+            // generated files are rebuilt from it (it was written, rebuilt
+            // from, then written again with the new timestamp). The feeds'
+            // build date is now this save's; a failed site.json write
+            // leaves site.json and the generated files as they were.
+            await site.updateNode(page, false);
             await site.writePageAlternateFormats(page, sanitizedContent);
             // stamp the site as updated and save site.json in tree order
             // (orderTree), the same order every reordering save writes;
             // mirrors saveNode in haxcms-php
             site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
             await site.manifest.save();
+            await site.updateAlternateFormats();
             await site.gitCommit(
               "Page details updated: " + page.title + " (" + page.id + ")",
             );
