@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install (no lifecycle scripts)
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: yarn install --frozen-lockfile --ignore-scripts
       - name: Nothing to compare on this copy
         id: able
         run: |
