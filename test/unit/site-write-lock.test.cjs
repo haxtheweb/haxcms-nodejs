@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const {
   isReadMethod,
   withSiteWriteLock,
+  afterRelease,
 } = require("../../src/lib/siteWriteLock.js");
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -89,4 +90,85 @@ test("write lock: a write that throws still hands the lock on", async () => {
     /boom/,
   );
   assert.equal(await withSiteWriteLock("site-e", async () => "ok", 50), "ok");
+});
+
+// haxtheweb/issues#3293: work a write asks to run once the site is free (a
+// git push) runs after the lock is released, so the next write does not wait
+// on it
+test("write lock: work queued after release does not hold up the next write", async () => {
+  const log = [];
+  let finishPush;
+  const pushDone = new Promise((resolve) => {
+    finishPush = resolve;
+  });
+  const first = withSiteWriteLock("site-f", async () => {
+    log.push("first:write");
+    await afterRelease(async () => {
+      log.push("push:start");
+      await pushDone;
+      log.push("push:end");
+    });
+    log.push("first:end");
+  });
+  const second = withSiteWriteLock("site-f", async () => {
+    log.push("second:write");
+  });
+  await second;
+  assert.deepEqual(log, [
+    "first:write",
+    "first:end",
+    "push:start",
+    "second:write",
+  ]);
+  finishPush();
+  await first;
+  assert.equal(log[log.length - 1], "push:end");
+});
+
+test("write lock: work queued outside a locked request runs now", async () => {
+  let ran = false;
+  await afterRelease(async () => {
+    ran = true;
+  });
+  assert.equal(ran, true);
+});
+
+test("write lock: work queued after release that fails never fails the write", async () => {
+  const result = await withSiteWriteLock("site-g", async () => {
+    await afterRelease(async () => {
+      throw new Error("remote unreachable");
+    });
+    return "saved";
+  });
+  assert.equal(result, "saved");
+  assert.equal(await withSiteWriteLock("site-g", async () => "ok", 50), "ok");
+});
+
+test("site pushes: one at a time, and a waiting push covers later asks", async () => {
+  const { queueSitePush } = require("../../src/lib/HAXCMS.js");
+  const log = [];
+  let running = 0;
+  let most = 0;
+  const push = (name) => async () => {
+    running++;
+    most = Math.max(most, running);
+    log.push(name);
+    await tick(20);
+    running--;
+  };
+  const a = queueSitePush("/sites/push-test", push("a"));
+  // a has started; b waits; c and d are covered by b
+  await tick(5);
+  const b = queueSitePush("/sites/push-test", push("b"));
+  const c = queueSitePush("/sites/push-test", push("c"));
+  const d = queueSitePush("/sites/push-test", push("d"));
+  await Promise.all([a, b, c, d]);
+  assert.deepEqual(log, ["a", "b"]);
+  assert.equal(most, 1);
+  // a push that fails does not stop the next one
+  await queueSitePush("/sites/push-test", async () => {
+    throw new Error("rejected");
+  });
+  await queueSitePush("/sites/push-test", push("e"));
+  assert.deepEqual(log, ["a", "b", "e"]);
 });

@@ -409,6 +409,8 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // site key => the promise the last queued writer resolves when it is done
 const tails = new Map();
+// the lock this async context holds: { key, afterward } (afterRelease)
+const requestHold = new AsyncLocalStorage();
 
 function isReadMethod(method) {
   return READ_METHODS.has(String(method || "").toUpperCase());
@@ -454,12 +456,42 @@ async function withSiteWriteLock(key, fn, waitMs = WAIT_MS) {
     tail.then(cleanup);
     return { busy: true };
   }
+  const afterward = [];
   try {
-    return await fn();
+    return await requestHold.run({ key: siteKey, afterward }, fn);
   } finally {
     release();
     tail.then(cleanup);
+    // work the request asked to run once the site is free again
+    // (afterRelease); the next writer is not waiting on it
+    for (let i = 0; i < afterward.length; i++) {
+      try {
+        await afterward[i]();
+      } catch {
+        // already released; nothing here can fail the request
+      }
+    }
   }
+}
+
+/**
+ * Run fn once this request's site write lock is released: work that does
+ * not change the site and may take long (a git push to a remote), so the
+ * next writer to the site does not wait on it. Outside a locked request (the
+ * CLI, a job) fn runs now. Resolves when fn was run or queued; a queued fn
+ * that fails is ignored.
+ *
+ * Invariant: only work that writes nothing other writers read or write goes
+ * here; a writer that comes next may already be changing the site while it
+ * runs.
+ */
+async function afterRelease(fn) {
+  const store = requestHold.getStore();
+  if (store) {
+    store.afterward.push(fn);
+    return;
+  }
+  await fn();
 }
 
 module.exports = {
@@ -476,4 +508,5 @@ module.exports = {
   RETRY_AFTER_SECONDS,
   isReadMethod,
   withSiteWriteLock,
+  afterRelease,
 };

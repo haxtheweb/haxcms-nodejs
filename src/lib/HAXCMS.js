@@ -20,6 +20,40 @@ const {
   getSecurityTxtExpires,
 } = require("./managedFiles.js");
 const { resolveContainedPath, hasTraversal } = require("./pathConfinement.js");
+const contentDerivedCache = require("./contentDerivedCache.js");
+
+// site directory => { tail, waiting }: the git pushes queued for that site
+// (haxtheweb/issues#3293). Invariant: pushes to one site run one after
+// another; a push asked for while another is still waiting to start is
+// covered by that one, which pushes whatever the branch holds when it runs.
+// A push that fails is left for the next commit's push, as before.
+const sitePushes = new Map();
+function queueSitePush(siteDirectory, push) {
+  const state = sitePushes.get(siteDirectory) || {
+    tail: Promise.resolve(),
+    waiting: null,
+  };
+  if (state.waiting) {
+    return state.waiting;
+  }
+  const run = state.tail.then(async () => {
+    state.waiting = null;
+    try {
+      await push();
+    } catch {
+      // intentionally ignored, as a failed push always was
+    }
+  });
+  state.waiting = run;
+  state.tail = run;
+  sitePushes.set(siteDirectory, state);
+  run.then(() => {
+    if (sitePushes.get(siteDirectory) === state && state.tail === run) {
+      sitePushes.delete(siteDirectory);
+    }
+  });
+  return run;
+}
 const {
   cleanTitleRule,
   generateSlugRule,
@@ -819,28 +853,7 @@ class HAXCMSSite {
               });
             }
           }
-          for (let i = 0; i < pageSchema.length; i++) {
-            if (pageSchema[i]["template"] == "html") {
-              await this.addPage(
-                pageSchema[i]["parent"],
-                pageSchema[i]["title"],
-                pageSchema[i]["template"],
-                pageSchema[i]["slug"],
-                pageSchema[i]["id"],
-                pageSchema[i]["indent"],
-                pageSchema[i]["contents"],
-                pageSchema[i]["order"],
-                pageSchema[i]["metadata"],
-              );
-            } else {
-              await this.addPage(
-                pageSchema[i]["parent"],
-                pageSchema[i]["title"],
-                pageSchema[i]["template"],
-                pageSchema[i]["slug"],
-              );
-            }
-          }
+          await this.addPagesFromSchema(pageSchema);
           break;
         case "course":
           pageSchema = [
@@ -907,28 +920,7 @@ class HAXCMSSite {
               "template" : "glossary",
               "slug" : "glossary"
             });*/
-          for (let i = 0; i < pageSchema.length; i++) {
-            if (pageSchema[i]["template"] == "html") {
-              await this.addPage(
-                pageSchema[i]["parent"],
-                pageSchema[i]["title"],
-                pageSchema[i]["template"],
-                pageSchema[i]["slug"],
-                pageSchema[i]["id"],
-                pageSchema[i]["indent"],
-                pageSchema[i]["contents"],
-                pageSchema[i]["order"],
-                pageSchema[i]["metadata"],
-              );
-            } else {
-              await this.addPage(
-                pageSchema[i]["parent"],
-                pageSchema[i]["title"],
-                pageSchema[i]["template"],
-                pageSchema[i]["slug"],
-              );
-            }
-          }
+          await this.addPagesFromSchema(pageSchema);
           break;
         case "blog":
           await this.addPage(null, "Article 1", "init", "article-1");
@@ -1745,7 +1737,13 @@ class HAXCMSSite {
         var branch = String(this.manifest.metadata.site.git.branch);
         if (GIT_BRANCH_PATTERN.test(branch)) {
           await git.checkout(branch);
-          await git.push();
+          // haxtheweb/issues#3293: the push to the remote runs once the site
+          // write lock is released, so a slow remote never holds up the next
+          // save to this site; pushes to one site run one at a time
+          const { afterRelease } = require("./siteWriteLock.js");
+          await afterRelease(() =>
+            queueSitePush(this.siteDirectory, () => git.push()),
+          );
         }
       }
     } catch {
@@ -2017,6 +2015,60 @@ class HAXCMSSite {
       await rebuildAlternateFormatsLogged(this, "addPage");
     }
     return page;
+  }
+  /**
+   * Add the pages of a site's starting structure (an import, a skeleton, a
+   * course outline) in order. haxtheweb/issues#3293: site.json is written
+   * and the generated files rebuilt once for all of them (addPage's bulk
+   * argument), not once per page, which made an N-page import cost O(N^2).
+   * If a page fails part way, the pages added before it are kept, as the
+   * per-page writes kept them, and the error is thrown.
+   */
+  async addPagesFromSchema(pageSchema) {
+    const bulk = { createdFolders: [] };
+    let added = 0;
+    try {
+      for (let i = 0; i < pageSchema.length; i++) {
+        if (pageSchema[i]["template"] == "html") {
+          await this.addPage(
+            pageSchema[i]["parent"],
+            pageSchema[i]["title"],
+            pageSchema[i]["template"],
+            pageSchema[i]["slug"],
+            pageSchema[i]["id"],
+            pageSchema[i]["indent"],
+            pageSchema[i]["contents"],
+            pageSchema[i]["order"],
+            pageSchema[i]["metadata"],
+            bulk,
+          );
+        } else {
+          // undefined keeps addPage's own defaults, as the four-argument
+          // call this replaces did
+          await this.addPage(
+            pageSchema[i]["parent"],
+            pageSchema[i]["title"],
+            pageSchema[i]["template"],
+            pageSchema[i]["slug"],
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            bulk,
+          );
+        }
+        added++;
+      }
+    } catch (e) {
+      if (added > 0 || bulk.createdFolders.length > 0) {
+        await this.finishBulkAddPages(bulk);
+      }
+      throw e;
+    }
+    if (added > 0) {
+      await this.finishBulkAddPages(bulk);
+    }
   }
   /**
    * End a bulk add (see addPage's bulk argument): write site.json once and
@@ -2517,8 +2569,11 @@ class HAXCMSSite {
           String(markdownLocation).replace(/^\/+/, ""),
         );
         if (markdownPath !== false) {
-          source = this.getLLMSPlainTextFromMarkdown(
+          // haxtheweb/issues#3293: derived once per distinct content
+          source = contentDerivedCache.derive(
+            "llms-md",
             fs.readFileSync(markdownPath, "utf8"),
+            (markdown) => this.getLLMSPlainTextFromMarkdown(markdown),
           );
         }
       } catch {
@@ -2540,15 +2595,26 @@ class HAXCMSSite {
         if (resolvedLocation === false) {
           throw new Error("invalid page location");
         }
-        const html = fs.readFileSync(resolvedLocation, "utf8");
-        source = this.getLLMSSafeText(
-          decodeLLMSEntities(String(html).replace(/<[^>]+>/g, " ")),
+        // haxtheweb/issues#3293: derived once per distinct content
+        source = contentDerivedCache.derive(
+          "llms-html",
+          fs.readFileSync(resolvedLocation, "utf8"),
+          (html) =>
+            this.getLLMSSafeText(
+              decodeLLMSEntities(String(html).replace(/<[^>]+>/g, " ")),
+            ),
         );
       } catch {
         // intentionally ignored
       }
     }
-    const summary = this.getLLMSLeadingSentences(source);
+    // haxtheweb/issues#3293: the same text gives the same sentences
+    const summary =
+      source === ""
+        ? this.getLLMSLeadingSentences(source)
+        : contentDerivedCache.derive("llms-lead", source, (text) =>
+            this.getLLMSLeadingSentences(text),
+          );
     if (summary !== "") {
       return summary;
     }
@@ -2729,11 +2795,20 @@ class HAXCMSSite {
           item.location,
         );
         if (resolvedLocation !== false) {
-          entry.text = this.cleanSearchData(
+          // haxtheweb/issues#3293: cleaning every page was nearly all of
+          // this (about 207 ms of 215 at 1,500 pages, holding the whole
+          // process); the words now come from contentDerivedCache, so only
+          // a page whose content changed is cleaned again. The reads stay
+          // synchronous: they take about 8 ms at 1,500 pages, and reading
+          // the same files with fs.promises took about 9 times as long,
+          // inside the site write lock.
+          entry.text = contentDerivedCache.derive(
+            "search",
             fs.readFileSync(resolvedLocation, {
               encoding: "utf8",
               flag: "r",
             }),
+            (content) => this.cleanSearchData(content),
           );
         }
       } catch {
@@ -4798,13 +4873,17 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
     fs.removeSync(contained);
     return !fs.existsSync(contained);
   }
-  async deleteNode(page) {
+  // rebuild false: the caller rebuilds the generated files itself, once for
+  // many deletes (saveOutline); site.json is written either way
+  async deleteNode(page, rebuild = true) {
     for (var key in this.manifest.items) {
       let item = this.manifest.items[key];
       if (item.id === page.id) {
         this.manifest.items.splice(key, 1);
         await this.manifest.save(false);
-        await this.updateAlternateFormats();
+        if (rebuild) {
+          await this.updateAlternateFormats();
+        }
         return true;
       }
     }
@@ -8403,6 +8482,7 @@ module.exports = {
   HAXCMS,
   HAXCMSClass,
   HAXCMSSite,
+  queueSitePush,
   systemStructureContext,
   loadConfigJson,
   sanitizeGitCommitMessage,
