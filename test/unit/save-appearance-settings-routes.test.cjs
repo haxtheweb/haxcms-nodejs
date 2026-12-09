@@ -338,6 +338,43 @@ describe("saveAppearanceSettings — theme fields", () => {
     assert.equal(other.body.data.message, "invalid theme element");
   });
 
+  test("a Kit that keeps its palette keeps it through a save, a theme change included", async (t) => {
+    const site = makeFakeSite();
+    site.manifest.metadata.platform = { features: { palette: false } };
+    site.manifest.metadata.theme = {
+      element: "my-theme",
+      variables: { palette: "kit-palette" },
+    };
+    mockSiteAuth(t, site);
+    mockThemes(t);
+    const res = stubRes();
+    await saveAppearanceSettings(
+      appearanceReq({
+        "manifest-metadata-theme-element": "my-theme",
+        "manifest-metadata-theme-variables-palette": "other-palette",
+        "manifest-metadata-theme-variables-icon": "icons:face",
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, null);
+    assert.equal(site.manifest.metadata.theme.variables.palette, "kit-palette");
+    // the rest of the save still lands
+    assert.equal(site.manifest.metadata.theme.variables.icon, "icons:face");
+    // a site without the lock changes palette as before
+    const open = makeFakeSite();
+    open.manifest.metadata.theme = {
+      element: "my-theme",
+      variables: { palette: "a" },
+    };
+    mockSiteAuth(t, open);
+    const res2 = stubRes();
+    await saveAppearanceSettings(
+      appearanceReq({ "manifest-metadata-theme-variables-palette": "b" }),
+      res2,
+    );
+    assert.equal(open.manifest.metadata.theme.variables.palette, "b");
+  });
+
   test("theme element validation rejects unknown and non-string elements", async (t) => {
     const site = makeFakeSite();
     mockSiteAuth(t, site);

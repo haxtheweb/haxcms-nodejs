@@ -192,6 +192,18 @@ async function saveAppearanceSettings(req, res) {
   ) {
     site.manifest.metadata.theme = {};
   }
+  // a Kit can keep its palette (platform feature "palette" off): the save
+  // keeps the palette as it is, a theme change included
+  const platform = site.manifest.metadata.platform;
+  const paletteLocked =
+    isPlainObject(platform) &&
+    isPlainObject(platform.features) &&
+    platform.features.palette === false;
+  const lockedPalette =
+    isPlainObject(site.manifest.metadata.theme.variables) &&
+    typeof site.manifest.metadata.theme.variables.palette === "string"
+      ? site.manifest.metadata.theme.variables.palette
+      : null;
 
   if (
     Object.prototype.hasOwnProperty.call(
@@ -399,6 +411,14 @@ async function saveAppearanceSettings(req, res) {
     }
     site.manifest.metadata.theme.variables.icon =
       sanitizeSettingText(iconValue);
+  }
+
+  if (paletteLocked) {
+    if (lockedPalette === null) {
+      delete site.manifest.metadata.theme.variables.palette;
+    } else {
+      site.manifest.metadata.theme.variables.palette = lockedPalette;
+    }
   }
 
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);

@@ -19,6 +19,7 @@ const {
 const FileStorage = require("../../../lib/FileStorage.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
+const { applyKitConfig } = require("../../../lib/kitConfig.js");
 const {
   getLicenseCodes,
   normalizeLicenseValue,
@@ -648,6 +649,7 @@ async function createSite(req, res) {
     let build = null;
     let filesToDownload = null;
     let trustedSkeleton = null;
+    let kitConfig = null;
     // support for build info. the details used to actually create this site originally
     if (req.body["build"]) {
       build = {};
@@ -745,6 +747,11 @@ async function createSite(req, res) {
             : [];
           if (trustedBuild.files && typeof trustedBuild.files === "object") {
             filesToDownload = trustedBuild.files;
+          }
+          // the site config the Kit carries (regions, templates, theme
+          // settings); only ever from a Kit resolved here, never the request
+          if (isObjectLike(trustedBuild.config)) {
+            kitConfig = trustedBuild.config;
           }
         }
       }
@@ -1174,6 +1181,19 @@ async function createSite(req, res) {
       schema.metadata.theme = defaultTheme;
       site.manifest.metadata.theme = defaultTheme;
       await site.manifest.save(false);
+    }
+    // a Kit's site config, once the pages exist and the theme is set; what
+    // the entity layer refuses is skipped and reported, the site still made
+    if (useTrustedSkeleton && kitConfig) {
+      const kitWarnings = await applyKitConfig(site, kitConfig, {
+        systemDirectory: HAXCMS.configDirectory,
+        haxcms: HAXCMS,
+      });
+      if (kitWarnings.length > 0) {
+        schema.warnings = (
+          Array.isArray(schema.warnings) ? schema.warnings : []
+        ).concat(kitWarnings);
+      }
     }
     // main site schema doesn't care about publishing settings. NOTE:
     // site.manifest.metadata.site is the SAME object as schema.metadata.site

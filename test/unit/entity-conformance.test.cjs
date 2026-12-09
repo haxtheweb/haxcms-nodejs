@@ -1057,3 +1057,106 @@ describe("conformance: theme settings (theme-settings.json)", () => {
     });
   }
 });
+
+describe("conformance: Kits carry site config (kits.json)", () => {
+  const doc = readCases("kits");
+  const {
+    collectKitConfig,
+    applyKitConfig,
+  } = require("../../src/lib/kitConfig.js");
+  const EntityRegistryForKits = require("../../src/lib/EntityRegistry.js");
+  const JosIndexStorageForKits = require("../../src/lib/JosIndexStorage.js");
+  const themeSettingsFormForKits = require("../../src/lib/themeSettingsForm.js");
+  const jos = (roots, type) =>
+    new JosIndexStorageForKits(
+      new EntityRegistryForKits(roots.site).getDefinition(type),
+      { site: roots.site, systemDirectory: roots.system },
+    );
+  for (const c of doc.cases) {
+    test(`${c.id} ${c.title}`, async () => {
+      const roots = makeRoots();
+      try {
+        const context = { systemDirectory: roots.system };
+        if (c.kind === "collect") {
+          roots.site.manifest.metadata = { theme: { element: c.site.theme } };
+          for (const r of c.site.regions) {
+            await jos(roots, "region").put(r, { scope: "site" });
+          }
+          for (const r of c.site.templates) {
+            await jos(roots, "template").put(r, { scope: "site" });
+          }
+          for (const r of c.site.userTemplates) {
+            await jos(roots, "template").put(r, { scope: "user" });
+          }
+          for (const [element, saved] of Object.entries(c.site.themeSettings)) {
+            const file = path.join(
+              roots.siteDirectory,
+              "_config",
+              "themes",
+              `${element}.json`,
+            );
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`);
+          }
+          assert.deepEqual(
+            collectKitConfig(roots.site, context),
+            c.expect.config,
+          );
+          return;
+        }
+        // apply: the new site's theme is its own, with the case's form
+        const theme = {
+          element: c.site.theme,
+          path: "./custom/build/custom.es6.js",
+        };
+        if (c.site.form) {
+          theme.settings = "custom/theme-settings.json";
+          fs.mkdirSync(path.join(roots.siteDirectory, "custom"), {
+            recursive: true,
+          });
+          fs.writeFileSync(
+            path.join(roots.siteDirectory, "custom", "theme-settings.json"),
+            JSON.stringify(c.site.form),
+          );
+          fs.writeFileSync(
+            path.join(roots.siteDirectory, "custom", "settings.defaults.json"),
+            JSON.stringify(c.site.defaults),
+          );
+        }
+        roots.site.manifest.metadata = { theme };
+        roots.site.manifest.items = c.site.pages.map((id) => ({ id }));
+        const warnings = await applyKitConfig(roots.site, c.config, {
+          systemDirectory: roots.system,
+          haxcms: { getThemes: () => ({}) },
+        });
+        assert.deepEqual(warnings, c.expect.warnings);
+        assert.deepEqual(
+          jos(roots, "region")
+            .readIndex("site")
+            .map((i) => i.id),
+          c.expect.regions,
+        );
+        assert.deepEqual(
+          jos(roots, "template")
+            .readIndex("site")
+            .map((i) => i.id),
+          c.expect.templates,
+        );
+        for (const [id, text] of Object.entries(
+          c.expect.contentExcludes || {},
+        )) {
+          const record =
+            jos(roots, "template").get(id, { scope: "site" }) ||
+            jos(roots, "region").get(id, { scope: "site" });
+          assert.ok(record.content.indexOf(text) === -1, id);
+        }
+        const saved = themeSettingsFormForKits
+          .storageFor(roots.site, context)
+          .read(c.site.theme);
+        assert.deepEqual(saved ? saved.values : null, c.expect.themeSettings);
+      } finally {
+        roots.cleanup();
+      }
+    });
+  }
+});
