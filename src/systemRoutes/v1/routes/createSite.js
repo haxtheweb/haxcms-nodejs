@@ -20,6 +20,7 @@ const FileStorage = require("../../../lib/FileStorage.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
 const { applyKitConfig } = require("../../../lib/kitConfig.js");
+const lineageLib = require("../../../lib/lineage.js");
 const {
   getLicenseCodes,
   normalizeLicenseValue,
@@ -760,6 +761,23 @@ async function createSite(req, res) {
       build &&
       build.structure === "from-skeleton" &&
       isObjectLike(trustedSkeleton);
+    // An imported site brings back its own site config and lineage (what a
+    // site zip's _config held; json-outline-schema ENTITIES.md, "Importing a
+    // site zip carries its site config"). The person is making their own
+    // site from their own upload, so this is the same as saving each record
+    // through the routes afterwards, and it goes through the same entity
+    // layer checks. Never alongside a Kit: a Kit's config comes only from
+    // the Kit resolved here.
+    let importConfig = null;
+    let importLineage = null;
+    if (build && build.structure === "import" && !useTrustedSkeleton) {
+      if (isObjectLike(req.body["build"]["config"])) {
+        importConfig = req.body["build"]["config"];
+      }
+      if (Array.isArray(req.body["build"]["lineage"])) {
+        importLineage = req.body["build"]["lineage"];
+      }
+    }
     // sanitize name
     let name = HAXCMS.generateMachineName(req.body["site"]["name"]);
     // DRAFT plugin platform: site.before.create on the system engine (the site does not exist yet); a veto
@@ -1184,8 +1202,9 @@ async function createSite(req, res) {
     }
     // a Kit's site config, once the pages exist and the theme is set; what
     // the entity layer refuses is skipped and reported, the site still made
-    if (useTrustedSkeleton && kitConfig) {
-      const kitWarnings = await applyKitConfig(site, kitConfig, {
+    const siteConfig = useTrustedSkeleton ? kitConfig : importConfig;
+    if (siteConfig) {
+      const kitWarnings = await applyKitConfig(site, siteConfig, {
         systemDirectory: HAXCMS.configDirectory,
         haxcms: HAXCMS,
       });
@@ -1193,6 +1212,20 @@ async function createSite(req, res) {
         schema.warnings = (
           Array.isArray(schema.warnings) ? schema.warnings : []
         ).concat(kitWarnings);
+      }
+    }
+    // the lineage it was remixed from, checked like a PUT to the lineage
+    // route; a refused lineage is reported and the site still made
+    if (importLineage) {
+      try {
+        await lineageLib.save(site, importLineage);
+      } catch (e) {
+        if (!e || typeof e.code !== "string" || e.code === "site-locked") {
+          throw e;
+        }
+        schema.warnings = (
+          Array.isArray(schema.warnings) ? schema.warnings : []
+        ).concat([{ type: "lineage", id: "lineage", reason: e.code }]);
       }
     }
     // main site schema doesn't care about publishing settings. NOTE:

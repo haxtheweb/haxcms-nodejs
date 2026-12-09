@@ -201,7 +201,10 @@ async function convertHaxcmsToSite(req, res) {
  * Returns the URL import's shape plus `site` ({ title, description, theme })
  * so a caller can keep the site's look. The site's custom build
  * (custom/build/custom.es6.js) comes back in siteFiles as a staged file,
- * which createSite writes only while site zip import is on.
+ * which createSite writes only while site zip import is on. The site config
+ * kept in the zip's _config (config: regions, templates, the active theme's
+ * settings, shaped like a Kit's build.config) and its lineage come back too,
+ * null when the zip has none, for the caller to pass to createSite.
  */
 async function convertHaxcmsZipToSite(file, res) {
   // off unless the operator turns it on (see siteZipImportEnabled)
@@ -253,6 +256,8 @@ async function convertHaxcmsZipToSite(file, res) {
         files: read.files,
         siteFiles: read.siteFiles,
         site: read.site,
+        config: read.config,
+        lineage: read.lineage,
       },
     });
   } catch (e) {
