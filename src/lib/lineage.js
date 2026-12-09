@@ -18,6 +18,10 @@
 //   script on a page;
 // - the notice is stamped, never stored as a region record, so it can't be
 //   deleted or edited away.
+// - attribution is opt in (metadata.site.settings.attribution, true): a site
+//   without it is never asked for its lineage by the front end. Saving a
+//   lineage turns it on, and it stays on while the site holds a lineage, so
+//   credit that came with a remix can't be switched off.
 
 const EntityRegistry = require("./EntityRegistry.js");
 const ConfigStorage = require("./ConfigStorage.js");
@@ -172,7 +176,7 @@ async function save(site, entries) {
   // the value schema first (invalid-document), then the lineage rules
   storage.prepare(KEY, { entries });
   checkEntries(entries);
-  return storage.update(KEY, (current) => {
+  await storage.update(KEY, (current) => {
     const stored =
       current && Array.isArray(current.entries) ? current.entries : [];
     if (
@@ -186,6 +190,47 @@ async function save(site, entries) {
     }
     return { entries };
   });
+  await markAttribution(site);
+}
+
+/** Whether the site has attribution turned on (opt in). */
+function attributionOn(site) {
+  const settings =
+    site &&
+    site.manifest &&
+    site.manifest.metadata &&
+    site.manifest.metadata.site &&
+    site.manifest.metadata.site.settings;
+  return !!settings && settings.attribution === true;
+}
+
+/** Whether the site holds a lineage, so its attribution must stay on. */
+function attributionRequired(site) {
+  return entriesOf(site).length > 0;
+}
+
+// turn attribution on (a lineage was saved), saving site.json when it changed
+async function markAttribution(site) {
+  if (!site || !site.manifest || attributionOn(site)) {
+    return;
+  }
+  const manifest = site.manifest;
+  if (!manifest.metadata || typeof manifest.metadata !== "object") {
+    manifest.metadata = {};
+  }
+  if (!manifest.metadata.site || typeof manifest.metadata.site !== "object") {
+    manifest.metadata.site = {};
+  }
+  if (
+    !manifest.metadata.site.settings ||
+    typeof manifest.metadata.site.settings !== "object"
+  ) {
+    manifest.metadata.site.settings = {};
+  }
+  manifest.metadata.site.settings.attribution = true;
+  if (typeof manifest.save === "function") {
+    await manifest.save(false);
+  }
 }
 
 /** The stored document, or null. */
@@ -281,6 +326,8 @@ module.exports = {
   save,
   load,
   entriesOf,
+  attributionOn,
+  attributionRequired,
   notice,
   stampNotice,
 };
