@@ -438,8 +438,9 @@ async function listening(site, opts = {}) {
  * transaction for the whole request (spec/06): its before hooks, core's writes, then its after hooks, so
  * transaction.after.end fires once, after the files are written. beforeMany, afterMany, before and after called
  * inside `fn` join it. `lockWaitedMs` is how long the request waited for the site write lock (the request layer
- * holds it), and `res` the response the route sends, whose status the trace records. With no plugin active, or
- * plugins off, `fn` runs as it always did and nothing else happens.
+ * holds it), and `res` the response the route sends, whose status the trace records. `caller` is the client the
+ * request declared in X-HAX-Client, read from `res.req` when not given; it only ever reaches a trace (spec/06,
+ * Traces). With no plugin active, or plugins off, `fn` runs as it always did and nothing else happens.
  */
 async function operation(site, opts, fn) {
   if (
@@ -452,6 +453,12 @@ async function operation(site, opts, fn) {
   const view = await host(site, opts);
   const waited = Number(opts.lockWaitedMs);
   const res = opts.res;
+  const caller =
+    opts.caller !== undefined
+      ? opts.caller
+      : res && res.req && res.req.headers
+        ? res.req.headers["x-hax-client"] || null
+        : null;
   try {
     return await operations.run({ site, view }, () =>
       view.transaction(() => fn(), {
@@ -462,6 +469,7 @@ async function operation(site, opts, fn) {
           ? { waitedMs: Math.max(0, waited) }
           : null,
         statusOf: res ? () => res.statusCode : null,
+        caller,
       }),
     );
   } finally {

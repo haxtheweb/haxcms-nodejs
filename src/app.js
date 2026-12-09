@@ -17,6 +17,8 @@ const CORS_ALLOWED_HEADERS = [
   "Authorization",
   "X-HAXCMS-User-Token",
   "X-HAXCMS-Site-Token",
+  // the client a request declares, recorded only on traces (spec/06, Traces); never trusted for anything
+  "X-HAX-Client",
   // haxtheweb/issues#3191: self-reported actor for commit op codes
   "X-HAX-Actor",
 ].join(", ");
