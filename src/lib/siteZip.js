@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("fs-extra");
+const path = require("path");
 const JSZip = require("jszip");
 const { boundZipBuffer, hasZipSignature } = require("./boundedZip.js");
 const { stageFileBuffer } = require("./stageRemoteFile.js");
@@ -39,6 +40,67 @@ function siteZipImportEnabled() {
   );
 }
 
+// The site config a downloaded site keeps in its public _config travels with
+// the zip (json-outline-schema ENTITIES.md, "Importing a site zip carries its
+// site config"): the site-scope region and template records, the active
+// theme's settings and the lineage. Only these files are read, each name
+// checked against its storage's own pattern; they are copied into a fresh
+// folder and read back through the same storage classes a site uses, so the
+// result is exactly what saving that site as a Kit would carry. Nothing from
+// the zip is written into a site here: createSite saves it through the
+// entity layer, checked like any save.
+const CONFIG_FILE =
+  /^_config\/(?:entities\/(?:regions|templates)\.json|(?:regions|templates)\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.html|themes\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.json|lineage\.json)$/;
+
+async function readSiteConfig(zip, root, siteJson, stagingRoot) {
+  const names = [];
+  zip.forEach((entryPath, entry) => {
+    if (!entry.dir && entryPath.startsWith(root)) {
+      const relative = entryPath.slice(root.length);
+      if (CONFIG_FILE.test(relative)) {
+        names.push(relative);
+      }
+    }
+  });
+  if (names.length === 0) {
+    return { config: null, lineage: null };
+  }
+  await fs.ensureDir(stagingRoot);
+  const folder = await fs.mkdtemp(path.join(stagingRoot, "site-config-"));
+  try {
+    for (const name of names) {
+      const target = path.join(folder, ...name.split("/"));
+      await fs.ensureDir(path.dirname(target));
+      await fs.writeFile(
+        target,
+        await zip.file(root + name).async("nodebuffer"),
+      );
+    }
+    const { collectKitConfig } = require("./kitConfig.js");
+    const lineageLib = require("./lineage.js");
+    const site = {
+      siteDirectory: folder,
+      manifest: { id: siteJson.id, metadata: siteJson.metadata, items: [] },
+    };
+    let config = null;
+    try {
+      config = collectKitConfig(site, {});
+    } catch {
+      config = null;
+    }
+    const entries = lineageLib.entriesOf(site);
+    return {
+      config,
+      lineage:
+        entries.length > 0 && lineageLib.lineageProblem(entries) === null
+          ? entries
+          : null,
+    };
+  } finally {
+    await fs.remove(folder);
+  }
+}
+
 // What the importer accepts lives in one dependency-free file that
 // generators run too (haxtheweb/issues#3426), so they and this importer
 // cannot disagree: lib/shared/hax-site-check.js, served by browser.hax.cloud
@@ -70,7 +132,7 @@ function siteRoot(zip) {
  * Read an uploaded HAXcms site zip.
  * @param {Buffer} buffer the upload
  * @param {string} stagingRoot bulk-import staging root
- * @returns {Promise<{items: Array, files: Object, siteFiles: Object, site: Object, filename: string}>}
+ * @returns {Promise<{items: Array, files: Object, siteFiles: Object, site: Object, filename: string, config: Object|null, lineage: Array|null}>}
  */
 async function readSiteZip(buffer, stagingRoot) {
   if (!hasZipSignature(buffer)) {
@@ -170,6 +232,7 @@ async function readSiteZip(buffer, stagingRoot) {
     unlinkStaged(files);
     throw e;
   }
+  const carried = await readSiteConfig(zip, root, siteJson, stagingRoot);
 
   const metadata =
     siteJson.metadata && typeof siteJson.metadata === "object"
@@ -195,6 +258,8 @@ async function readSiteZip(buffer, stagingRoot) {
     files,
     siteFiles,
     filename,
+    config: carried.config,
+    lineage: carried.lineage,
     site: {
       title,
       description:
