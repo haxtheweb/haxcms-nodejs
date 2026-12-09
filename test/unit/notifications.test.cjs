@@ -619,3 +619,109 @@ describe("What's New and tips layers", () => {
     }
   });
 });
+
+// core.jobs: the person's own long-running jobs (haxtheweb/issues#3460)
+describe("notifications: your jobs", () => {
+  const jobs = require("../../src/lib/jobs.js");
+  require("../../src/lib/jobKinds.js");
+
+  test("a working job shows to the person who started it, and to no one else", async (t) => {
+    useRoot(t);
+    // started but not run: it stays working
+    await jobs
+      .jobsFor(HAXCMS)
+      .start("site-download", { siteName: "ist256" }, "ada");
+    const mine = await notifications.collectNotifications({
+      HAXCMS,
+      user: "ada",
+      now: new Date(),
+    });
+    const job = mine.filter((i) => i.source === "core.jobs");
+    assert.equal(job.length, 1);
+    assert.equal(job[0].kind, "job");
+    assert.equal(job[0].title, "Downloading a site");
+    assert.equal(job[0].job.state, "working");
+    assert.equal(job[0].counts, false, "a running job is not a count");
+    assert.equal(job[0].dismiss, "never");
+    assert.equal(job[0].toast, false);
+    const theirs = await notifications.collectNotifications({
+      HAXCMS,
+      user: "bob",
+      now: new Date(),
+    });
+    assert.equal(theirs.filter((i) => i.source === "core.jobs").length, 0);
+  });
+
+  test("a finished download is a ready item that toasts and links to the zip", () => {
+    const item = notifications.normalizeItem(
+      "core.jobs",
+      notifications.jobItem({
+        id: "job-0123456789abcdef0123",
+        kind: "site-download",
+        state: "done",
+        result: { link: "/_published/ist256-abc.zip", name: "ist256.zip" },
+      }),
+    );
+    assert.equal(item.id, "core.jobs/job-0123456789abcdef0123");
+    assert.equal(item.title, "ist256.zip is ready");
+    assert.equal(item.toast, true);
+    assert.equal(item.dismiss, "forever");
+    assert.equal(item.fingerprint, "done");
+    assert.deepEqual(item.action, {
+      type: "link",
+      href: "/_published/ist256-abc.zip",
+    });
+    assert.deepEqual(item.i18n, {
+      title: "jobSiteDownloadReady",
+      description: "jobDownloadIt",
+      params: { name: "ist256.zip" },
+    });
+  });
+
+  test("a stopped download says why; cancelled jobs and unknown kinds say nothing", () => {
+    const failed = notifications.jobItem({
+      id: "job-0123456789abcdef0123",
+      kind: "site-download",
+      state: "failed",
+      error: "This site could not be found.",
+    });
+    assert.equal(failed.severity, "error");
+    assert.equal(failed.description, "This site could not be found.");
+    assert.equal(failed.toast, true);
+    assert.equal(
+      notifications.jobItem({
+        id: "job-1",
+        kind: "site-download",
+        state: "cancelled",
+      }),
+      null,
+    );
+    assert.equal(
+      notifications.jobItem({
+        id: "job-1",
+        kind: "something-else",
+        state: "done",
+      }),
+      null,
+    );
+  });
+
+  test("a step shows what the job is doing, with its progress", () => {
+    const item = notifications.normalizeItem(
+      "core.jobs",
+      notifications.jobItem({
+        id: "job-0123456789abcdef0123",
+        kind: "site-download",
+        state: "working",
+        step: "zip",
+        progress: { done: 1, total: 4 },
+      }),
+    );
+    assert.equal(item.description, "Zipping the site");
+    assert.deepEqual(item.job, {
+      state: "working",
+      step: "Zipping the site",
+      progress: 0.25,
+    });
+  });
+});
