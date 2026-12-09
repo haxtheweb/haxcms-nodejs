@@ -52,7 +52,9 @@ describe("lineage routes", () => {
     base = fs.mkdtempSync(path.join(os.tmpdir(), "hax-lineage-routes-"));
     site = {
       siteDirectory: path.join(base, "sites", "demo"),
-      manifest: { id: "3c2f6a1e-8b7d-4e55-9f0a-5d1b2c3e4f60", items: [] },
+      // a fresh id: siteData is keyed by the site id in the shared HAXcms config,
+      // so a fixed id claimed by another test file running at once is refused
+      manifest: { id: require("crypto").randomUUID(), items: [] },
     };
     fs.mkdirSync(site.siteDirectory, { recursive: true });
     saved = siteRouteUtils.resolveSiteForRequest;
