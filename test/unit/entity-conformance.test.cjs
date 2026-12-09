@@ -965,3 +965,95 @@ describe("conformance: the shared query (query.json)", () => {
     }
   }
 });
+
+describe("conformance: theme settings (theme-settings.json)", () => {
+  const doc = readCases("theme-settings");
+  const themeSettingsForm = require("../../src/lib/themeSettingsForm.js");
+  const fields = themeSettingsForm.keptFields(doc.form);
+  // {"$repeat": s, "times": n} is s repeated n times
+  const expand = (value) => {
+    if (Array.isArray(value)) {
+      return value.map(expand);
+    }
+    if (value && typeof value === "object") {
+      if (typeof value.$repeat === "string") {
+        return value.$repeat.repeat(value.times);
+      }
+      return Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [k, expand(v)]),
+      );
+    }
+    return value;
+  };
+  for (const c of doc.cases) {
+    test(`${c.id} ${c.title}`, async () => {
+      if (c.kind === "form") {
+        assert.deepEqual(
+          fields.map((f) => f.property),
+          c.expect.properties,
+        );
+        return;
+      }
+      if (c.kind === "schema") {
+        assert.deepEqual(
+          themeSettingsForm.valueSchema(fields),
+          c.expect.valueSchema,
+        );
+        return;
+      }
+      if (c.kind === "location") {
+        const where = themeSettingsForm.formLocation(c.registry, c.site);
+        assert.deepEqual(where, c.expect.none ? null : c.expect);
+        return;
+      }
+      const roots = makeRoots();
+      try {
+        const storage = themeSettingsForm.storageFor(roots.site, {
+          systemDirectory: roots.system,
+        });
+        const file = path.join(
+          roots.siteDirectory,
+          "_config",
+          "themes",
+          "geo-theme.json",
+        );
+        const before =
+          c.saved === null ? null : `${JSON.stringify(c.saved, null, 2)}\n`;
+        if (before !== null) {
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, before);
+        }
+        const form = { element: "geo-theme", fields, defaults: doc.defaults };
+        if (c.kind === "view") {
+          const view = await themeSettingsForm.readView(storage, form);
+          assert.deepEqual(view.values, c.expect.values);
+          assert.equal(view.saved, c.expect.saved);
+          return;
+        }
+        let refused = null;
+        try {
+          await themeSettingsForm.save(storage, form, expand(c.submitted));
+        } catch (e) {
+          if (!e || e.name !== "ConfigStorageError") {
+            throw e;
+          }
+          refused = e.code;
+        }
+        if (typeof c.expect.file === "string") {
+          assert.equal(refused, null);
+          assert.equal(fs.readFileSync(file, "utf8"), c.expect.file);
+          return;
+        }
+        assert.equal(refused, c.expect.refused);
+        if (refused) {
+          assert.equal(
+            fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null,
+            before,
+          );
+        }
+      } finally {
+        roots.cleanup();
+      }
+    });
+  }
+});

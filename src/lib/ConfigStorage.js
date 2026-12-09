@@ -15,7 +15,8 @@
 //   target): a failed save leaves the previous file and no temp file;
 // - a document is checked before anything is written (configDocument.js):
 //   an object, not too deep or large, no whole-number keys, and following
-//   the entity's value schema; a refused document leaves the file as it was;
+//   the entity's value schema and any schema the caller adds for that save
+//   (options.valueSchema); a refused document leaves the file as it was;
 // - an entity with storage.version stamps schemaVersion on every save,
 //   upgrades older documents in memory on load, and never writes over a
 //   document with a newer version than it knows;
@@ -193,7 +194,12 @@ class ConfigStorage extends EntityStorage {
   // before this passes.
   prepare(key, value, options) {
     let problem = shapeProblem(value);
-    for (const schema of [this.valueSchema, this.valueSchemas[key]]) {
+    for (const schema of [
+      this.valueSchema,
+      this.valueSchemas[key],
+      // a caller's own schema for this save (a theme's settings form)
+      options && options.valueSchema,
+    ]) {
       problem =
         problem ||
         schemaProblem(
