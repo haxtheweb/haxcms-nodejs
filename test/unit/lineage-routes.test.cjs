@@ -6,6 +6,7 @@ const os = require("os");
 const path = require("path");
 
 const siteRouteUtils = require("../../src/siteRoutes/v1/siteRouteUtils.js");
+const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 
 function mockRes() {
   return {
@@ -48,8 +49,15 @@ describe("lineage routes", () => {
   let site;
   let saved;
   let routes;
+  let savedConfigDirectory;
   before(() => {
     base = fs.mkdtempSync(path.join(os.tmpdir(), "hax-lineage-routes-"));
+    // a system folder of its own: the site write lock records which site
+    // folder holds a site id there, and a shared one is claimed by whichever
+    // test file got there first
+    savedConfigDirectory = HAXCMS.configDirectory;
+    HAXCMS.configDirectory = path.join(base, "_config");
+    fs.mkdirSync(HAXCMS.configDirectory, { recursive: true });
     site = {
       siteDirectory: path.join(base, "sites", "demo"),
       manifest: { id: "3c2f6a1e-8b7d-4e55-9f0a-5d1b2c3e4f60", items: [] },
@@ -61,6 +69,7 @@ describe("lineage routes", () => {
     routes = require("../../src/siteRoutes/v1/lineage.js");
   });
   after(() => {
+    HAXCMS.configDirectory = savedConfigDirectory;
     siteRouteUtils.resolveSiteForRequest = saved;
     fs.rmSync(base, { recursive: true, force: true });
   });

@@ -73,7 +73,8 @@ function setup(t, theme) {
   const site = {
     siteDirectory,
     manifest: {
-      id: "3c2f6a1e-8b7d-4e55-9f0a-5d1b2c3e4f60",
+      // an id no other test file uses: site ids are claimed per system folder
+      id: "7d1e0c55-4a2b-4f8e-9c3d-2b6a8e1f0a47",
       metadata: { theme: theme || { element: "clean-one" } },
       items: [],
     },

@@ -11,6 +11,7 @@ const path = require("path");
 const yaml = require("js-yaml");
 
 const lineage = require("../../src/lib/lineage.js");
+const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 
 const doc = JSON.parse(
   fs.readFileSync(
@@ -39,6 +40,11 @@ describe("conformance: lineage", () => {
       const base = fs.mkdtempSync(path.join(os.tmpdir(), "hax-lineage-conf-"));
       const siteDirectory = path.join(base, "sites", "demo");
       fs.mkdirSync(siteDirectory, { recursive: true });
+      // a system folder of its own: the site write lock records which site
+      // folder holds a site id there (see lineage-routes.test.cjs)
+      const savedConfigDirectory = HAXCMS.configDirectory;
+      HAXCMS.configDirectory = path.join(base, "_config");
+      fs.mkdirSync(HAXCMS.configDirectory, { recursive: true });
       const site = {
         siteDirectory,
         manifest: { id: "3c2f6a1e-8b7d-4e55-9f0a-5d1b2c3e4f60", items: [] },
@@ -118,6 +124,7 @@ describe("conformance: lineage", () => {
           }
         }
       } finally {
+        HAXCMS.configDirectory = savedConfigDirectory;
         fs.rmSync(base, { recursive: true, force: true });
       }
     });
