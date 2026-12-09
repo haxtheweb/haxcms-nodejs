@@ -8,6 +8,9 @@
 //
 //   node test/perf/server.cjs [scenario,...] [options]
 //   node test/perf/server.cjs --compare a.json b.json [c.json ...]
+//     --fail-below <ratio>  exit 1 when a later run sustains less than this
+//                           share of the first run's ops/s in any scenario
+//                           (0.7 = a drop of more than 30% fails)
 //
 // scenarios (default: all of them, in this order)
 //   land       GET a deep page's route: the server-rendered HTML a visitor lands on
@@ -725,12 +728,51 @@ function formatCompare(runs) {
   return lines.join("\n") + "\n";
 }
 
+// Scenarios where a later run sustains less than `ratio` of the first run's
+// ops/s (or nothing at all). Only scenarios the first run sustained count.
+function findRegressions(runs, ratio) {
+  if (!(ratio > 0)) {
+    throw new Error("--fail-below needs a ratio above 0, e.g. 0.7");
+  }
+  const out = [];
+  const base = runs[0];
+  runs.slice(1).forEach(function (run) {
+    Object.keys(base.scenarios).forEach(function (name) {
+      const want = base.scenarios[name].sustainable;
+      const got = run.scenarios[name] && run.scenarios[name].sustainable;
+      if (!want || !run.scenarios[name]) {
+        return;
+      }
+      if (!got || got.opsPerSec < want.opsPerSec * ratio) {
+        out.push(
+          run.label +
+            " " +
+            name +
+            ": " +
+            (got ? fmt(got.opsPerSec) : "none") +
+            " ops/s against " +
+            fmt(want.opsPerSec),
+        );
+      }
+    });
+  });
+  return out;
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
   const argv = minimist(process.argv.slice(2), {
     boolean: ["compare", "help"],
-    string: ["base-url", "sites-dir", "label", "out", "report", "server-cpus"],
+    string: [
+      "base-url",
+      "sites-dir",
+      "label",
+      "out",
+      "report",
+      "server-cpus",
+      "fail-below",
+    ],
   });
   if (argv.help) {
     process.stdout.write(
@@ -746,12 +788,36 @@ async function main() {
     if (runs.length < 2) {
       throw new Error("--compare needs two or more results JSON files");
     }
-    const markdown = formatCompare(runs);
+    const regressions = argv["fail-below"]
+      ? findRegressions(runs, Number(argv["fail-below"]))
+      : [];
+    let markdown = formatCompare(runs);
+    if (argv["fail-below"]) {
+      markdown +=
+        "\n" +
+        (regressions.length
+          ? "**Regression** (under " +
+            Math.round(Number(argv["fail-below"]) * 100) +
+            "% of " +
+            runs[0].label +
+            "):\n" +
+            regressions
+              .map(function (r) {
+                return "- " + r;
+              })
+              .join("\n")
+          : "No scenario fell under " +
+            Math.round(Number(argv["fail-below"]) * 100) +
+            "% of " +
+            runs[0].label +
+            ".") +
+        "\n";
+    }
     if (argv.report) {
       fs.writeFileSync(path.resolve(argv.report), markdown);
     }
     process.stdout.write(markdown);
-    return 0;
+    return regressions.length ? 1 : 0;
   }
   const scenarios = parseList(argv._[0], ALL_SCENARIOS);
   scenarios.forEach(function (name) {

@@ -170,6 +170,12 @@ any non-200 answer.
 | `outline`   | PATCH `x/api/v1/site/outline` with the whole outline, unchanged (max 4 users)                                                                                       |
 | `integrity` | 8 editors save their own pages while another saves the outline, then `site.json` and every page body are checked from what the server serves. Exit 1 when it fails. |
 
+`--compare` with `--fail-below 0.7` exits 1 when a later run sustains less
+than 70% of the first run's ops/s in any scenario. haxcms-php's
+`server-load` workflow uses it on every backend PR: base and head are
+measured back to back on the same runner, so the gate needs no stored
+budgets.
+
 Reading the numbers:
 
 - Run the generator on other CPUs (or another machine) than the server:
