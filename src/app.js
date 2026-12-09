@@ -502,7 +502,8 @@ function getSystemV1RouteParser(method = "get", route = "") {
     (normalizedRoute === "configuration/schema-files/operations" ||
       normalizedRoute === "configuration/skeletons" ||
       normalizedRoute === "skeletons" ||
-      normalizedRoute === "site/import/:platform")
+      normalizedRoute === "site/import/:platform" ||
+      normalizedRoute === "site/import/:platform/inspect")
   ) {
     return parseSchemaFileOperationBody;
   }

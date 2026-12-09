@@ -73,7 +73,6 @@ const KNOWN_PLATFORMS = [
   'gitbook',
   'notion',
   'wordpress',
-  'elmsln',
   'drupal',
   'plone',
 ]

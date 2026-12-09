@@ -573,6 +573,12 @@ addRouteHandler(
   "site/import/:platform",
   siteImportRoute.siteImport,
 );
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "site/import/:platform/inspect",
+  siteImportRoute.siteImportInspect,
+);
 addRouteHandler(SystemRoutesMap, "get", "", discoveryApiRoute);
 addRouteHandler(SystemRoutesMap, "get", "openapi", discoveryOpenapiRoute);
 addRouteHandler(SystemRoutesMap, "get", "openapi.json", discoveryOpenapiRoute);

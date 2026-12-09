@@ -9,7 +9,7 @@
 //
 // safeFetch is mocked by mutating the shared module export BEFORE the
 // converter is required, since the converter destructures { safeFetch } at
-// require time (same pattern as convert-elmsln-to-site.test.cjs).
+// require time (same pattern as convert-haxcms-to-site.test.cjs).
 //
 // Constraints honored: CommonJS (.cjs), require(), globalThis (not window), NO
 // optional chaining (explicit && guards), node:test + node:assert/strict.
