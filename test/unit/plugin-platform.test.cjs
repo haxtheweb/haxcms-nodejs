@@ -2159,6 +2159,30 @@ describe("an outline save's trace", () => {
     assert.equal(traced().info.caller, undefined);
   });
 
+  // spec/06 Traces, "Where it came from": actor (haxtheweb/issues#3486); mirrors
+  // testAnOutlineSaveTraceRecordsTheActor in haxcms-php tests/Unit/PluginOutlineHooksTest.php
+  test("a trace records who the request said drove it (X-HAX-Actor): agent or human, nothing else", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const s = await traceSite();
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    const req = siteReq(s, { items });
+    const save = async (actor) => {
+      if (actor === null) delete req.headers["x-hax-actor"];
+      else req.headers["x-hax-actor"] = actor;
+      const res = stubRes();
+      res.req = req;
+      await saveOutline(req, res);
+      assert.equal(res.body && res.body.status, 200, JSON.stringify(res.body));
+      return traced().info;
+    };
+    assert.equal((await save("Agent")).actor, "agent");
+    assert.equal((await save("human")).actor, "human");
+    const robot = await save("robot<b>");
+    assert.equal(robot.actor, undefined);
+    assert.ok(!JSON.stringify(traced()).includes("robot"));
+    assert.equal((await save(null)).actor, undefined);
+  });
+
   test("a deleted page is a delete of its file, and the save is still one transaction", async (t) => {
     t.mock.method(HAXCMS, "validateRequestToken", () => true);
     const s = await traceSite();

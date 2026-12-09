@@ -439,8 +439,8 @@ async function listening(site, opts = {}) {
  * transaction.after.end fires once, after the files are written. beforeMany, afterMany, before and after called
  * inside `fn` join it. `lockWaitedMs` is how long the request waited for the site write lock (the request layer
  * holds it), and `res` the response the route sends, whose status the trace records. `caller` is the client the
- * request declared in X-HAX-Client, read from `res.req` when not given; it only ever reaches a trace (spec/06,
- * Traces). With no plugin active, or plugins off, `fn` runs as it always did and nothing else happens.
+ * request declared in X-HAX-Client and `actor` who it said drove it (X-HAX-Actor), each read from `res.req` when not
+ * given; they only ever reach a trace (spec/06, Traces). With no plugin active, or plugins off, `fn` runs as it always did and nothing else happens.
  */
 async function operation(site, opts, fn) {
   if (
@@ -453,11 +453,19 @@ async function operation(site, opts, fn) {
   const view = await host(site, opts);
   const waited = Number(opts.lockWaitedMs);
   const res = opts.res;
+  const headers = res && res.req && res.req.headers ? res.req.headers : null;
   const caller =
     opts.caller !== undefined
       ? opts.caller
-      : res && res.req && res.req.headers
-        ? res.req.headers["x-hax-client"] || null
+      : headers
+        ? headers["x-hax-client"] || null
+        : null;
+  // who the request said drove it (X-HAX-Actor, agent or human); like caller, only ever recorded on a trace
+  const actor =
+    opts.actor !== undefined
+      ? opts.actor
+      : headers
+        ? headers["x-hax-actor"] || null
         : null;
   try {
     return await operations.run({ site, view }, () =>
@@ -470,6 +478,7 @@ async function operation(site, opts, fn) {
           : null,
         statusOf: res ? () => res.statusCode : null,
         caller,
+        actor,
       }),
     );
   } finally {
