@@ -225,6 +225,15 @@ export async function cliBridge(op, body = {}, method = "post", file = null) {
     // CLI's --agent sets it to "agent"), otherwise a person ran the CLI.
     req.headers["x-hax-actor"] =
       normalizeActor(process.env.HAX_ACTOR || "") === "A" ? "agent" : "human";
+    // spec/06 Traces, "Where it came from": the CLI declares itself the way it
+    // declares an agent, through HAX_CLIENT (the create CLI sets
+    // hax-cli/<version>). Like X-HAX-Client from any other client it is a
+    // claim, recorded only on a trace; the engine keeps it only as a known
+    // name and version. pluginSystem.operation reads it from res.req.
+    if (process.env.HAX_CLIENT) {
+      req.headers["x-hax-client"] = String(process.env.HAX_CLIENT);
+    }
+    res.req = req;
     if (rMethod === "get") {
       await handler(req, res);
     } else {
