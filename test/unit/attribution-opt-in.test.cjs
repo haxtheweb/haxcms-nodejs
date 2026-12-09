@@ -227,3 +227,61 @@ describe("the SEO settings save", () => {
     assert.equal(s.manifest.metadata.site.settings.attribution, true);
   });
 });
+
+describe("listSites reports the site a site was remixed from", () => {
+  const { readSiteRecord } = require("../../src/lib/siteRecords.js");
+  function siteFolder(name, settings, entries) {
+    const root = path.join(base, "root-" + name);
+    const folder = path.join(root, "_sites", name);
+    fs.mkdirSync(folder, { recursive: true });
+    const manifest = {
+      id: randomUUID(),
+      title: name,
+      items: [{ id: "a" }],
+      metadata: { site: { name, settings: settings || {} } },
+    };
+    fs.writeFileSync(path.join(folder, "site.json"), JSON.stringify(manifest));
+    if (entries) {
+      fs.mkdirSync(path.join(folder, "_config"), { recursive: true });
+      fs.writeFileSync(
+        path.join(folder, "_config", "lineage.json"),
+        JSON.stringify({ entries }),
+      );
+    }
+    return {
+      HAXCMS_ROOT: root,
+      sitesDirectory: "_sites",
+      basePath: "/",
+      configDirectory: HAXCMS.configDirectory,
+    };
+  }
+
+  test("a remix with attribution on carries remixedFrom", () => {
+    const remix = Object.assign({}, ENTRY, {
+      title: "Remixed course",
+      source: "https://remix.example.com/",
+      author: { name: "A Teacher" },
+      modified: true,
+    });
+    const haxcms = siteFolder("remix", { attribution: true }, [ENTRY, remix]);
+    const record = readSiteRecord(haxcms, "remix");
+    assert.deepEqual(record.metadata.site.status.remixedFrom, {
+      title: "Remixed course",
+      source: "https://remix.example.com/",
+      author: "A Teacher",
+      license: "CC-BY-SA-4.0",
+    });
+  });
+
+  test("a site without attribution on is not read and has no status", () => {
+    const haxcms = siteFolder("own", {}, [ENTRY]);
+    const record = readSiteRecord(haxcms, "own");
+    assert.equal(record.metadata.site.status, undefined);
+  });
+
+  test("attribution on but no lineage: no remixedFrom", () => {
+    const haxcms = siteFolder("opted", { attribution: true }, null);
+    const record = readSiteRecord(haxcms, "opted");
+    assert.equal(record.metadata.site.status, undefined);
+  });
+});

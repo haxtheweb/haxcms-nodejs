@@ -2,11 +2,35 @@
 
 // The site records listSites answers with, shared with the read-only `site`
 // entity adapter (haxtheweb/issues#3055): each site's site.json with its
-// location, slug, page count and page-check status, without its items.
+// location, slug, page count and status (page check; the site it was
+// remixed from), without its items.
 
 const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
+const lineage = require("./lineage.js");
+
+// the site it was remixed from (haxtheweb/issues#2743), for the Workbench's
+// site card: the last lineage entry's title, source, author and license.
+// Only a site with attribution on is read, so other sites cost nothing.
+function remixedFrom(site, siteFolder) {
+  const manifest = site;
+  const record = { siteDirectory: siteFolder, manifest };
+  if (!lineage.attributionOn(record)) {
+    return null;
+  }
+  const entries = lineage.entriesOf(record);
+  if (entries.length === 0) {
+    return null;
+  }
+  const last = entries[entries.length - 1];
+  return {
+    title: String(last.title || ""),
+    source: String(last.source || ""),
+    author: last.author && last.author.name ? String(last.author.name) : "",
+    license: last.license && last.license.id ? String(last.license.id) : "",
+  };
+}
 
 function readSiteRecord(haxcms, folderName) {
   const sitesRoot = path.join(haxcms.HAXCMS_ROOT, haxcms.sitesDirectory);
@@ -44,11 +68,19 @@ function readSiteRecord(haxcms, folderName) {
     pageCheckStatus.readRecord(haxcms.configDirectory, site.id),
     site.items,
   );
+  const status = {};
   if (pageCheck) {
+    status.pageCheck = pageCheck;
+  }
+  const remix = remixedFrom(site, siteFolder);
+  if (remix) {
+    status.remixedFrom = remix;
+  }
+  if (Object.keys(status).length > 0) {
     if (!site.metadata.site || typeof site.metadata.site !== "object") {
       site.metadata.site = {};
     }
-    site.metadata.site.status = { pageCheck: pageCheck };
+    site.metadata.site.status = status;
   }
   delete site.items;
   return site;
