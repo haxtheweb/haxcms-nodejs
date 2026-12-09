@@ -998,30 +998,28 @@ class HAXCMSSite {
       await git.add();
       // haxtheweb/issues#3116: fresh containers / CI often have no git identity,
       // which made this commit fail with a stack trace and no initial commit
-      const restoreGitIdentity = await this.gitFallbackIdentity(
+      const gitIdentity = await this.gitFallbackIdentity(
         directory + "/" + tmpname,
       );
-      try {
-        // Security (SEC-EXEC): the site title is user input; run it through the
-        // same sanitizer gitCommit() uses before it reaches git-interface.
-        // haxtheweb/issues#3191: op-code prefix; a request that creates the
-        // site (createSite, an importer) keeps its own op, otherwise siteCreate
-        const createContext = getCommitContext();
-        await git.commit(
-          formatCommitMessage(
-            sanitizeGitCommitMessage(
-              "A new journey begins: " +
-                this.manifest.title +
-                " (" +
-                this.manifest.id +
-                ")",
-            ),
-            createContext && createContext.op ? "" : "siteCreate",
+      // Security (SEC-EXEC): the site title is user input; run it through the
+      // same sanitizer gitCommit() uses before it reaches git-interface.
+      // haxtheweb/issues#3191: op-code prefix; a request that creates the
+      // site (createSite, an importer) keeps its own op, otherwise siteCreate
+      const createContext = getCommitContext();
+      await git.commit(
+        formatCommitMessage(
+          sanitizeGitCommitMessage(
+            "A new journey begins: " +
+              this.manifest.title +
+              " (" +
+              this.manifest.id +
+              ")",
           ),
-        );
-      } finally {
-        restoreGitIdentity();
-      }
+          createContext && createContext.op ? "" : "siteCreate",
+        ),
+        false,
+        gitIdentity,
+      );
       if (
         !(
           this.manifest.metadata.site &&
@@ -1113,10 +1111,14 @@ class HAXCMSSite {
     return true;
   }
   /**
-   * When no git identity is configured (config or env), supply a placeholder
-   * identity through GIT_AUTHOR_* / GIT_COMMITTER_* env vars for the next git
-   * call only. Never writes git config. Returns a function that restores the
-   * previous environment.
+   * When no git identity is configured (config or env), the placeholder
+   * identity for one commit: the GIT_AUTHOR_* / GIT_COMMITTER_* values to
+   * pass to that git process only ({} when an identity is configured).
+   * Never writes git config and never changes process.env: the environment is
+   * shared by every request in this process, so a placeholder set there
+   * reached other sites' commits (overriding an identity they had) and was
+   * cleared under a commit still waiting for it. Each haxcms-php request has
+   * its own process, so the two backends commit with the same identity.
    */
   async gitFallbackIdentity(dir) {
     const gitConfigValue = async (key) => {
@@ -1145,32 +1147,17 @@ class HAXCMSSite {
       fallback.GIT_AUTHOR_EMAIL = "haxcms@localhost";
       fallback.GIT_COMMITTER_EMAIL = "haxcms@localhost";
     }
-    const keys = Object.keys(fallback);
-    if (keys.length === 0) {
-      return () => {};
+    if (Object.keys(fallback).length === 0) {
+      return {};
     }
     // said once per site: every commit uses this when there is no identity,
-    // and each CLI command is its own process. Asked before the placeholder
-    // is set, as in haxcms-php, so no git call runs with it.
+    // and each CLI command is its own process
     if (await this.gitFallbackIdentityFirstNotice(dir)) {
       console.warn(
         'HAXcms: no git identity configured; committing as "HAXcms <haxcms@localhost>". Set git config user.name and user.email to use your own.',
       );
     }
-    let previous = {};
-    keys.forEach((key) => {
-      previous[key] = process.env[key];
-      process.env[key] = fallback[key];
-    });
-    return () => {
-      keys.forEach((key) => {
-        if (previous[key] === undefined) {
-          delete process.env[key];
-        } else {
-          process.env[key] = previous[key];
-        }
-      });
-    };
+    return fallback;
   }
   /**
    * Return an array of files we care about rebuilding on managed file operations
@@ -1741,14 +1728,8 @@ class HAXCMSSite {
       // account) gets the same placeholder site creation uses, for this
       // commit only; without it every change after the first commit failed
       // quietly and never reached the site's history
-      const restoreGitIdentity = await this.gitFallbackIdentity(
-        this.siteDirectory,
-      );
-      try {
-        await git.commit(safeMsg);
-      } finally {
-        restoreGitIdentity();
-      }
+      const gitIdentity = await this.gitFallbackIdentity(this.siteDirectory);
+      await git.commit(safeMsg, false, gitIdentity);
       await pluginSystem.event(this, "git.after.commit", pluginCommit);
       // commit should execute the automatic push flag if it's on
       if (

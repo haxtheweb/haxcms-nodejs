@@ -999,7 +999,7 @@ test("llms.txt links AGENTS.md only when the site has one", async () => {
 });
 
 // haxtheweb/issues#3116
-test("gitFallbackIdentity supplies and then restores a placeholder identity", async () => {
+test("gitFallbackIdentity gives a placeholder identity for one commit, never through process.env", async () => {
   const keys = [
     "GIT_AUTHOR_NAME",
     "GIT_AUTHOR_EMAIL",
@@ -1028,11 +1028,18 @@ test("gitFallbackIdentity supplies and then restores a placeholder identity", as
     await execFile("git", ["init", "-q"], { cwd: repo });
     fs.writeFileSync(path.join(repo, "a.txt"), "a");
     await execFile("git", ["add", "a.txt"], { cwd: repo });
-    const restore = await new HAXCMSSite().gitFallbackIdentity(repo);
-    assert.equal(process.env.GIT_AUTHOR_EMAIL, "haxcms@localhost");
-    await execFile("git", ["commit", "-q", "-m", "first"], { cwd: repo });
-    restore();
+    const identity = await new HAXCMSSite().gitFallbackIdentity(repo);
+    assert.deepEqual(identity, {
+      GIT_AUTHOR_NAME: "HAXcms",
+      GIT_COMMITTER_NAME: "HAXcms",
+      GIT_AUTHOR_EMAIL: "haxcms@localhost",
+      GIT_COMMITTER_EMAIL: "haxcms@localhost",
+    });
     assert.equal(process.env.GIT_AUTHOR_EMAIL, undefined);
+    await execFile("git", ["commit", "-q", "-m", "first"], {
+      cwd: repo,
+      env: Object.assign({}, process.env, identity),
+    });
     const log = await execFile("git", ["log", "--format=%an <%ae>"], {
       cwd: repo,
     });
@@ -1044,8 +1051,7 @@ test("gitFallbackIdentity supplies and then restores a placeholder identity", as
     process.env.GIT_COMMITTER_NAME = "Someone";
     process.env.GIT_AUTHOR_EMAIL = "someone@local.invalid";
     process.env.GIT_COMMITTER_EMAIL = "someone@local.invalid";
-    const noop = await new HAXCMSSite().gitFallbackIdentity(repo);
-    noop();
+    assert.deepEqual(await new HAXCMSSite().gitFallbackIdentity(repo), {});
     assert.equal(process.env.GIT_AUTHOR_EMAIL, "someone@local.invalid");
     assert.equal(warnings.length, 0);
   } finally {
@@ -1080,6 +1086,95 @@ test("the placeholder identity notice is said once per site, across processes", 
   const other = fs.mkdtempSync(path.join(tempRoot, "notice-repo-"));
   await execFile("git", ["init", "-q"], { cwd: other });
   assert.equal(await site.gitFallbackIdentityFirstNotice(other), true);
+});
+
+// two commits in one process at once: one site without an identity, one with
+// its own. The placeholder belongs to the one commit that needs it, so the
+// other keeps its own identity, and neither loses its commit when the other
+// finishes first (it used to be set on process.env, which every request
+// shares)
+test("overlapping commits each keep their own identity", async () => {
+  const keys = [
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+    "EMAIL",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_NOSYSTEM",
+  ];
+  const saved = {};
+  keys.forEach((key) => {
+    saved[key] = process.env[key];
+  });
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    keys.forEach((key) => {
+      delete process.env[key];
+    });
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
+    process.env.GIT_CONFIG_GLOBAL = path.join(tempRoot, "empty-gitconfig");
+    const repo = async (identity) => {
+      const dir = fs.mkdtempSync(path.join(tempRoot, "overlap-"));
+      await execFile("git", ["init", "-q"], { cwd: dir });
+      if (identity) {
+        await execFile("git", ["config", "user.name", identity.name], {
+          cwd: dir,
+        });
+        await execFile("git", ["config", "user.email", identity.email], {
+          cwd: dir,
+        });
+      }
+      fs.writeFileSync(path.join(dir, "a.txt"), "a");
+      await execFile("git", ["add", "a.txt"], { cwd: dir });
+      return dir;
+    };
+    const plain = await repo(null);
+    const owned = await repo({
+      name: "Real Editor",
+      email: "editor@local.invalid",
+    });
+    const site = new HAXCMSSite();
+    // the plain site's placeholder is in hand while the owned site commits
+    const placeholder = await site.gitFallbackIdentity(plain);
+    const ownedIdentity = await site.gitFallbackIdentity(owned);
+    assert.deepEqual(ownedIdentity, {});
+    const GitPlus = require("../../src/lib/GitPlus.js");
+    const commit = async (dir, identity) => {
+      const git = new GitPlus({ dir, cliVersion: "git" });
+      await git.commit("change", false, identity);
+      const log = await execFile("git", ["log", "-1", "--format=%an <%ae>"], {
+        cwd: dir,
+      });
+      return log.stdout.trim();
+    };
+    // both at once
+    const [ownedAuthor, plainAuthor] = await Promise.all([
+      commit(owned, ownedIdentity),
+      commit(plain, placeholder),
+    ]);
+    assert.equal(ownedAuthor, "Real Editor <editor@local.invalid>");
+    assert.equal(plainAuthor, "HAXcms <haxcms@localhost>");
+    // a second site without an identity asked while the first was committing
+    // gets its own placeholder, not "an identity is already set"
+    const second = await repo(null);
+    assert.deepEqual(await site.gitFallbackIdentity(second), placeholder);
+    assert.equal(
+      await commit(second, placeholder),
+      "HAXcms <haxcms@localhost>",
+    );
+    assert.equal(process.env.GIT_AUTHOR_NAME, undefined);
+  } finally {
+    console.warn = originalWarn;
+    keys.forEach((key) => {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    });
+  }
 });
 
 test("gitCommit commits as the placeholder identity when none is configured", async () => {
