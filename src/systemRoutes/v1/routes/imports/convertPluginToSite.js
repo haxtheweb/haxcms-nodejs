@@ -87,8 +87,8 @@ function urlFrom(body) {
 
 /**
  * build.files for createSite from the plugin's files: a URL stays a URL
- * (createSite fetches it through safeFetch), data is staged here.
- * @returns {{ files: Object, warnings: Array }}
+ * (createSite fetches it through safeFetch), data is staged here so createSite
+ * copies it like a fetched file.
  */
 function filesFor(list) {
   const files = {};
@@ -123,11 +123,13 @@ function filesFor(list) {
 }
 
 /**
- * Run an importer plugin for the platform. Resolves to false when no enabled
- * importer plugin answers to that name, so the caller can refuse the platform
- * as it always has.
+ * The importer plugin a request names and the input to give it:
+ * { h, importer, input, siteName }. Resolves to false when no enabled importer
+ * plugin answers to that name, so the caller can refuse the platform as it
+ * always has; a refused input is answered here, and what comes back is then
+ * the response (no `importer`), for the caller to stop at.
  */
-async function convertPluginToSite(req, res, platform) {
+async function importerRequest(req, res, platform) {
   if (
     process.env.HAXCMS_PLUGINS === "off" ||
     !(await pluginSystem.engineAvailable())
@@ -215,6 +217,20 @@ async function convertPluginToSite(req, res, platform) {
       "INPUT",
     );
   }
+  return { h, importer, input, siteName };
+}
+
+/**
+ * Run an importer plugin for the platform. Resolves to false when no enabled
+ * importer plugin answers to that name, so the caller can refuse the platform
+ * as it always has.
+ */
+async function convertPluginToSite(req, res, platform) {
+  const ask = await importerRequest(req, res, platform);
+  if (ask === false || !ask || !ask.importer) {
+    return ask === false ? false : ask;
+  }
+  const { h, importer, input, siteName } = ask;
   let answers;
   try {
     answers = await h.callContract(CONTRACT, "convert", input, {
@@ -268,4 +284,100 @@ async function convertPluginToSite(req, res, platform) {
   return res.json({ status: 200, data: data });
 }
 
-module.exports = { convertPluginToSite, pickImporter, nameFromUpload };
+/**
+ * Count what an importer plugin would bring over, before importing
+ * (import.platform inspect, haxtheweb/issues#3364). Takes the same request as
+ * the import; nothing is staged and no file data comes back. An importer
+ * without inspect answers { counted: false }, and the screen imports without
+ * showing counts. Resolves to false when no enabled importer plugin answers to
+ * that name.
+ */
+async function inspectPluginImport(req, res, platform) {
+  const ask = await importerRequest(req, res, platform);
+  if (ask === false || !ask || !ask.importer) {
+    return ask === false ? false : ask;
+  }
+  const { h, importer, input, siteName } = ask;
+  const base = { importer: importer.id, filename: siteName || null };
+  let answers;
+  try {
+    answers = await h.callContract(CONTRACT, "inspect", input, {
+      only: importer.id,
+    });
+  } catch {
+    // Security (SEC-ROUTE): what went wrong inside the engine is not shown to the caller
+    return sendError(res, 422, `${importer.title} could not read this`);
+  }
+  const hit = (answers || []).find((a) => a && a.plugin === importer.id);
+  // no answer: the importer has no inspect (optional), or it failed and the
+  // engine logged why; either way the import itself still runs, uncounted
+  const result = hit && hit.result ? hit.result : null;
+  if (!result) {
+    return res.json({ status: 200, data: { ...base, counted: false } });
+  }
+  if (typeof result.error === "string" && result.error !== "") {
+    return sendError(res, 422, result.error);
+  }
+  const data = { ...base, counted: true, kinds: countsOf(result.kinds) };
+  if (typeof result.title === "string" && result.title.trim() !== "") {
+    data.title = result.title.trim();
+  }
+  if (!data.filename) {
+    data.filename = data.title || importer.title;
+  }
+  data.outline = outlineOf(result.outline, 0);
+  if (Array.isArray(result.warnings)) {
+    data.warnings = result.warnings
+      .filter((w) => typeof w === "string" && w !== "")
+      .slice(0, MAX_WARNINGS);
+  }
+  return res.json({ status: 200, data: data });
+}
+
+const MAX_WARNINGS = 100;
+const MAX_OUTLINE_DEPTH = 6;
+
+/** The counts a plugin gave: non-negative whole numbers by kind name. */
+function countsOf(kinds) {
+  const out = {};
+  if (!kinds || typeof kinds !== "object" || Array.isArray(kinds)) {
+    return out;
+  }
+  for (const [kind, n] of Object.entries(kinds)) {
+    if (
+      /^[a-z][a-z0-9_-]{0,39}$/i.test(kind) &&
+      Number.isInteger(n) &&
+      n >= 0
+    ) {
+      out[kind] = n;
+    }
+  }
+  return out;
+}
+
+/** The outline a plugin gave, titles only, as text, no deeper than MAX_OUTLINE_DEPTH. */
+function outlineOf(list, depth) {
+  if (!Array.isArray(list) || depth >= MAX_OUTLINE_DEPTH) {
+    return [];
+  }
+  const out = [];
+  for (const node of list) {
+    if (!node || typeof node.title !== "string") {
+      continue;
+    }
+    const entry = { title: node.title };
+    const children = outlineOf(node.children, depth + 1);
+    if (children.length) {
+      entry.children = children;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+module.exports = {
+  convertPluginToSite,
+  inspectPluginImport,
+  pickImporter,
+  nameFromUpload,
+};

@@ -11,7 +11,7 @@
 // specs. generateAppStore runs against a fixed effective-api-keys fixture
 // (readEffectiveApiKeys is mocked by mutating the shared module export
 // BEFORE the route is required, since the route destructures it at require
-// time - same pattern as convert-elmsln-to-site.test.cjs) plus a temp
+// time - same pattern as convert-haxcms-to-site.test.cjs) plus a temp
 // HAXCMS.configDirectory so settings/enabledBlocks.json writes hit scratch
 // disk. siteSkeletonHelpers builds a skeleton from a fake manifest whose
 // page content is read off real temp-dir files.
