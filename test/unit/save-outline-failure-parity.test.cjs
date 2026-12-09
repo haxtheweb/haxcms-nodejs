@@ -618,3 +618,112 @@ test("getPageContent reads a page file that is a folder as no content", async (t
   fs.mkdirSync(b);
   assert.equal(await site.getPageContent(byTitle(site, "B")), "");
 });
+
+// a save never changes where an existing page's file is. A page the save
+// sends whose stored location the outline cannot write (not a path under
+// pages/ or content/) is a 400 before anything is written: carrying on gave
+// the page a new location with no file, so site.json stopped pointing at
+// its content (haxcms-php OperationsSaveOutlineFailureTest mirrors these)
+async function moveStoredLocation(site, title, location) {
+  const page = byTitle(site, title);
+  const from = path.join(site.siteDirectory, page.location);
+  const to = path.join(site.siteDirectory, location);
+  fs.ensureDirSync(path.dirname(to));
+  fs.moveSync(from, to);
+  page.location = location;
+  await site.manifest.save();
+  return to;
+}
+
+const siteJson = (siteName) =>
+  fs.readFileSync(path.join(testRoot, "_sites", siteName, "site.json"), "utf8");
+
+const pageFolders = (site) =>
+  fs.readdirSync(path.join(site.siteDirectory, "pages")).sort();
+
+for (const stored of ["docs/a2/index.html", "a2.html", "pages/../a2.html"]) {
+  test(`a sent page stored at ${stored} is a 400 invalid page location, and nothing changes`, async (t) => {
+    const name = "fail-stored-" + stored.replace(/[^a-z0-9]/g, "");
+    const site = await buildSite(t, name);
+    const file = await moveStoredLocation(site, "A2", stored);
+    const before = siteJson(name);
+    const folders = pageFolders(site);
+    const { res, thrown } = await run(t, site, editRequest(site));
+    assert.equal(thrown, null);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.data.message, "invalid page location");
+    assert.equal(siteJson(name), before);
+    assert.deepEqual(pageFolders(site), folders);
+    assert.equal(fs.readFileSync(file, "utf8").includes("A2"), true);
+    assert.equal(byTitle(site, "A2").location, stored);
+  });
+}
+
+test("deleting a page with a stored location the outline cannot write is the same 400", async (t) => {
+  const site = await buildSite(t, "fail-stored-delete");
+  const file = await moveStoredLocation(site, "A2", "docs/a2/index.html");
+  const before = siteJson("fail-stored-delete");
+  const { res } = await run(t, site, [
+    { id: byTitle(site, "A2").id, delete: true },
+  ]);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.data.message, "invalid page location");
+  assert.equal(siteJson("fail-stored-delete"), before);
+  assert.equal(fs.existsSync(file), true);
+});
+
+test("a page the save does not send keeps its stored location, whatever it is", async (t) => {
+  const site = await buildSite(t, "fail-stored-unsent");
+  const file = await moveStoredLocation(site, "A2", "docs/a2/index.html");
+  const b = byTitle(site, "B");
+  const { res, thrown } = await run(t, site, [
+    {
+      id: b.id,
+      title: "B edited",
+      parent: null,
+      indent: 0,
+      order: b.order,
+      metadata: {},
+    },
+  ]);
+  assert.equal(thrown, null);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  const saved = JSON.parse(siteJson("fail-stored-unsent")).items;
+  assert.equal(
+    saved.find((i) => i.title === "A2").location,
+    "docs/a2/index.html",
+  );
+  assert.equal(
+    saved.some((i) => i.title === "B edited"),
+    true,
+  );
+  assert.equal(fs.existsSync(file), true);
+});
+
+test("a page stored flat under pages/ still saves and keeps its location", async (t) => {
+  const site = await buildSite(t, "fail-stored-flat");
+  const file = await moveStoredLocation(site, "A2", "pages/a2.html");
+  const { res, thrown } = await run(t, site, editRequest(site));
+  assert.equal(thrown, null);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(savedTree("fail-stored-flat"), EDITED);
+  const saved = JSON.parse(siteJson("fail-stored-flat")).items;
+  assert.equal(
+    saved.find((i) => i.title === "A2 edited").location,
+    "pages/a2.html",
+  );
+  assert.equal(fs.readFileSync(file, "utf8"), "<p>A2 new contents</p>");
+});
+
+test("an order that is not a number is saved as 0, never null", async (t) => {
+  const site = await buildSite(t, "fail-order-text");
+  const c = byTitle(site, "C");
+  for (const order of ["abc", {}, "9".repeat(400)]) {
+    const { res } = await run(t, site, [
+      { id: c.id, title: "C", parent: null, indent: 0, order, metadata: {} },
+    ]);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const saved = JSON.parse(siteJson("fail-order-text")).items;
+    assert.equal(saved.find((i) => i.title === "C").order, 0);
+  }
+});
