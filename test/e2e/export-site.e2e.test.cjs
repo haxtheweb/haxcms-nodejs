@@ -515,6 +515,38 @@ test(
               (downloadRespRecord.bodyText || "").substring(0, 300),
           );
           assert.ok(body && body.data, "download response must have data");
+          // haxtheweb/issues#3460: the dashboard asks for a job and polls
+          // GET /system/api/v1/jobs/{jobId}; the finished job's result is
+          // { link, name }, the same as the direct answer
+          if (body.data.job && body.data.job.id) {
+            const jobPath = "/system/api/v1/jobs/" + body.data.job.id;
+            let finished = null;
+            const until = Date.now() + 25000;
+            while (!finished && Date.now() < until) {
+              const polls = collector.getResponsesFor(jobPath);
+              for (let i = 0; i < polls.length && !finished; i++) {
+                let polled = null;
+                try {
+                  polled = JSON.parse(polls[i].bodyText);
+                } catch {
+                  polled = null;
+                }
+                const job = polled && polled.data && polled.data.job;
+                if (
+                  job &&
+                  ["done", "failed", "cancelled"].includes(job.state)
+                ) {
+                  finished = job;
+                }
+              }
+              if (!finished) {
+                await new Promise((r) => setTimeout(r, 250));
+              }
+            }
+            assert.ok(finished, "the download job finished within 25s");
+            assert.equal(finished.state, "done", "the download job is done");
+            body.data = finished.result || {};
+          }
           const link =
             body.data && typeof body.data.link === "string"
               ? body.data.link
