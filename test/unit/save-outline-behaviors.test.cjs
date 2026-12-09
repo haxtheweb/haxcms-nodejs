@@ -271,6 +271,69 @@ test("slugs: pathauto nests a page's slug under its ancestors' slugs", async (t)
   );
 });
 
+// a Kit ships starter pages whose slugs do not follow the canonical rule
+// (lesson-1-introduction under lesson-1). An outline save that moves some
+// other page must leave them, and their addresses, alone; a save that
+// changes their branch re-slugs them (haxtheweb/issues#3466)
+async function buildKitLikeSite(t, siteName) {
+  await buildSite(t, siteName, { pathauto: true });
+  const res = await save(siteName, [
+    newPage("l", "Lesson 1"),
+    newPage("i", "Introduction", { parent: "l", indent: 1 }),
+    newPage("s", "Start Here", { order: 1 }),
+    newPage("o", "Other", { order: 2 }),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  const file = path.join(siteDir(siteName), "site.json");
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  json.items.forEach((item) => {
+    if (item.title === "Introduction") {
+      item.slug = "lesson-1-introduction";
+    }
+  });
+  fs.writeFileSync(file, JSON.stringify(json, null, 2));
+}
+
+test("slugs: a save that leaves a branch alone keeps its non-canonical slugs", async (t) => {
+  const siteName = "beh-kit-slugs-kept";
+  await buildKitLikeSite(t, siteName);
+  const items = readItems(siteName);
+  const other = items.find((i) => i.title === "Other");
+  const startHere = items.find((i) => i.title === "Start Here");
+  const res = await save(
+    siteName,
+    items.map((item) =>
+      item.id === other.id
+        ? sent(item, { parent: startHere.id, indent: 1, order: 0 })
+        : sent(item),
+    ),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(byTitle(siteName, "Introduction").slug, "lesson-1-introduction");
+  assert.equal(byTitle(siteName, "Lesson 1").slug, "lesson-1");
+  assert.equal(byTitle(siteName, "Other").slug, "start-here/other");
+});
+
+test("slugs: renaming a parent re-slugs its non-canonical children", async (t) => {
+  const siteName = "beh-kit-slugs-renamed";
+  await buildKitLikeSite(t, siteName);
+  const items = readItems(siteName);
+  const res = await save(
+    siteName,
+    items.map((item) =>
+      item.title === "Lesson 1"
+        ? sent(item, { title: "Lesson One", slug: "" })
+        : sent(item),
+    ),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(byTitle(siteName, "Lesson One").slug, "lesson-one");
+  assert.equal(
+    byTitle(siteName, "Introduction").slug,
+    "lesson-one/introduction",
+  );
+});
+
 test("slugs: pathauto off keeps a child's slug flat", async (t) => {
   const siteName = "beh-pathauto-off";
   await buildSite(t, siteName, { pathauto: false });
