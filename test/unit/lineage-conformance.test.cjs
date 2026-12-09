@@ -41,7 +41,9 @@ describe("conformance: lineage", () => {
       fs.mkdirSync(siteDirectory, { recursive: true });
       const site = {
         siteDirectory,
-        manifest: { id: "3c2f6a1e-8b7d-4e55-9f0a-5d1b2c3e4f60", items: [] },
+        // a fresh id: siteData is keyed by the site id in the shared HAXcms config,
+        // so a fixed id claimed by another test file running at once is refused
+        manifest: { id: require("crypto").randomUUID(), items: [] },
       };
       const expand = (p) => p.split("{site}").join(siteDirectory);
       try {
