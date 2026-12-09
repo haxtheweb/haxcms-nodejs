@@ -263,6 +263,131 @@ describe("site/import/:platform/inspect counts before importing", () => {
   });
 });
 
+describe("an upload streams: plugins get a handle, media is copied out of the archive (haxtheweb/issues#3493)", () => {
+  const zlib = require("zlib");
+  const crypto = require("crypto");
+  // a zip written the way any zip tool does: [name, Buffer] entries, deflated
+  function zip(entries) {
+    const locals = [];
+    const central = [];
+    let off = 0;
+    for (const [name, data] of entries) {
+      const comp = zlib.deflateRawSync(data);
+      const n = Buffer.from(name, "utf8");
+      const crc = zlib.crc32(data);
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt16LE(8, 8);
+      lh.writeUInt32LE(crc, 14);
+      lh.writeUInt32LE(comp.length, 18);
+      lh.writeUInt32LE(data.length, 22);
+      lh.writeUInt16LE(n.length, 26);
+      locals.push(lh, n, comp);
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0);
+      ch.writeUInt16LE(20, 4);
+      ch.writeUInt16LE(20, 6);
+      ch.writeUInt16LE(8, 10);
+      ch.writeUInt32LE(crc, 16);
+      ch.writeUInt32LE(comp.length, 20);
+      ch.writeUInt32LE(data.length, 24);
+      ch.writeUInt16LE(n.length, 28);
+      ch.writeUInt32LE(off, 42);
+      central.push(ch, n);
+      off += 30 + n.length + comp.length;
+    }
+    const cd = Buffer.concat(central);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(entries.length, 8);
+    end.writeUInt16LE(entries.length, 10);
+    end.writeUInt32LE(cd.length, 12);
+    end.writeUInt32LE(off, 16);
+    return Buffer.concat([...locals, cd, end]);
+  }
+  // a 6 MB pdf that does not compress, and one of zeros that expands like a zip bomb
+  const big = crypto.randomBytes(6 * 1024 * 1024);
+  big.write("%PDF-1.4\n", 0);
+  const site = zip([
+    ["site/hugo.toml", Buffer.from('title = "Big Files"\n')],
+    [
+      "site/content/_index.md",
+      Buffer.from(
+        "---\ntitle: Home\n---\n[The handbook](/handbook.pdf) and [the bomb](/bomb.pdf)\n",
+      ),
+    ],
+    ["site/static/handbook.pdf", big],
+    [
+      "site/static/bomb.pdf",
+      Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(8 * 1024 * 1024)]),
+    ],
+  ]);
+
+  before(async () => {
+    pluginSystem.reset();
+    for (const id of ["import-frontmatter", "import-source", "importer-hugo"]) {
+      await pluginSystem.enable(null, id, {});
+    }
+    pluginSystem.reset();
+  });
+
+  test("the plugin is handed the saved file, not its bytes, and the handle is gone after", async () => {
+    // every host the route makes shares this prototype: watch the call there
+    const h = await pluginSystem.systemHost({ user: null });
+    const proto = Object.getPrototypeOf(h);
+    const seen = [];
+    const hosts = [];
+    const call = proto.callContract;
+    proto.callContract = async function (name, op, input, opts) {
+      if (name === "import.platform") {
+        seen.push(JSON.parse(JSON.stringify(input)));
+        hosts.push(this);
+      }
+      return call.call(this, name, op, input, opts);
+    };
+    try {
+      await importReq("hugo", { files: uploadOf("big-files.zip", site) });
+    } finally {
+      proto.callContract = call;
+    }
+    const files = seen[0].files;
+    assert.equal(files.length, 1);
+    assert.equal(files[0].name, "big-files.zip");
+    assert.equal(typeof files[0].upload, "string");
+    assert.equal(files[0].size, site.length);
+    assert.ok(!("data" in files[0]), "no base64 of the upload");
+    assert.equal(
+      hosts[0].uploads.size,
+      0,
+      "the handle is forgotten once the plugin answered",
+    );
+  });
+
+  test("media is copied out of the archive byte for byte; a zip bomb entry is refused and reported", async () => {
+    const res = await importReq("hugo", {
+      files: uploadOf("big-files.zip", site),
+    });
+    assert.equal(res.statusCode, null, JSON.stringify(res.body));
+    const data = res.body.data;
+    assert.ok(data.files["handbook.pdf"], JSON.stringify(data));
+    assert.ok(
+      fs.readFileSync(data.files["handbook.pdf"]).equals(big),
+      "the staged file is the entry, byte for byte",
+    );
+    assert.ok(!("bomb.pdf" in data.files));
+    const bomb = (data.warnings || []).find((w) =>
+      w.message.startsWith("bomb.pdf"),
+    );
+    assert.ok(bomb, JSON.stringify(data.warnings));
+    assert.match(bomb.message, /zip bomb/);
+    assert.ok(
+      !bomb.message.includes(testRoot),
+      "no server path in the warning",
+    );
+  });
+});
+
 describe("ELMS:LN is the importer-elmsln plugin, not core (haxtheweb/issues#3364)", () => {
   const SITE = "https://courses.example.edu/sites/bio101";
   const fakes = {
