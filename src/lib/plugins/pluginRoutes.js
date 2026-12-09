@@ -114,6 +114,93 @@ const PLATFORM_ROUTES = [
   },
 ];
 
+const USER_TOKEN_REQUIRED =
+  "X-HAXCMS-User-Token header is required for this endpoint";
+const SITE_TOKEN_REQUIRED =
+  "X-HAXCMS-Site-Token header is required for this endpoint";
+
+/**
+ * Security (SEC-ROUTE): what an operation's declared security asks of this request, decided here before the engine
+ * is called. Returns null when the call may go ahead as it is, "none" when it goes ahead as an anonymous call, or
+ * the 401 body that refuses it. The same rule as haxcms-php HAXCMSPluginRoutes::operationAccess.
+ *  - x-hax-public: nothing is asked;
+ *  - a requirement is met when every scheme in it is: bearerAuth by the access token, siteTokenHeader by this
+ *    site's token (a user token never stands in for it), userTokenHeader by the user token or, on a site route,
+ *    by that site's token; a scheme this backend does not know is never met;
+ *  - an empty requirement next to a real one ({} with { bearerAuth }) makes the operation optional: a caller who
+ *    meets none of the real ones is anonymous;
+ *  - no security at all, or {} alone, fails closed: the full credentials of the scope are required.
+ * @param {object} op     the engine's record of the operation (public, security)
+ * @param {object} auth   { jwt, userToken, siteToken }
+ * @param {string} scope  "site" or "system"
+ * @returns {null|string|{error: string}}
+ */
+function operationAccess(op, auth, scope) {
+  if (op && op.public) {
+    return null;
+  }
+  const isRequirement = (req) =>
+    !!req && typeof req === "object" && !Array.isArray(req);
+  const declared = Array.isArray(op && op.security) ? op.security : [];
+  let real = declared.filter(
+    (req) => isRequirement(req) && Object.keys(req).length > 0,
+  );
+  let optional = declared.some(
+    (req) => isRequirement(req) && Object.keys(req).length === 0,
+  );
+  if (real.length === 0) {
+    real = [
+      scope === "site"
+        ? { bearerAuth: [], siteTokenHeader: [] }
+        : { bearerAuth: [], userTokenHeader: [] },
+    ];
+    optional = false;
+  }
+  const jwt = !!(auth && auth.jwt);
+  const has = new Map([
+    ["bearerAuth", jwt],
+    ["siteTokenHeader", jwt && !!auth.siteToken],
+    [
+      "userTokenHeader",
+      jwt && (!!auth.userToken || (scope === "site" && !!auth.siteToken)),
+    ],
+  ]);
+  let needsSite = false;
+  for (const req of real) {
+    const schemes = Object.keys(req);
+    if (schemes.includes("siteTokenHeader")) {
+      needsSite = true;
+    }
+    if (schemes.every((scheme) => has.get(scheme) === true)) {
+      return null;
+    }
+  }
+  if (optional) {
+    return "none";
+  }
+  if (!jwt) {
+    return { error: "unauthorized" };
+  }
+  return { error: needsSite ? SITE_TOKEN_REQUIRED : USER_TOKEN_REQUIRED };
+}
+
+/**
+ * Security (SEC-SESSION): the request's headers as a plugin gets them. The Cookie header carries the HttpOnly
+ * refresh token, which is core's alone, so it is never handed over; Authorization is (spec/12: a plugin that issues
+ * its own tokens reads them there). The same rule as haxcms-php HAXCMSPluginRoutes::requestHeaders.
+ * @param {object} headers  req.headers
+ * @returns {object}
+ */
+function pluginRequestHeaders(headers) {
+  const out = {};
+  for (const [name, value] of Object.entries(headers || {})) {
+    if (String(name).toLowerCase() !== "cookie") {
+      out[name] = value;
+    }
+  }
+  return out;
+}
+
 /**
  * @param {object} app      the express app
  * @param {object} deps     functions app.js already has:
@@ -206,16 +293,23 @@ function mountPluginRoutes(app, deps) {
           .status(404)
           .json({ status: 404, data: { message: "not found" } });
       }
+      const access = operationAccess(p.ops[match.operationId], auth, scope);
+      if (access && typeof access === "object") {
+        return res.status(401).json(access);
+      }
       const r = await h.call(
         match.operationId,
         {
           params: match.params,
           query: req.query || {},
           body: req.body || {},
-          headers: req.headers || {},
+          headers: pluginRequestHeaders(req.headers),
         },
         // an anonymous call is counted against the caller's address (spec/05)
-        { credentials: credentialsOf(auth), client: req.ip || null },
+        {
+          credentials: access === "none" ? "none" : credentialsOf(auth),
+          client: req.ip || null,
+        },
       );
       // what the operation logged goes to the log sinks
       await pluginSystem.settle(h);
@@ -314,9 +408,10 @@ function mountPluginRoutes(app, deps) {
                 params: {},
                 query: req.query || {},
                 body: {},
-                headers: req.headers || {},
+                headers: pluginRequestHeaders(req.headers),
               },
-              { credentials: "none" },
+              // counted against the caller's address like any anonymous call (spec/05)
+              { credentials: "none", client: req.ip || null },
             );
             return res
               .status(r.status || 200)
@@ -516,4 +611,9 @@ function mountPluginRoutes(app, deps) {
   app.all(`${base}system/api/v1/plugins/:plugin/*`, handle("system"));
 }
 
-module.exports = { mountPluginRoutes, PLATFORM_ROUTES };
+module.exports = {
+  mountPluginRoutes,
+  PLATFORM_ROUTES,
+  operationAccess,
+  pluginRequestHeaders,
+};

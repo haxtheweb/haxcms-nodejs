@@ -1420,6 +1420,14 @@ function isSensitiveStaticPath(url = "") {
     if (segment === "_config") {
       return true;
     }
+    // Security (SEC-DEPLOY): a plugin folder (_plugins, the system's or a
+    // site's) holds backend code, manifests and config; nothing in it is a
+    // static file. A plugin's front-end files are served by the plugin assets
+    // route. Same rule as the haxcms-php root and site .htaccess and nginx
+    // config.
+    if (segment === "_plugins") {
+      return true;
+    }
     if (SENSITIVE_STATIC_BASENAMES.indexOf(segment) !== -1) {
       return true;
     }
