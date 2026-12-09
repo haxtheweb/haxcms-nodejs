@@ -5,7 +5,7 @@
 // through its storage adapter. Only enabled types whose storage is wired
 // and whose default scope is system are listed here; site-level types
 // (item, file) have their own site routes. Secret and internal entities are
-// never served.
+// never served, and neither is a type whose records each have an owner.
 
 const EntityRegistry = require("../../../lib/EntityRegistry.js");
 const ConfigStorage = require("../../../lib/ConfigStorage.js");
@@ -14,6 +14,19 @@ const NotImplementedStorage = require("../../../lib/NotImplementedStorage.js");
 
 function notFound(res, message) {
   return res.status(404).json({ status: 404, data: { message } });
+}
+
+// Security (SEC-ROUTE): an entity whose records each belong to one person
+// (its value schema requires an owner, as the job entity's does) is read only
+// through its own routes, which check that owner. This route has no owner
+// check, so it never lists or loads such a type.
+function recordsHaveOwner(storage) {
+  const schema = storage && storage.valueSchema;
+  return (
+    !!schema &&
+    Array.isArray(schema.required) &&
+    schema.required.indexOf("owner") !== -1
+  );
 }
 
 function servableDefinition(registry, type) {
@@ -25,6 +38,7 @@ function servableDefinition(registry, type) {
   if (
     storage.enabled !== true ||
     storage.secret === true ||
+    recordsHaveOwner(storage) ||
     definition.getAuth() === "internal" ||
     definition.getScope() !== "system"
   ) {

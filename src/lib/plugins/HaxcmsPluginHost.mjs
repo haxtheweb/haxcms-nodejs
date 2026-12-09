@@ -42,10 +42,15 @@ import JSONOutlineSchemaItem from "../JSONOutlineSchemaItem.js";
 import JSONOutlineSchema from "../JSONOutlineSchema.js";
 import safeFetchModule from "../safeFetch.js";
 import markdownImport from "../markdownImport.js";
+import sanitizeContent from "../sanitizeContent.js";
+import pathConfinement from "../pathConfinement.js";
+import siteTrash from "../siteTrash.js";
 import pluginRecords from "./pluginRecords.js";
 import traceRecorder from "./traceRecorder.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
+const { sanitizeHTMLForStorage } = sanitizeContent;
+const { resolveContainedPath } = pathConfinement;
 
 const clone = (v) =>
   v === undefined ? undefined : JSON.parse(JSON.stringify(v));
@@ -338,6 +343,23 @@ export class HaxcmsPluginHost extends MemoryBackend {
       this.rememberFile(this.haxSite.manifest.file);
     await this.haxSite.manifest.save(false);
   }
+  // Security (SEC-PATH): the file a page location names, proven inside this site's pages/ folder (no NUL, no ..
+  // segment, no link that leaves it), or null. Every page write and delete this host makes goes through it.
+  pageFile(location) {
+    if (!this.site || !this.site.path || typeof location !== "string")
+      return null;
+    let site;
+    try {
+      // the real site folder first, so a page that does not exist yet is compared under the same root
+      site = realpathSync(this.site.path);
+    } catch {
+      return null;
+    }
+    const pages = resolveContainedPath(site, "pages");
+    const full = resolveContainedPath(site, location);
+    if (!pages || !full || !full.startsWith(pages + sep)) return null;
+    return /\.html$/.test(full) ? full : null;
+  }
   readPage(item) {
     try {
       const full = this.haxSite.resolvePageLocationRealPath(item.location);
@@ -376,14 +398,19 @@ export class HaxcmsPluginHost extends MemoryBackend {
         if (record[k] !== undefined) item[k] = record[k];
       if (!item.slug) item.slug = slugify(record.title || record.id);
       item.metadata = { ...(clone(record.metadata) || {}) };
-      this.writeFile(
-        join(this.site.path, item.location),
-        String(record.content ?? ""),
-      );
-      this.records.page[record.id] = {
-        ...clone(item),
-        content: String(record.content ?? ""),
-      };
+      // Security (SEC-PATH, SEC-SANITIZE): a plugin's page save keeps the rules of core's own page saves. The file
+      // is the page's location proven inside this site's pages/ folder, and the content is sanitized like any other
+      // page content. A location that is not is refused, and the engine's records go back to what is on disk.
+      const full = this.pageFile(item.location);
+      if (!full) {
+        this.hydrate();
+        throw new Error(
+          `page ${record.id}: its location is not a page file inside this site`,
+        );
+      }
+      const content = sanitizeHTMLForStorage(String(record.content ?? ""));
+      this.writeFile(full, content);
+      this.records.page[record.id] = { ...clone(item), content };
       return this.saveManifest();
     } else if (type === "site") {
       if (record.title !== undefined) m.title = record.title;
@@ -396,16 +423,23 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const r = await super.deleteEntity(type, id);
     if (r.deleted && type === "page" && this.haxSite) {
       const m = this.haxSite.manifest;
-      const item = (m.items || []).find((x) => x.id === id);
-      m.items = (m.items || []).filter((x) => x.id !== id);
-      if (item && item.location) {
-        const full = join(this.site.path, item.location);
+      const items = m.items || [];
+      const item = items.find((x) => x.id === id);
+      m.items = items.filter((x) => x.id !== id);
+      // Security (SEC-PATH): only this page's own files are removed. Its folder goes only when it is a folder of
+      // its own inside pages/ that no other page shares (the rule core's page delete keeps, siteTrash.pageFolder);
+      // otherwise the page file alone goes, and a location outside this site's pages/ removes nothing.
+      const full = item ? this.pageFile(item.location) : null;
+      if (full) {
         this.rememberFile(full);
         try {
-          rmSync(join(this.site.path, dirname(item.location)), {
-            recursive: true,
-            force: true,
-          });
+          const folder = siteTrash.pageFolder(
+            { siteDirectory: this.site.path },
+            item,
+            items,
+          );
+          if (folder) rmSync(folder, { recursive: true, force: true });
+          else rmSync(full, { force: true });
           this.traceFile("delete", full);
         } catch {
           /* already gone */

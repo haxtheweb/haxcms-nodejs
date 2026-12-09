@@ -231,4 +231,17 @@ describe("GET /system/api/v1/entities/{type}[/{key}]", () => {
       assert.equal(res.statusCode, 404, JSON.stringify(params));
     }
   });
+
+  test("a type whose records each have an owner (job) is not listed or loaded here", async (t) => {
+    useTempHaxcms(t);
+    for (const params of [
+      { type: "job" },
+      { type: "job", key: "job-0123456789abcdef0123" },
+    ]) {
+      const res = stubRes();
+      await systemEntityRecords({ params }, res);
+      assert.equal(res.statusCode, 404, JSON.stringify(params));
+      assert.deepEqual(res.body.data, { message: "entity type not found" });
+    }
+  });
 });
