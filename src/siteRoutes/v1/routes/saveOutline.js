@@ -275,7 +275,10 @@ async function saveOutline(req, res) {
               page.indent = item.indent;
             }
             if (typeof item.order !== "undefined") {
-              page.order = parseInt(item.order);
+              // an order that is not a whole number JSON can hold is 0, as in haxcms-php
+              // (never a null in site.json)
+              const sentOrder = parseInt(item.order);
+              page.order = Number.isSafeInteger(sentOrder) ? sentOrder : 0;
             } else {
               page.order = parseInt(key);
             }
@@ -858,6 +861,10 @@ function removeUnlistedPageFolders(site, createdFolders, listedItems) {
  *   - no page is its own ancestor in the outline the save would produce
  *     (the site's parents with the sent ones applied): a parent cycle would
  *     loop forever in every parent walk (slugs, breadcrumbs, menus)
+ *   - the save does not make the outline deeper than MAX_MENU_DEPTH levels
+ *   - every existing page the save sends has a stored location the outline
+ *     can write (see normalizeOutlineLocation), or none at all; otherwise
+ *     "invalid page location" and nothing changes
  * A parent that does not exist is allowed; the save rescues that page to
  * the top level.
  */
@@ -986,6 +993,24 @@ function validateOutlineItems(site, items) {
   ) {
     // the number is MAX_MENU_DEPTH
     return "Pages can be nested at most 10 levels deep";
+  }
+  // Invariant: a save never changes where an existing page's file is. A
+  // page the save sends whose stored location is not one the outline can
+  // write (a path under pages/ or content/ with no empty, "." or ".."
+  // part) is refused here, before anything is written: carrying on gave the
+  // page a new location with no file, so site.json stopped pointing at its
+  // content. A page with no stored location has no file to lose and is
+  // given one by the save, as before. Same rule and message in haxcms-php.
+  for (let i = 0; i < items.length; i++) {
+    const existing = site.loadNode(items[i].id);
+    if (
+      existing &&
+      typeof existing.location === "string" &&
+      existing.location.trim() !== "" &&
+      !normalizeOutlineLocation(existing.location)
+    ) {
+      return "invalid page location";
+    }
   }
   return null;
 }
