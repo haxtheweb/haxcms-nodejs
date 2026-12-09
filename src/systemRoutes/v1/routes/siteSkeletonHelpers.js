@@ -1,34 +1,37 @@
-const fs = require('fs-extra');
-const path = require('path');
-const { HAXCMS } = require('../../../lib/HAXCMS.js');
+const fs = require("fs-extra");
+const path = require("path");
+const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { collectKitConfig } = require("../../../lib/kitConfig.js");
 
 function isObjectLike(value) {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function cloneJson(value, fallback = null) {
-  if (typeof value === 'undefined' || value === null) {
+  if (typeof value === "undefined" || value === null) {
     return fallback;
   }
   try {
     return JSON.parse(JSON.stringify(value));
-  }
-  catch {
+  } catch {
     return fallback;
   }
 }
 
 function normalizeMachineName(rawValue) {
-  if (!rawValue || typeof rawValue !== 'string') {
-    return 'site-template';
+  if (!rawValue || typeof rawValue !== "string") {
+    return "site-template";
   }
   let value = HAXCMS.generateMachineName(rawValue);
-  if (!value || typeof value !== 'string') {
-    return 'site-template';
+  if (!value || typeof value !== "string") {
+    return "site-template";
   }
-  value = value.replace(/\.json$/i, '').trim().toLowerCase();
-  if (value === '') {
-    return 'site-template';
+  value = value
+    .replace(/\.json$/i, "")
+    .trim()
+    .toLowerCase();
+  if (value === "") {
+    return "site-template";
   }
   return value;
 }
@@ -37,48 +40,47 @@ function normalizeArrayValue(value) {
   if (Array.isArray(value)) {
     return cloneJson(value, []);
   }
-  if (typeof value === 'string' && value.trim() !== '') {
+  if (typeof value === "string" && value.trim() !== "") {
     return [value.trim()];
   }
   return [];
 }
 
 function sanitizeItemLocation(location) {
-  if (!location || typeof location !== 'string') {
-    return '';
+  if (!location || typeof location !== "string") {
+    return "";
   }
-  const normalized = location.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+  const normalized = location.replace(/\\/g, "/").replace(/^\/+/, "").trim();
   if (
-    normalized === '' ||
-    normalized.indexOf('\0') !== -1 ||
-    normalized.indexOf('..') !== -1
+    normalized === "" ||
+    normalized.indexOf("\0") !== -1 ||
+    normalized.indexOf("..") !== -1
   ) {
-    return '';
+    return "";
   }
   return normalized;
 }
 
 async function readItemContent(siteDirectory, item) {
-  if (!item || typeof item !== 'object') {
-    return '';
+  if (!item || typeof item !== "object") {
+    return "";
   }
   const safeLocation = sanitizeItemLocation(item.location);
   if (!safeLocation) {
-    return '';
+    return "";
   }
   const targetPath = path.join(siteDirectory, safeLocation);
   try {
-    if (!await fs.pathExists(targetPath)) {
-      return '';
+    if (!(await fs.pathExists(targetPath))) {
+      return "";
     }
     const stats = await fs.stat(targetPath);
     if (!stats.isFile()) {
-      return '';
+      return "";
     }
-    return await fs.readFile(targetPath, 'utf8');
-  }
-  catch {
-    return '';
+    return await fs.readFile(targetPath, "utf8");
+  } catch {
+    return "";
   }
 }
 
@@ -87,10 +89,10 @@ function normalizeItemMetadata(metadata) {
   if (!Array.isArray(source.tags)) {
     source.tags = [];
   }
-  if (typeof source.published === 'undefined') {
+  if (typeof source.published === "undefined") {
     source.published = true;
   }
-  if (typeof source.hideInMenu === 'undefined') {
+  if (typeof source.hideInMenu === "undefined") {
     source.hideInMenu = false;
   }
   return source;
@@ -101,7 +103,7 @@ function resolveThemeData(manifestMetadata = {}) {
     ? cloneJson(manifestMetadata.theme, {})
     : {};
   const themeElement =
-    typeof themeMetadata.element === 'string' && themeMetadata.element !== ''
+    typeof themeMetadata.element === "string" && themeMetadata.element !== ""
       ? themeMetadata.element
       : HAXCMS.HAXCMS_DEFAULT_THEME;
   const themeVariables = isObjectLike(themeMetadata.variables)
@@ -109,16 +111,20 @@ function resolveThemeData(manifestMetadata = {}) {
     : {};
   const themesRegistry = HAXCMS.getThemes();
   let themeSettings = {};
-  if (isObjectLike(themesRegistry) && isObjectLike(themesRegistry[themeElement])) {
+  if (
+    isObjectLike(themesRegistry) &&
+    isObjectLike(themesRegistry[themeElement])
+  ) {
     themeSettings = cloneJson(themesRegistry[themeElement], {});
   }
   Object.keys(themeMetadata).forEach((key) => {
-    if (key !== 'element' && key !== 'variables') {
+    if (key !== "element" && key !== "variables") {
       themeSettings[key] = cloneJson(themeMetadata[key], themeMetadata[key]);
     }
   });
   const useCaseImage =
-    typeof themeSettings.thumbnail === 'string' && themeSettings.thumbnail !== ''
+    typeof themeSettings.thumbnail === "string" &&
+    themeSettings.thumbnail !== ""
       ? themeSettings.thumbnail
       : `@haxtheweb/haxcms-elements/lib/theme-screenshots/theme-${themeElement}-thumb.jpg`;
   return {
@@ -130,52 +136,56 @@ function resolveThemeData(manifestMetadata = {}) {
 }
 
 function getSourceUrlForSite(siteName) {
-  let basePath = HAXCMS.basePath || '/';
-  if (basePath.charAt(basePath.length - 1) !== '/') {
-    basePath += '/';
+  let basePath = HAXCMS.basePath || "/";
+  if (basePath.charAt(basePath.length - 1) !== "/") {
+    basePath += "/";
   }
-  const cleanSitesDirectory = String(HAXCMS.sitesDirectory || '_sites').replace(
+  const cleanSitesDirectory = String(HAXCMS.sitesDirectory || "_sites").replace(
     /^\/+|\/+$/g,
-    '',
+    "",
   );
   return `${basePath}${cleanSitesDirectory}/${siteName}/`;
 }
 
 async function generateSiteSkeleton(site) {
   if (!site || !site.manifest || !isObjectLike(site.manifest)) {
-    throw new Error('Invalid site requested');
+    throw new Error("Invalid site requested");
   }
   const manifest = site.manifest;
-  const manifestMetadata = isObjectLike(manifest.metadata) ? manifest.metadata : {};
-  const siteMetadata = isObjectLike(manifestMetadata.site) ? manifestMetadata.site : {};
+  const manifestMetadata = isObjectLike(manifest.metadata)
+    ? manifest.metadata
+    : {};
+  const siteMetadata = isObjectLike(manifestMetadata.site)
+    ? manifestMetadata.site
+    : {};
   const siteNameSource =
-    typeof siteMetadata.name === 'string' && siteMetadata.name !== ''
+    typeof siteMetadata.name === "string" && siteMetadata.name !== ""
       ? siteMetadata.name
-      : typeof site.name === 'string' && site.name !== ''
+      : typeof site.name === "string" && site.name !== ""
         ? site.name
-        : 'site-template';
+        : "site-template";
   const siteName = normalizeMachineName(siteNameSource);
   const siteTitle =
-    typeof manifest.title === 'string' && manifest.title !== ''
+    typeof manifest.title === "string" && manifest.title !== ""
       ? manifest.title
       : siteName;
   const siteDescription =
-    typeof manifest.description === 'string' && manifest.description !== ''
+    typeof manifest.description === "string" && manifest.description !== ""
       ? `Template based on ${manifest.description}`
       : `Template based on ${siteTitle}`;
   const siteSettings = isObjectLike(siteMetadata.settings)
     ? cloneJson(siteMetadata.settings, {})
     : {};
   if (!siteSettings.lang) {
-    siteSettings.lang = 'en-US';
+    siteSettings.lang = "en-US";
   }
-  if (typeof siteSettings.publishPagesOn === 'undefined') {
+  if (typeof siteSettings.publishPagesOn === "undefined") {
     siteSettings.publishPagesOn = true;
   }
   // Reset instance-specific settings to sane defaults so skeletons never
   // carry over the source site's live values.
   siteSettings.canonical = true;
-  siteSettings.gaID = '';
+  siteSettings.gaID = "";
   const platformSettings = isObjectLike(manifestMetadata.platform)
     ? cloneJson(manifestMetadata.platform, {})
     : {};
@@ -183,18 +193,18 @@ async function generateSiteSkeleton(site) {
   const tags = normalizeArrayValue(siteMetadata.tags);
   const themeData = resolveThemeData(manifestMetadata);
   const siteDirectory =
-    typeof site.siteDirectory === 'string' && site.siteDirectory !== ''
+    typeof site.siteDirectory === "string" && site.siteDirectory !== ""
       ? site.siteDirectory
       : path.join(site.directory, siteName);
   const sourceUrl = getSourceUrlForSite(siteName);
   const rawItems = Array.isArray(manifest.items) ? [...manifest.items] : [];
   rawItems.sort((a, b) => {
     const aOrder =
-      a && typeof a.order !== 'undefined' && !Number.isNaN(Number(a.order))
+      a && typeof a.order !== "undefined" && !Number.isNaN(Number(a.order))
         ? Number(a.order)
         : Number.MAX_SAFE_INTEGER;
     const bOrder =
-      b && typeof b.order !== 'undefined' && !Number.isNaN(Number(b.order))
+      b && typeof b.order !== "undefined" && !Number.isNaN(Number(b.order))
         ? Number(b.order)
         : Number.MAX_SAFE_INTEGER;
     if (aOrder !== bOrder) {
@@ -206,27 +216,31 @@ async function generateSiteSkeleton(site) {
   for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i];
     const id =
-      item && typeof item.id === 'string' && item.id !== ''
+      item && typeof item.id === "string" && item.id !== ""
         ? item.id
         : HAXCMS.generateUUID();
     const title =
-      item && typeof item.title === 'string' && item.title !== ''
+      item && typeof item.title === "string" && item.title !== ""
         ? item.title
         : `Page ${i + 1}`;
     const slug =
-      item && typeof item.slug === 'string' && item.slug !== ''
+      item && typeof item.slug === "string" && item.slug !== ""
         ? item.slug
         : `page-${i + 1}`;
     const parent =
-      item && typeof item.parent !== 'undefined' && item.parent !== ''
+      item && typeof item.parent !== "undefined" && item.parent !== ""
         ? item.parent
         : null;
     const order =
-      item && typeof item.order !== 'undefined' && !Number.isNaN(Number(item.order))
+      item &&
+      typeof item.order !== "undefined" &&
+      !Number.isNaN(Number(item.order))
         ? Number(item.order)
         : i;
     const indent =
-      item && typeof item.indent !== 'undefined' && !Number.isNaN(Number(item.indent))
+      item &&
+      typeof item.indent !== "undefined" &&
+      !Number.isNaN(Number(item.indent))
         ? Number(item.indent)
         : 0;
     const metadata = normalizeItemMetadata(item ? item.metadata : {});
@@ -248,9 +262,9 @@ async function generateSiteSkeleton(site) {
       machineName: siteName,
       priority: 0,
       description: siteDescription,
-      version: '1.0.0',
+      version: "1.0.0",
       created: new Date().toISOString(),
-      type: 'skeleton',
+      type: "skeleton",
       sourceUrl,
       useCaseTitle: siteTitle,
       useCaseDescription: siteDescription,
@@ -267,8 +281,8 @@ async function generateSiteSkeleton(site) {
       platform: platformSettings,
     },
     build: {
-      type: 'skeleton',
-      structure: 'from-skeleton',
+      type: "skeleton",
+      structure: "from-skeleton",
       items: structure,
       files: [],
     },
@@ -282,6 +296,15 @@ async function generateSiteSkeleton(site) {
       },
     },
   };
+  // the site's regions, templates and theme settings travel with the Kit
+  // (json-outline-schema ENTITIES.md, Kits carry site config)
+  const kitConfig = collectKitConfig(
+    { siteDirectory, manifest },
+    { systemDirectory: HAXCMS.configDirectory },
+  );
+  if (kitConfig) {
+    skeleton.build.config = kitConfig;
+  }
   return skeleton;
 }
 
