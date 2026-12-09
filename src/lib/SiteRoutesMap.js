@@ -179,6 +179,16 @@ for (let i = 0; i < V1_ENTITY_ROUTE_DEFINITIONS.length; i++) {
   }
 }
 
+// haxtheweb/issues#2743: where a remixed site came from (public)
+const v1LineageRoutes = require("../siteRoutes/v1/lineage.js");
+addRouteHandler(SiteRoutesMap, "get", "v1/lineage", v1LineageRoutes.getLineage);
+addRouteHandler(
+  SiteRoutesMap,
+  "put",
+  "v1/lineage",
+  v1LineageRoutes.saveLineage,
+);
+
 // haxtheweb/issues#3055: the records of a jos.index type (regions, templates)
 const v1EntityRecordRoutes = require("../siteRoutes/v1/entityRecords.js");
 addRouteHandler(
