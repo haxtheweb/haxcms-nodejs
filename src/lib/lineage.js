@@ -211,22 +211,29 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+// Security (SEC-SANITIZE): a link in the notice is an http(s) address or it is
+// not a link. Entries are checked when they are saved, and checked again here,
+// because the notice is built from the file on disk and is stamped into every
+// page, published static copies included. Anything else is shown as its text.
+function noticeLink(url, text, attributes) {
+  return isHttpUrl(url)
+    ? `<a href="${escapeHtml(url)}"${attributes || ""}>${text}</a>`
+    : text;
+}
+
 /** The attribution notice for these entries, "" when there are none. */
 function notice(entries) {
   if (!Array.isArray(entries) || entries.length === 0) {
     return "";
   }
-  const items = entries.map((entry) => {
+  const items = entries.map((item) => {
+    const entry = isObject(item) ? item : {};
     const author = isObject(entry.author) ? entry.author : { name: "" };
-    const name = escapeHtml(author.name || "");
-    const by =
-      typeof author.url === "string" && author.url !== ""
-        ? `<a href="${escapeHtml(author.url)}">${name}</a>`
-        : name;
+    const by = noticeLink(author.url, escapeHtml(author.name || ""));
     const license = isObject(entry.license) ? entry.license : {};
     return (
-      `<li><a href="${escapeHtml(entry.source)}">${escapeHtml(entry.title)}</a> by ${by}, ` +
-      `<a href="${escapeHtml(license.url)}" rel="license">${escapeHtml(license.id)}</a>` +
+      `<li>${noticeLink(entry.source, escapeHtml(entry.title))} by ${by}, ` +
+      noticeLink(license.url, escapeHtml(license.id), ' rel="license"') +
       (entry.modified === true ? ", changed" : "") +
       "</li>"
     );
