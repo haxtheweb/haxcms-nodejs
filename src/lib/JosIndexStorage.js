@@ -22,6 +22,10 @@
 //   one, so both files are as they were;
 // - the index is written atomically, like a config document (two-space
 //   JSON, one trailing newline), so both backends write the same bytes.
+// - a type that carries files (CARRIES_FILES: templates) keeps them
+//   in <location without .html>.files/ beside its HTML: metadata.files is
+//   written only by setCarriedFiles (templateFiles.js), a save keeps the
+//   stored list whatever it sends, and the folder goes with the record.
 
 const fs = require("fs");
 const path = require("path");
@@ -38,6 +42,9 @@ const { queryRecords, queryFieldsOf } = require("./entityQuery.js");
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const TITLE_MAX = 200;
 const CONTENT_MAX_BYTES = 1048576;
+// the types whose records carry copies of the site files they use
+// (haxtheweb/issues#3499, templateFiles.js)
+const CARRIES_FILES = ["template"];
 const FIELDS = ["id", "title", "order", "metadata", "content"];
 
 class JosIndexStorageError extends Error {
@@ -77,6 +84,37 @@ class JosIndexStorage extends EntityStorage {
     this.valueSchema = storage.valueSchema || null;
     this.primaryKey = definition.getPrimaryKey() || "id";
     this.indexLocation = `entities/${this.type}s.json`;
+    this.carriesFiles = CARRIES_FILES.includes(this.type);
+  }
+
+  /** where a record's carried files are kept (types that carry files) */
+  filesPath(scope, id) {
+    return this.contentPath(scope, id).replace(/\.html$/, "") + ".files";
+  }
+
+  /**
+   * Set the files a record carries (metadata.files), inside the scope's
+   * write lock; work() runs first in the lock and its result is the list.
+   * @returns {Promise<Array|null>} the list, or null when there's no record
+   */
+  setCarriedFiles(scope, id, work) {
+    return this.locked(scope, async () => {
+      const items = this.readIndex(scope);
+      const at = items.findIndex((item) => item.id === id);
+      if (at === -1) {
+        return null;
+      }
+      const files = await work();
+      const metadata = Object.assign({}, items[at].metadata || {});
+      if (files.length > 0) {
+        metadata.files = files;
+      } else {
+        delete metadata.files;
+      }
+      items[at] = this.entry(Object.assign({}, items[at], { metadata }));
+      this.writeIndex(scope, items);
+      return files;
+    });
   }
 
   // register a JosIndexStorage for every enabled jos.index entity
@@ -293,6 +331,18 @@ class JosIndexStorage extends EntityStorage {
           `"${id}" is already a ${this.type}`,
         );
       }
+      if (this.carriesFiles) {
+        // the stored list stays: only setCarriedFiles writes it
+        const stored =
+          at === -1 || !items[at].metadata ? null : items[at].metadata.files;
+        if (Array.isArray(stored) && stored.length > 0) {
+          next.metadata = Object.assign({}, next.metadata, { files: stored });
+        } else if (next.metadata && next.metadata.files !== undefined) {
+          const kept = Object.assign({}, next.metadata);
+          delete kept.files;
+          next.metadata = kept;
+        }
+      }
       if (at === -1) {
         items.push(next);
       } else {
@@ -387,6 +437,9 @@ class JosIndexStorage extends EntityStorage {
         if (!e || e.code !== "ENOENT") {
           throw e;
         }
+      }
+      if (this.carriesFiles) {
+        fs.rmSync(this.filesPath(scope, id), { recursive: true, force: true });
       }
     });
   }

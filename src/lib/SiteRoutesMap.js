@@ -189,6 +189,21 @@ addRouteHandler(
   v1LineageRoutes.saveLineage,
 );
 
+// haxtheweb/issues#3499: a template carries the files it uses
+const v1TemplateFilesRoutes = require("../siteRoutes/v1/templateFiles.js");
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/templates/:key/files",
+  v1TemplateFilesRoutes.carryTemplateFiles,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/templates/:key/use",
+  v1TemplateFilesRoutes.useTemplate,
+);
+
 // haxtheweb/issues#3055: the records of a jos.index type (regions, templates)
 const v1EntityRecordRoutes = require("../siteRoutes/v1/entityRecords.js");
 addRouteHandler(
