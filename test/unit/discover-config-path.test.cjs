@@ -84,3 +84,52 @@ test('a missing home directory fails with a clear message', () => {
     fs.rmSync(cwd, { recursive: true, force: true })
   }
 })
+
+function discoverFrom(cwd, home) {
+  const res = spawnSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(DISCOVER)}).discoverConfigPath)`], {
+    cwd,
+    env: { ...process.env, HOME: home, USERPROFILE: home, VERCEL_ENV: '' },
+    encoding: 'utf8',
+    timeout: 15000,
+  })
+  assert.equal(res.status, 0, res.stderr)
+  return res.stdout
+}
+
+// Security (haxtheweb/issues#3447): a site's own _config is public (committed,
+// cloned, published). Even when it carries .isHAXcmsConfig, as a cloned or
+// imported site can, it is never adopted as the HAXcms-level config, so the
+// seeded admin credentials and the private scopes never land in the site.
+test("a standalone site's own _config is never the system config, marker or not", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-site-'))
+  try {
+    const home = path.join(root, 'home')
+    const site = path.join(root, 'mysite')
+    fs.mkdirSync(home)
+    fs.mkdirSync(path.join(site, '_config'), { recursive: true })
+    fs.writeFileSync(path.join(site, 'site.json'), '{}')
+    fs.writeFileSync(path.join(site, '_config', '.isHAXcmsConfig'), '')
+    assert.equal(discoverFrom(site, home), path.join(home, '.haxcmsconfig'))
+    assert.deepEqual(fs.readdirSync(path.join(site, '_config')), ['.isHAXcmsConfig'], 'nothing written into the site')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('from inside a multi-site site folder, the HAXcms root _config is still found', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-multi-'))
+  try {
+    const home = path.join(root, 'home')
+    const site = path.join(root, '_sites', 'mysite')
+    fs.mkdirSync(home)
+    fs.mkdirSync(path.join(root, '_config'))
+    fs.writeFileSync(path.join(root, '_config', '.isHAXcmsConfig'), '')
+    fs.mkdirSync(path.join(site, '_config'), { recursive: true })
+    fs.writeFileSync(path.join(site, 'site.json'), '{}')
+    fs.writeFileSync(path.join(site, '_config', '.isHAXcmsConfig'), '')
+    assert.equal(discoverFrom(site, home), path.join(root, '_config'))
+    assert.equal(fs.existsSync(path.join(home, '.haxcmsconfig')), false, 'home is not touched when the root config is found')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
