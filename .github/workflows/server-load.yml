@@ -1,0 +1,165 @@
+name: server-load
+# Backend performance on pull requests: how many requests a second the PR's
+# code serves next to the code it starts from, as one PR comment that is
+# updated on each push (the same pattern as webcomponents' render-bench).
+#
+# Runs the head's test/perf/server.cjs (one harness for both backends;
+# haxcms-php runs the same report on its PRs with the harness from main).
+# Each server is the isolated e2e runtime (test/perf/server-boot.cjs) pinned to CPUs 1-3, with the
+# load generator on CPU 0. Order is base, head, base again: the two base runs
+# give the noise, so each scenario gets a verdict (within noise, faster,
+# slower) and the gate fails when the head sustains under 70% of the base in
+# any scenario or fails the concurrent-save check. Shared runners are noisy:
+# read the ratios, not the absolute numbers.
+#
+# The measuring job runs the PR's code with a read-only token; the comment job
+# never checks out or runs that code and only posts the report the measuring
+# job produced. Runs on pull_request (not pull_request_target), so fork PRs
+# get a job summary and no comment.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "package.json"
+      - "yarn.lock"
+      - "test/perf/server*.cjs"
+      - "test/perf/fixture.cjs"
+      - ".github/workflows/server-load.yml"
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: "tag, branch or commit to compare against"
+        required: false
+        default: "main"
+permissions:
+  contents: read
+concurrency:
+  group: server-load-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    name: "server load (base, head, base)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      report: ${{ steps.compare.outputs.report }}
+    env:
+      BASELINE: ${{ github.event.pull_request.base.sha || github.event.inputs.baseline || 'main' }}
+      HARNESS_ARGS: >-
+        land,read,save,integrity --concurrency 1,4 --duration 10
+        --integrity-users 4
+    steps:
+      - name: Checkout the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: base
+          ref: ${{ env.BASELINE }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install base and head
+        run: |
+          (cd base && yarn install --frozen-lockfile)
+          (cd head && yarn install --frozen-lockfile)
+      - name: Measure base, head, base
+        # The head's harness measures both, so a harness change is tried in
+        # its own PR. Each server boots from its own checkout through the
+        # head's server-boot.cjs (copied in, so an older base boots the same way).
+        run: |
+          set -euo pipefail
+          measure() {
+            dir=$1; label=$2
+            [ "$dir" = head ] || cp head/test/perf/server-boot.cjs "$dir/test/perf/server-boot.cjs"
+            (cd "$dir" && exec taskset -c 1-3 node test/perf/server-boot.cjs > "$RUNNER_TEMP/boot-$label.out" 2> "$RUNNER_TEMP/boot-$label.err") &
+            boot=$!
+            for i in $(seq 1 90); do grep -q '^READY ' "$RUNNER_TEMP/boot-$label.out" 2>/dev/null && break; sleep 1; done
+            ready=$(grep '^READY ' "$RUNNER_TEMP/boot-$label.out" | sed 's/^READY //') || { cat "$RUNNER_TEMP/boot-$label.err"; exit 2; }
+            url=$(node -e 'console.log(JSON.parse(process.argv[1]).baseUrl)' "$ready")
+            export HAXCMS_PERF_USERNAME=$(node -e 'console.log(JSON.parse(process.argv[1]).username)' "$ready")
+            export HAXCMS_PERF_PASSWORD=$(node -e 'console.log(JSON.parse(process.argv[1]).password)' "$ready")
+            code=0
+            (cd head && taskset -c 0 node test/perf/server.cjs $HARNESS_ARGS --base-url "$url" --label "$label" --out "$RUNNER_TEMP/$label.json") || code=$?
+            kill -TERM "$boot" 2>/dev/null || true
+            wait "$boot" 2>/dev/null || true
+            # 1 is a failed concurrent-save check, judged in the compare step
+            if [ "$code" -gt 1 ]; then exit "$code"; fi
+          }
+          measure base base
+          measure head head
+          measure base base-again
+      - name: Compare
+        id: compare
+        run: |
+          set +e
+          (cd head && node test/perf/server.cjs --compare "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" \
+            --repeat "$RUNNER_TEMP/base-again.json" --fail-below 0.7 \
+            --title "Backend performance: haxcms-nodejs" --report "$RUNNER_TEMP/compare.md")
+          code=$?
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            process.exit(r.integrity && !r.integrity.pass ? 1 : 0);
+          ' "$RUNNER_TEMP/head.json" || code=1
+          cat "$RUNNER_TEMP/compare.md" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "report<<SERVER_LOAD_EOF"
+            cat "$RUNNER_TEMP/compare.md"
+            echo "SERVER_LOAD_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: server-load-results
+          path: |
+            ${{ runner.temp }}/*.json
+            ${{ runner.temp }}/compare.md
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Gate (under 70% of the base, or a failed concurrent-save check)
+        env:
+          CODE: ${{ steps.compare.outputs.code }}
+        run: exit "${CODE:-1}"
+
+  comment:
+    name: Post the server load report
+    needs: measure
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.measure.outputs.report != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPORT: ${{ needs.measure.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          {
+            echo "<!-- server-load -->"
+            printf '%s\n' "$REPORT"
+            echo
+            echo "[Run and raw results]($RUN_URL)"
+          } > comment.md
+          # update our earlier comment instead of adding one per push
+          existing=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- server-load -->"))][0].id' 2>/dev/null || true)
+          if [[ -n "$existing" && "$existing" != "null" ]]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" -F body=@comment.md >/dev/null || true
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md || true
+          fi

@@ -170,11 +170,14 @@ any non-200 answer.
 | `outline`   | PATCH `x/api/v1/site/outline` with the whole outline, unchanged (max 4 users)                                                                                       |
 | `integrity` | 8 editors save their own pages while another saves the outline, then `site.json` and every page body are checked from what the server serves. Exit 1 when it fails. |
 
-`--compare` with `--fail-below 0.7` exits 1 when a later run sustains less
-than 70% of the first run's ops/s in any scenario. haxcms-php's
-`server-load` workflow uses it on every backend PR: base and head are
-measured back to back on the same runner, so the gate needs no stored
-budgets.
+`--compare base.json head.json --repeat base-again.json --fail-below 0.7`
+is what CI uses on backend pull requests (haxcms-nodejs and haxcms-php
+`server-load` workflows). The base is measured, then the head, then the base
+again on the same runner; the two base runs give the noise, and each scenario
+gets a verdict: within noise, faster, slower (more than 10% and more than twice
+the noise), or slower and failing the gate (under 70% of the base). The
+report is posted as one pull request comment, updated on each push, and the
+job fails only on the gate or a failed concurrent-save check.
 
 Reading the numbers:
 

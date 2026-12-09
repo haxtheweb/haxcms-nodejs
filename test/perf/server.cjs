@@ -11,6 +11,11 @@
 //     --fail-below <ratio>  exit 1 when a later run sustains less than this
 //                           share of the first run's ops/s in any scenario
 //                           (0.7 = a drop of more than 30% fails)
+//     --repeat <file>       a second run of the first (baseline) setup, made
+//                           after the others (A, B, A). Their spread is the
+//                           noise; with two runs, each scenario then gets a
+//                           verdict: within noise, faster or slower
+//     --title <text>        heading for the comparison report
 //
 // scenarios (default: all of them, in this order)
 //   land       GET a deep page's route: the server-rendered HTML a visitor lands on
@@ -663,6 +668,138 @@ function formatRun(results) {
   return lines.join("\n") + "\n";
 }
 
+// Verdicts with a noise estimate. `repeat` is the baseline run again, after
+// the head (A, B, A), so drift during the job shows up as noise instead of as
+// a change. A change counts when it is bigger than twice the baseline's own
+// spread and never below NOISE_FLOOR: two base runs can agree by chance, and
+// two runs of the same code on a shared runner differ by up to ~10%.
+const NOISE_FLOOR = 0.1;
+
+function pct(value) {
+  return (value >= 0 ? "+" : "") + (value * 100).toFixed(0) + "%";
+}
+
+function formatVerdicts(base, head, repeat, failBelow, title) {
+  const lines = [
+    "## " + (title || "Server load: " + base.label + " vs " + head.label),
+    "",
+  ];
+  lines.push(
+    "| scenario | " +
+      base.label +
+      " ops/s | " +
+      head.label +
+      " ops/s | change | noise | verdict | " +
+      head.label +
+      " p95 ms |",
+  );
+  lines.push("| --- | ---: | ---: | ---: | ---: | --- | ---: |");
+  const counts = { faster: 0, slower: 0, noise: 0, gate: 0 };
+  Object.keys(base.scenarios).forEach(function (name) {
+    const a = base.scenarios[name].sustainable;
+    const b = head.scenarios[name] && head.scenarios[name].sustainable;
+    const r =
+      repeat && repeat.scenarios[name] && repeat.scenarios[name].sustainable;
+    if (!a) {
+      return;
+    }
+    const baseOps = r ? (a.opsPerSec + r.opsPerSec) / 2 : a.opsPerSec;
+    const noise = r ? Math.abs(a.opsPerSec - r.opsPerSec) / baseOps : null;
+    const threshold = Math.max(NOISE_FLOOR, noise === null ? 0 : noise * 2);
+    let verdict;
+    let change = null;
+    if (!b) {
+      verdict = "**no sustainable step**";
+      counts.gate++;
+    } else {
+      change = (b.opsPerSec - baseOps) / baseOps;
+      if (failBelow && b.opsPerSec < baseOps * failBelow) {
+        verdict = "**slower, fails the gate**";
+        counts.gate++;
+      } else if (Math.abs(change) <= threshold) {
+        verdict = "within noise";
+        counts.noise++;
+      } else if (change > 0) {
+        verdict = "faster";
+        counts.faster++;
+      } else {
+        verdict = "**slower**";
+        counts.slower++;
+      }
+    }
+    lines.push(
+      "| " +
+        name +
+        " | " +
+        fmt(baseOps) +
+        " | " +
+        (b ? fmt(b.opsPerSec) : "none") +
+        " | " +
+        (change === null ? "–" : pct(change)) +
+        " | " +
+        (noise === null ? "–" : "±" + (noise * 100).toFixed(0) + "%") +
+        " | " +
+        verdict +
+        " | " +
+        (b ? fmt(b.p95, 0) : "–") +
+        " |",
+    );
+  });
+  lines.push("");
+  const parts = [];
+  if (counts.gate) {
+    parts.push(counts.gate + " fail the gate");
+  }
+  if (counts.slower) {
+    parts.push(counts.slower + " slower beyond noise");
+  }
+  if (counts.faster) {
+    parts.push(counts.faster + " faster beyond noise");
+  }
+  if (counts.noise) {
+    parts.push(counts.noise + " within noise");
+  }
+  lines.push("**" + parts.join(", ") + ".**");
+  lines.push("");
+  lines.push(
+    "ops/s is the busiest step that kept p95 under " +
+      base.sloMs +
+      " ms with under 1% errors" +
+      (repeat
+        ? "; the base column is the mean of two base runs, one before and one after " +
+          head.label +
+          ", and noise is their spread"
+        : "") +
+      ". A change counts when it is bigger than " +
+      (NOISE_FLOOR * 100).toFixed(0) +
+      "% and twice the noise" +
+      (failBelow
+        ? "; the gate fails a scenario under " +
+          Math.round(failBelow * 100) +
+          "% of the base"
+        : "") +
+      ". Base and head ran back to back on one runner with the load generator, so compare ratios, not absolute numbers.",
+  );
+  [base, head, repeat].forEach(function (run) {
+    if (run && run.integrity) {
+      lines.push(
+        "- " +
+          run.label +
+          " concurrent-save check: " +
+          (run.integrity.pass
+            ? "pass"
+            : "**FAIL** (" +
+              run.integrity.failures.length +
+              " data problems, " +
+              (run.integrity.saveErrors + run.integrity.outlineErrors) +
+              " failed requests)" +
+              statusText(run.integrity.errorStatuses)),
+      );
+    }
+  });
+  return lines.join("\n") + "\n";
+}
+
 function formatCompare(runs) {
   const names = [];
   runs.forEach(function (run) {
@@ -736,7 +873,7 @@ function formatCompare(runs) {
 
 // Scenarios where a later run sustains less than `ratio` of the first run's
 // ops/s (or nothing at all). Only scenarios the first run sustained count.
-function findRegressions(runs, ratio) {
+function findRegressions(runs, ratio, repeat) {
   if (!(ratio > 0)) {
     throw new Error("--fail-below needs a ratio above 0, e.g. 0.7");
   }
@@ -744,11 +881,19 @@ function findRegressions(runs, ratio) {
   const base = runs[0];
   runs.slice(1).forEach(function (run) {
     Object.keys(base.scenarios).forEach(function (name) {
-      const want = base.scenarios[name].sustainable;
+      const first = base.scenarios[name].sustainable;
+      const again =
+        repeat && repeat.scenarios[name] && repeat.scenarios[name].sustainable;
       const got = run.scenarios[name] && run.scenarios[name].sustainable;
-      if (!want || !run.scenarios[name]) {
+      if (!first || !run.scenarios[name]) {
         return;
       }
+      // with a repeat run, the base is the mean of both base runs
+      const want = {
+        opsPerSec: again
+          ? (first.opsPerSec + again.opsPerSec) / 2
+          : first.opsPerSec,
+      };
       if (!got || got.opsPerSec < want.opsPerSec * ratio) {
         out.push(
           run.label +
@@ -778,6 +923,8 @@ async function main() {
       "report",
       "server-cpus",
       "fail-below",
+      "repeat",
+      "title",
     ],
   });
   if (argv.help) {
@@ -794,11 +941,24 @@ async function main() {
     if (runs.length < 2) {
       throw new Error("--compare needs two or more results JSON files");
     }
+    const repeat = argv.repeat
+      ? JSON.parse(fs.readFileSync(path.resolve(String(argv.repeat)), "utf8"))
+      : null;
     const regressions = argv["fail-below"]
-      ? findRegressions(runs, Number(argv["fail-below"]))
+      ? findRegressions(runs, Number(argv["fail-below"]), repeat)
       : [];
-    let markdown = formatCompare(runs);
-    if (argv["fail-below"]) {
+    let markdown =
+      repeat && runs.length === 2
+        ? formatVerdicts(
+            runs[0],
+            runs[1],
+            repeat,
+            argv["fail-below"] ? Number(argv["fail-below"]) : null,
+            argv.title ? String(argv.title) : null,
+          )
+        : formatCompare(runs);
+    // the verdict table already marks each scenario that fails the gate
+    if (argv["fail-below"] && !(repeat && runs.length === 2)) {
       markdown +=
         "\n" +
         (regressions.length
