@@ -197,6 +197,23 @@ test("odtToHtml: refuses DTD / entity declarations", async () => {
   );
 });
 
+// the same answer as haxcms-php SystemRoutesImportMdOdtTest::testOdtRefusesADoctypeWrittenInUtf16
+test("odtToHtml: refuses a DOCTYPE written in UTF-16", async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "aaaa">]><office:document-content ${NS}><office:body><office:text><text:p>&a;</text:p></office:text></office:body></office:document-content>`;
+  const bytes = Buffer.concat([
+    Buffer.from([0xff, 0xfe]),
+    Buffer.from(xml, "utf16le"),
+  ]);
+  assert.equal(/<!DOCTYPE|<!ENTITY/i.test(bytes.toString("latin1")), false);
+  const zip = new JSZip();
+  zip.file("mimetype", "application/vnd.oasis.opendocument.text");
+  zip.file("content.xml", bytes);
+  await assert.rejects(
+    convertOdtBufferToHtml(await zip.generateAsync({ type: "nodebuffer" })),
+    /not valid OpenDocument XML/,
+  );
+});
+
 test("odtToHtml: numbered headings inside a list stay headings", async () => {
   const body =
     '<text:list text:style-name="L1"><text:list-item><text:h text:outline-level="1">First</text:h></text:list-item>' +
