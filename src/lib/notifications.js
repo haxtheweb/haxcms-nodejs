@@ -1,13 +1,13 @@
 /**
  * Notifications for the workbench bell (haxtheweb/issues#3172).
  *
- * One list, many sources. Core has its own sources (page check status of
- * your sites, the release welcome, today's tip); plugins add to the same
+ * One list, many sources. Core has its own sources (your long-running
+ * jobs, page check status of your sites, the release welcome, today's tip);
+ * plugins add to the same
  * list through the plugin platform's hooks (lib/plugins/pluginSystem.js):
  * notifications.before.read may drop a core source and
  * notifications.after.read may add or remove items (the logging plugin's
- * "100 errors in the last 24 hours", long-running jobs,
- * haxtheweb/issues#3460).
+ * "100 errors in the last 24 hours").
  *
  * Invariants:
  * - A source only says what to show. Every item is checked and normalized
@@ -716,9 +716,109 @@ async function tipSource(ctx) {
   ];
 }
 
+// what the bell says for each kind of job (haxtheweb/issues#3460); a kind
+// that is not listed here is not shown
+const JOB_TEXT = {
+  "site-download": {
+    icon: "icons:file-download",
+    working: { title: "Downloading a site", key: "jobSiteDownload" },
+    steps: {
+      collect: { text: "Getting the site ready", key: "jobStepCollect" },
+      zip: { text: "Zipping the site", key: "jobStepZip" },
+    },
+    done: { title: "{name} is ready", key: "jobSiteDownloadReady" },
+    doneDescription: { text: "Download it", key: "jobDownloadIt" },
+    failed: {
+      title: "The site download stopped",
+      key: "jobSiteDownloadFailed",
+    },
+  },
+};
+
+/** one job as a bell item, or null when the bell has nothing to say */
+function jobItem(job) {
+  const words = JOB_TEXT[job.kind];
+  if (!words || job.state === "cancelled") {
+    return null;
+  }
+  const base = {
+    id: job.id,
+    kind: "job",
+    icon: words.icon,
+    // comes back (as ready or stopped) once a running job finishes
+    fingerprint: job.state === "queued" ? "working" : job.state,
+  };
+  if (job.state === "queued" || job.state === "working") {
+    const step =
+      job.step && words.steps[job.step] ? words.steps[job.step] : null;
+    const progress =
+      job.progress && job.progress.total
+        ? job.progress.done / job.progress.total
+        : undefined;
+    return Object.assign(base, {
+      severity: "info",
+      title: words.working.title,
+      description: step ? step.text : "",
+      i18n: Object.assign(
+        { title: words.working.key },
+        step ? { description: step.key } : {},
+      ),
+      dismiss: "never",
+      counts: false,
+      job: { state: "working", step: step ? step.text : "", progress },
+    });
+  }
+  if (job.state === "done") {
+    const name = job.result && job.result.name ? String(job.result.name) : "";
+    const href = job.result && job.result.link ? String(job.result.link) : "";
+    return Object.assign(base, {
+      severity: "info",
+      title: words.done.title.replace("{name}", name),
+      description: words.doneDescription.text,
+      i18n: {
+        title: words.done.key,
+        description: words.doneDescription.key,
+        params: { name },
+      },
+      dismiss: "forever",
+      toast: true,
+      job: { state: "done" },
+      action: href ? { type: "link", href } : null,
+    });
+  }
+  return Object.assign(base, {
+    severity: "error",
+    icon: "icons:error",
+    title: words.failed.title,
+    description: job.error ? String(job.error) : "",
+    i18n: { title: words.failed.key },
+    dismiss: "forever",
+    toast: true,
+    job: { state: "failed" },
+  });
+}
+
+/**
+ * core: the person's own long-running jobs (haxtheweb/issues#3460). Reading
+ * them settles them the way GET /jobs does (a stalled job is failed), and
+ * starts any queued job that has a free slot.
+ */
+async function jobsSource(ctx) {
+  if (!ctx.user) {
+    return [];
+  }
+  const jobsModule = require("./jobs.js");
+  require("./jobKinds.js");
+  const jobs = jobsModule.jobsFor(ctx.HAXCMS);
+  const { jobs: list, next } = await jobs.list(ctx.user);
+  jobsModule.runLater(jobs, next);
+  return list.map(jobItem).filter(Boolean);
+}
+
 /** core's own sources, in the order the bell lists them */
 function coreSources() {
   return new Map([
+    ["core.jobs", jobsSource],
     ["core.page-check", pageCheckSource],
     ["core.release", releaseSource],
     ["core.tips", tipSource],
@@ -733,6 +833,7 @@ module.exports = {
   latestRelease,
   tipPool,
   tipOfTheDay,
+  jobItem,
   WHATS_NEW_FILE,
   TIPS_FILE,
 };

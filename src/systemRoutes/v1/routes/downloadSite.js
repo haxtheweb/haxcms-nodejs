@@ -107,22 +107,22 @@ async function downloadSite(req, res) {
       data: { message: pre.veto.message, plugin: pre.veto.plugin },
     });
   }
-  // create archived directory in this tree if it doesn't exist already
-  if (!fs.existsSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory)) {
-    fs.mkdirSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory);
+  // haxtheweb/issues#3460: a client that asks for a job ({ "job": true })
+  // gets the job at once and polls GET /jobs/{jobId}; the zip is built by the
+  // site-download job kind (lib/jobKinds.js). Without it the answer is the
+  // zip link, as before, for the CLI, MCP and older front ends.
+  if (req.body && req.body.job === true) {
+    const jobsModule = require("../../../lib/jobs.js");
+    require("../../../lib/jobKinds.js");
+    const job = await jobsModule.startJob(
+      HAXCMS,
+      "site-download",
+      { siteName: site.name },
+      jobsModule.ownerOf(req),
+    );
+    return res.send({ status: 200, data: { job } });
   }
-  // helpful boilerplate https://stackoverflow.com/questions/29873248/how-to-zip-a-whole-directory-and-download-using-php
-  let dir = HAXCMS.HAXCMS_ROOT + HAXCMS.sitesDirectory + "/" + site.name;
-  // Security: random, single-use archive file name (see
-  // buildPublishedArchiveName); the download name the browser sees stays
-  // <site>.zip so the UI is unchanged.
-  const archiveFileName = buildPublishedArchiveName(site.name);
-  let zip_file =
-    HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory + "/" + archiveFileName;
-  // Get real path for our folder
-  let rootPath = await fs.realpath(dir);
-  // Initialize archive object
-  await zipDirectory(rootPath, zip_file);
+  const archive = await buildSiteArchive(site);
   await pluginSystem.event(
     site,
     "site.after.export",
@@ -131,11 +131,34 @@ async function downloadSite(req, res) {
   );
   res.send({
     status: 200,
-    data: {
-      link: HAXCMS.basePath + HAXCMS.publishedDirectory + "/" + archiveFileName,
-      name: site.name + ".zip",
-    },
+    data: { link: archive.link, name: archive.name },
   });
+}
+
+/**
+ * Zip a loaded site into the published directory.
+ * @returns {Promise<{ link, name, file }>} the URL the client follows, the
+ *   name the browser saves it as (<site>.zip) and the archive's file name
+ */
+async function buildSiteArchive(site) {
+  // create archived directory in this tree if it doesn't exist already
+  if (!fs.existsSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory)) {
+    fs.mkdirSync(HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory);
+  }
+  let dir = HAXCMS.HAXCMS_ROOT + HAXCMS.sitesDirectory + "/" + site.name;
+  // Security: random, single-use archive file name (see
+  // buildPublishedArchiveName); the download name the browser sees stays
+  // <site>.zip so the UI is unchanged.
+  const archiveFileName = buildPublishedArchiveName(site.name);
+  let zip_file =
+    HAXCMS.HAXCMS_ROOT + HAXCMS.publishedDirectory + "/" + archiveFileName;
+  let rootPath = await fs.realpath(dir);
+  await zipDirectory(rootPath, zip_file);
+  return {
+    link: HAXCMS.basePath + HAXCMS.publishedDirectory + "/" + archiveFileName,
+    name: site.name + ".zip",
+    file: archiveFileName,
+  };
 }
 
 /**
@@ -216,3 +239,4 @@ async function zipDirectory(sourceDir, outPath) {
 module.exports = downloadSite;
 module.exports.buildPublishedArchiveName = buildPublishedArchiveName;
 module.exports.zipDirectory = zipDirectory;
+module.exports.buildSiteArchive = buildSiteArchive;
