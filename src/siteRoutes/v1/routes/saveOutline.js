@@ -650,13 +650,20 @@ async function saveOutline(req, res) {
                 trashId = null;
               }
               try {
-                await site.deleteNode(page);
+                // haxtheweb/issues#3293: site.json is written per deleted
+                // page as before; the generated files are rebuilt once,
+                // after the last one (flushPending below), instead of once
+                // per page. A failure part-way rebuilds them from the last
+                // site.json written, as per-page rebuilding left them.
+                await site.deleteNode(page, false);
               } catch (deleteError) {
                 if (trashId !== null) {
                   siteTrash.undoTrashPage(site, trashId, folder);
                 }
                 throw deleteError;
               }
+              alternateFormatsDirty = true;
+              feedItems = site.manifest.items.slice();
               if (trashId !== null) {
                 trashed[String(page.id)] = trashId;
               }
@@ -665,6 +672,8 @@ async function saveOutline(req, res) {
               );
             }
           }
+          // the generated files the deletes above put off, once
+          await flushPending();
         } catch (e) {
           try {
             await flushPending();

@@ -149,9 +149,21 @@ function editRequest(site, withDelete = true) {
   return existing;
 }
 
-async function runCounted(t, siteName, legacy, withDelete = true) {
+async function runCounted(
+  t,
+  siteName,
+  legacy,
+  withDelete = true,
+  requestFor = null,
+) {
   const site = await HAXCMS.loadSite(siteName);
   const counts = { manifestSave: 0, alternateFormats: 0 };
+  const commits = [];
+  const origCommit = site.gitCommit.bind(site);
+  t.mock.method(site, "gitCommit", async (msg, ...rest) => {
+    commits.push(msg);
+    return origCommit(msg, ...rest);
+  });
   const origSave = site.manifest.save.bind(site.manifest);
   t.mock.method(site.manifest, "save", async (...args) => {
     counts.manifestSave++;
@@ -166,15 +178,21 @@ async function runCounted(t, siteName, legacy, withDelete = true) {
     // pre-#3114 behaviour: updateNode always saved site.json and rebuilt
     const origUpdate = site.updateNode.bind(site);
     t.mock.method(site, "updateNode", (page) => origUpdate(page, true));
+    // pre-#3293 behaviour: deleteNode always rebuilt the generated files
+    const origDelete = site.deleteNode.bind(site);
+    t.mock.method(site, "deleteNode", (page) => origDelete(page, true));
   }
   t.mock.method(HAXCMS, "loadSite", async () => site);
   const res = stubRes();
   await saveOutline(
-    makeReq(site.manifest.metadata.site.name, editRequest(site, withDelete)),
+    makeReq(
+      site.manifest.metadata.site.name,
+      requestFor ? requestFor(site) : editRequest(site, withDelete),
+    ),
     res,
   );
   t.mock.restoreAll();
-  return { res, counts };
+  return { res, counts, commits };
 }
 
 test("saveOutline output matches the one-save-per-item flow", async (t) => {
@@ -259,4 +277,93 @@ test("deleting a parent costs a fixed number of rebuilds too", async (t) => {
   // rebuild for all the children that moved up (1), so a failure after that
   // pass leaves feeds that match site.json
   assert.equal(results[12].alternateFormats, 5);
+});
+
+// haxtheweb/issues#3293: each deleted page used to rebuild every generated
+// file and the next one rebuilt them all again; deleting 20 pages of a
+// 1,000-page site cost about 5 s. site.json is still written, and a commit
+// made, per deleted page; the generated files are rebuilt once.
+function deleteRootPages(titles) {
+  return (site) => {
+    const items = editRequest(site, false);
+    items.forEach((item) => {
+      if (titles.indexOf(item.title.replace(" edited", "")) !== -1) {
+        item.delete = true;
+      }
+    });
+    return items;
+  };
+}
+
+test("deleting many pages rebuilds once, with the same files and commits as rebuilding per page", async (t) => {
+  useTempConfigDirectory(t);
+  mockAuth(t);
+  t.mock.method(Date, "now", () => 1760000000000);
+  const name = "batch-many-deletes";
+  await buildSite(t, name, 12);
+  const before = path.join(testRoot, "snapshot-" + name);
+  fs.copySync(siteDir(name), before);
+  const doomed = ["Page 3", "Page 5", "Page 6", "Page 8", "Page 11"];
+
+  const batched = await runCounted(
+    t,
+    name,
+    false,
+    false,
+    deleteRootPages(doomed),
+  );
+  assert.equal(batched.res.statusCode, 200, JSON.stringify(batched.res.body));
+  const batchedFiles = snapshot(name);
+
+  fs.removeSync(siteDir(name));
+  fs.copySync(before, siteDir(name));
+  mockAuth(t);
+  t.mock.method(Date, "now", () => 1760000000000);
+  const legacy = await runCounted(
+    t,
+    name,
+    true,
+    false,
+    deleteRootPages(doomed),
+  );
+  assert.equal(legacy.res.statusCode, 200, JSON.stringify(legacy.res.body));
+  const legacyFiles = snapshot(name);
+  GENERATED.forEach((file) => {
+    assert.ok(batchedFiles[file] !== null, file + " is generated");
+    assert.equal(batchedFiles[file], legacyFiles[file], file + " is identical");
+  });
+  doomed.forEach((title) => {
+    assert.equal(
+      batchedFiles["site.json"].indexOf('"' + title + ' edited"'),
+      -1,
+      title + " is deleted",
+    );
+  });
+  // the same commits, with the same messages, in the same order
+  assert.deepEqual(batched.commits, legacy.commits);
+  assert.equal(
+    batched.commits.filter((m) => m.indexOf("Page deleted: ") === 0).length,
+    doomed.length,
+  );
+  // one rebuild for every deleted page together (the legacy replay also
+  // rebuilds per edited page, from before #3114)
+  assert.equal(batched.counts.alternateFormats, 4);
+  assert.ok(
+    legacy.counts.alternateFormats >=
+      batched.counts.alternateFormats + doomed.length - 1,
+  );
+});
+
+test("deleting more pages does not cost more rebuilds", async (t) => {
+  useTempConfigDirectory(t);
+  const results = {};
+  for (const doomed of [["Page 3"], ["Page 3", "Page 4", "Page 5", "Page 6"]]) {
+    mockAuth(t);
+    const name = "batch-delete-count-" + doomed.length;
+    await buildSite(t, name, 8);
+    results[doomed.length] = (
+      await runCounted(t, name, false, false, deleteRootPages(doomed))
+    ).counts.alternateFormats;
+  }
+  assert.equal(results[4], results[1]);
 });
