@@ -132,6 +132,60 @@ super-linear) and a projection to 10,000 pages along that slope. The
 projection is a line, not a measurement; use it to rank where to look, then
 run the size you care about. Super-linear metrics are listed at the end.
 
+## Server load and capacity
+
+`npm run perf:server` answers a different question from the rest of this
+harness: how much traffic one backend serves on a given machine, and whether
+concurrent saves keep a site whole. It needs no browser and speaks only the
+HTTP API, so it runs against haxcms-nodejs and haxcms-php alike.
+
+```bash
+# haxcms-nodejs: boots an isolated server in its own process, pinned to CPU 1
+taskset -c 0 npm run perf:server -- --server-cpus 1
+
+# haxcms-php (or any running server)
+HAXCMS_PERF_PASSWORD=... npm run perf:server -- \
+  --base-url http://localhost:8080 --sites-dir sites --label php-26.12.0
+
+# compare two or more runs (the first is the baseline)
+npm run perf:server -- --compare test/perf/results/server-php-26.12.0.json \
+  test/perf/results/server-php-main.json
+```
+
+Each scenario is stepped through `--concurrency` (default 1,4,16,32 virtual
+users, closed loop) for `--duration` seconds a step. A step is sustainable
+when its p95 is at or under `--slo-ms` (default 1000) with under 1% errors;
+the report gives the busiest sustainable step, every step, and the status of
+any non-200 answer.
+
+| scenario    | what one op is                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `land`      | GET a deep page's route: the server-rendered HTML a visitor arrives on                                                                                              |
+| `navigate`  | GET a page's content file, what each click inside the site fetches                                                                                                  |
+| `siteJson`  | GET `site.json`                                                                                                                                                     |
+| `visit`     | land + `site.json` + 3 navigates: one visitor (front-end assets not counted)                                                                                        |
+| `login`     | POST `/system/api/v1/session/login`                                                                                                                                 |
+| `read`      | GET `x/api/v1/items/{id}` as a signed-in editor                                                                                                                     |
+| `save`      | PATCH `x/api/v1/content/{id}`; each user saves its own page (max 8 users)                                                                                           |
+| `outline`   | PATCH `x/api/v1/site/outline` with the whole outline, unchanged (max 4 users)                                                                                       |
+| `integrity` | 8 editors save their own pages while another saves the outline, then `site.json` and every page body are checked from what the server serves. Exit 1 when it fails. |
+
+Reading the numbers:
+
+- Run the generator on other CPUs (or another machine) than the server:
+  `taskset -c 0` for the harness, the server's processes on the rest. On one
+  generator core, static-file numbers above about 2,000/s are the generator's
+  ceiling, not the server's.
+- To size a VPS, run the server with that machine's CPU and memory. Compare
+  versions on the same machine in the same sitting; the ratio between runs
+  holds up better than any single number.
+- `visit` per second times 3,600 is visits an hour at full load. Plan for
+  peaks well under that.
+- Saves to one site are serialized by the site write lock, so `save` ops/s is
+  per site; several sites save in parallel. A save that waits longer than the
+  lock's timeout answers 503 and changes nothing.
+- It writes only to the `perf<N>` fixture site it builds (or reuses).
+
 ## When to run it
 
 Run `npm run perf:memory -- --short` before a PR that touches
