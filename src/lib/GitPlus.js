@@ -1,6 +1,6 @@
-const { Git } = require('git-interface');
-const util  = require('node:util');
-const child_process  = require('child_process');
+const { Git } = require("git-interface");
+const util = require("node:util");
+const child_process = require("child_process");
 const execFile = util.promisify(child_process.execFile);
 class GitPlus extends Git {
   constructor(options) {
@@ -10,7 +10,7 @@ class GitPlus extends Git {
   }
   async gitTest() {
     try {
-      const { stdout } = await execFile('git', ['--version']);
+      const { stdout } = await execFile("git", ["--version"]);
       this.cliVersion = stdout;
     } catch {
       this.cliVersion = null;
@@ -20,11 +20,11 @@ class GitPlus extends Git {
     let counter = 0;
     // sanity check
     if (count < 1) {
-        count = 1;
+      count = 1;
     }
     while (counter != count) {
-        await this.gitExec("reset --hard HEAD~1");
-        counter++;
+      await this.gitExec("reset --hard HEAD~1");
+      counter++;
     }
     return true;
   }
@@ -40,26 +40,29 @@ class GitPlus extends Git {
    * Pass the message as one argument instead: the subject is stored exactly
    * as given (so op-code prefixes parse cleanly) and a message can never be
    * split into extra git arguments.
+   *
+   * identity: GIT_AUTHOR_* / GIT_COMMITTER_* values for this one git process
+   * (the placeholder HAXCMSSite.gitFallbackIdentity gives when none is
+   * configured); never set on process.env, which every request shares.
    */
-  commit(message, all = false) {
+  commit(message, all = false, identity = null) {
     if (!this.cliVersion) {
       return undefined;
     }
     const args = ["commit", all ? "-am" : "-m", String(message)];
+    const options = { cwd: this.dir };
+    if (identity && Object.keys(identity).length > 0) {
+      options.env = Object.assign({}, process.env, identity);
+    }
     return new Promise((resolve, reject) => {
-      child_process.execFile(
-        "git",
-        args,
-        { cwd: this.dir },
-        (error, stdout, stderr) => {
-          const out = String(stdout || "") + String(stderr || "");
-          if (error) {
-            reject(new Error(out || error.message));
-            return;
-          }
-          resolve(out);
-        },
-      );
+      child_process.execFile("git", args, options, (error, stdout, stderr) => {
+        const out = String(stdout || "") + String(stderr || "");
+        if (error) {
+          reject(new Error(out || error.message));
+          return;
+        }
+        resolve(out);
+      });
     });
   }
 }
