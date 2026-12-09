@@ -251,6 +251,32 @@ test("a site's upload index files/files.json is never served as a static file", 
   assert.match(upload.body, /public upload/);
 });
 
+test("a plugin folder is never served as static files", async () => {
+  const pluginDir = path.join(sitesRoot, SITE_NAME, "_plugins", "demo");
+  fs.ensureDirSync(path.join(pluginDir, "frontend", "dist"));
+  fs.writeFileSync(
+    path.join(pluginDir, "plugin.yaml"),
+    "id: demo\ntitle: private-plugin-manifest\n",
+  );
+  fs.writeFileSync(
+    path.join(pluginDir, "frontend", "dist", "screen.js"),
+    "export const marker = 'private-plugin-manifest';\n",
+  );
+  const attempts = [
+    "/_sites/" + SITE_NAME + "/_plugins/demo/plugin.yaml",
+    "/_sites/" + SITE_NAME + "/_plugins/demo/plugin.yaml?x=1",
+    "/_sites/" + SITE_NAME + "/%5fplugins/demo/plugin.yaml",
+    "/_sites/" + SITE_NAME + "/_PLUGINS/demo/plugin.yaml",
+    "/_sites/" + SITE_NAME + "/_plugins/demo/frontend/dist/screen.js",
+    "/_plugins/demo/plugin.yaml",
+  ];
+  for (let i = 0; i < attempts.length; i++) {
+    const res = await rawRequest("GET", attempts[i]);
+    assert.equal(res.status, 404, attempts[i]);
+    assert.doesNotMatch(res.body, /private-plugin-manifest/, attempts[i]);
+  }
+});
+
 test("local mode refuses cross-site writes", async () => {
   const res = await rawRequest(
     "POST",
