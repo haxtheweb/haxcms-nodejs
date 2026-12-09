@@ -107,6 +107,7 @@ const {
   stampRegions,
   siteRegionRecords,
 } = require("./regions.js");
+const lineage = require("./lineage.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -1345,6 +1346,9 @@ async function renderStaticPages(site, options = {}) {
   const regionRecords = renderShell
     ? siteRegionRecords(site)
     : { records: [], contentOf: () => "" };
+  // a remixed site's lineage: its attribution notice goes on every drawn
+  // page (haxtheweb/issues#2743)
+  const lineageEntries = lineage.entriesOf(site);
   // the theme drawn for one page, or null to leave the page without it
   async function drawShell(item, content) {
     if (!renderShell) {
@@ -1385,6 +1389,10 @@ async function renderStaticPages(site, options = {}) {
         regionsForPage(regionRecords.records, site.manifest.items, item.id),
         regionRecords.contentOf,
       );
+    }
+    // the notice as the last child of footerPrimary, when the theme draws it
+    if (lineageEntries.length > 0 && markup.indexOf("</body>") === -1) {
+      markup = lineage.stampNotice(markup, lineageEntries);
     }
     const attributes = { ...theme.attributes };
     const sizing = sizingScript(drawn.responsive);
@@ -1489,6 +1497,14 @@ async function renderStaticPages(site, options = {}) {
         html,
         staticPageBody(item, content) + tools,
       );
+    }
+    // a theme that draws no footerPrimary, or a page not drawn here: the
+    // notice goes just before </body>
+    if (
+      lineageEntries.length > 0 &&
+      html.indexOf("data-haxcms-attribution") === -1
+    ) {
+      html = lineage.stampNotice(html, lineageEntries);
     }
     if (webmcpTag !== "") {
       html = atHeadEnd(html, webmcpTag);

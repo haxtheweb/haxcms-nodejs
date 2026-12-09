@@ -2237,3 +2237,53 @@ test("a drawn page has its region records stamped into the theme's site-region t
     await storage.remove("about-only");
   }
 });
+
+test("a remixed site's pages carry its attribution notice, in footerPrimary or before </body> (#2743)", async () => {
+  const fsx = require("fs");
+  const pathx = require("path");
+  const lineage = require("../../src/lib/lineage.js");
+  const file = pathx.join(site.siteDirectory, "_config", "lineage.json");
+  const entries = [
+    {
+      title: "Open <Lab>",
+      source: "https://lab.example.edu/",
+      author: { name: "Lab", url: "https://example.edu/" },
+      license: {
+        id: "CC-BY-SA-4.0",
+        url: "https://creativecommons.org/licenses/by-sa/4.0/",
+      },
+      modified: false,
+      date: "2026-10-01",
+    },
+  ];
+  const notice = lineage.notice(entries);
+  assert.ok(notice.indexOf("Open &lt;Lab&gt;") !== -1);
+  const shadow =
+    '<template shadowrootmode="open"><slot></slot>' +
+    '<site-region name="footerPrimary"><template shadowrootmode="open"><slot></slot></template></site-region></template>';
+  try {
+    await lineage.save(site, entries);
+    await withTheme("clean-one", {}, async () => {
+      const drawn = await renderStaticPages(site, {
+        renderShell: async () => shadow,
+      });
+      const about = byPath(drawn, "about/index.html").html;
+      assert.ok(
+        about.indexOf(notice + "</site-region>") !== -1,
+        "last child of footerPrimary",
+      );
+      assert.equal(about.split("data-haxcms-attribution").length, 2);
+    });
+    const plain = await renderStaticPages(site, {});
+    const page = byPath(plain, "about/index.html").html;
+    assert.ok(page.indexOf(notice + "</body>") !== -1, "before </body>");
+    assert.equal(page.split("data-haxcms-attribution").length, 2);
+  } finally {
+    fsx.rmSync(file, { force: true });
+  }
+  const none = await renderStaticPages(site, {});
+  assert.equal(
+    byPath(none, "about/index.html").html.indexOf("data-haxcms-attribution"),
+    -1,
+  );
+});
