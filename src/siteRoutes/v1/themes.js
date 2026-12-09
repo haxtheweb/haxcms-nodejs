@@ -1,5 +1,6 @@
 const { HAXCMS } = require("../../lib/HAXCMS.js");
 const themeSettingsForm = require("../../lib/themeSettingsForm.js");
+const { RETRY_AFTER_SECONDS } = require("../../lib/siteWriteLock.js");
 const {
   normalizeBoolean,
   discoverThemes,
@@ -269,6 +270,13 @@ async function themeSettingsRequest(req, res, saving) {
     if (e && e.name === "ConfigStorageError") {
       return res.status(e.status).json({
         status: e.status,
+        data: { message: e.message, reason: e.code },
+      });
+    }
+    if (e && e.code === "site-locked") {
+      res.set("Retry-After", String(RETRY_AFTER_SECONDS));
+      return res.status(503).json({
+        status: 503,
         data: { message: e.message, reason: e.code },
       });
     }
