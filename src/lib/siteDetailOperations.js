@@ -7,6 +7,7 @@ const { createStatusError } = require("./nodeDetailOperations.js");
 const { platformAllows } = require("./platformFeatures.js");
 const { isUnsafeRelativePath } = require("./pathConfinement.js");
 const { normalizeLicenseValue } = require("./licenses.js");
+const lineage = require("./lineage.js");
 
 /**
  * Single-field site operations: the site-level counterpart of the node
@@ -35,6 +36,9 @@ const { normalizeLicenseValue } = require("./licenses.js");
  *   it. It belongs to the SEO settings (seoManifest)
  * - the license (manifest.license) is a code on the license list
  *   (licenses.js); anything else, empty included, is refused
+ * - attribution (metadata.site.settings.attribution) is true or false, an
+ *   author setting; turning it off is refused (409) while the site holds a
+ *   lineage (lineage.js)
  * - the author's email is a plain address, and the author's two social
  *   links pass the URL allow-list; an empty value removes either. Author
  *   settings, like the name and image
@@ -54,6 +58,7 @@ const SITE_DETAIL_OPERATIONS = new Set([
   "setAuthorEmail",
   "setAuthorSocialLink",
   "setAuthorSocialLink2",
+  "setAttribution",
 ]);
 
 // operations whose value appears in the generated files
@@ -69,6 +74,7 @@ const OPERATION_CAPABILITIES = {
   setAuthorEmail: "authorManifest",
   setAuthorSocialLink: "authorManifest",
   setAuthorSocialLink2: "authorManifest",
+  setAttribution: "authorManifest",
   setLogo: "seoManifest",
 };
 
@@ -160,6 +166,7 @@ function siteDetailsSummary(site) {
         ? site.manifest.metadata.site.logo
         : "",
     license: site.manifest.license || "",
+    attribution: lineage.attributionOn(site),
     updated:
       site.manifest.metadata && site.manifest.metadata.site
         ? site.manifest.metadata.site.updated
@@ -331,6 +338,29 @@ async function applySiteDetailOperation(site, details = {}) {
         throw createStatusError(400, "license must be a license on the list");
       }
       site.manifest.license = code;
+      break;
+    }
+    case "setAttribution": {
+      // opt in to attribution (haxtheweb/issues#2743); it stays on while
+      // the site holds a lineage, so credit that came with a remix can't be
+      // switched off
+      if (!has("attribution") || typeof details.attribution !== "boolean") {
+        throw createStatusError(400, "attribution must be true or false");
+      }
+      if (!details.attribution && lineage.attributionRequired(site)) {
+        throw createStatusError(
+          409,
+          "This site credits work it was remixed from, so attribution stays on",
+        );
+      }
+      ensureSiteMetadata(site);
+      if (
+        !site.manifest.metadata.site.settings ||
+        typeof site.manifest.metadata.site.settings !== "object"
+      ) {
+        site.manifest.metadata.site.settings = {};
+      }
+      site.manifest.metadata.site.settings.attribution = details.attribution;
       break;
     }
     case "setAuthorEmail": {

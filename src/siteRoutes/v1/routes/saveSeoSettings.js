@@ -8,6 +8,7 @@ const {
 } = require("../../../lib/sanitizeContent.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const { normalizeSameAsList } = require("../../../lib/sameAs.js");
+const lineage = require("../../../lib/lineage.js");
 const {
   platformAllows,
   featureDisabledResponse,
@@ -103,6 +104,23 @@ async function saveSeoSettings(req, res) {
     }
     if (typeof licenseValue !== "undefined") {
       site.manifest.license = sanitizeSettingText(licenseValue);
+    }
+
+    // attribution (opt in, haxtheweb/issues#2743): stays on while the site
+    // holds a lineage, so credit that came with a remix can't be switched off
+    let attributionInput;
+    if (hasOwn(bodyAuthor, "attribution")) {
+      attributionInput = bodyAuthor.attribution;
+    } else if (
+      hasOwn(manifestAuthor, "manifest.metadata.site.settings.attribution")
+    ) {
+      attributionInput =
+        manifestAuthor["manifest.metadata.site.settings.attribution"];
+    }
+    const attributionValue = parseBooleanFromInput(attributionInput, null);
+    if (attributionValue !== null) {
+      site.manifest.metadata.site.settings.attribution =
+        attributionValue || lineage.attributionRequired(site);
     }
 
     let authorImageValue;
