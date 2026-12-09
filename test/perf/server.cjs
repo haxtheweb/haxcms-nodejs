@@ -241,6 +241,10 @@ function siteHeaders(session) {
   };
 }
 
+// A save's leading page-break carries the page's details. `published` is a
+// boolean attribute, so a page-break without it unpublishes the page, and an
+// unpublished page answers visitors with the site shell instead of the page:
+// the saves here keep every page published so `land` keeps measuring pages.
 function marker(tag) {
   return '<p data-perf-marker="' + tag + '">perf ' + tag + "</p>";
 }
@@ -310,7 +314,9 @@ function buildScenarios(ctx) {
           headers: siteHeaders(ctx.session),
           json: {
             site: { name: ctx.site },
-            body: "<page-break></page-break>" + marker("save-" + vu + "-" + i),
+            body:
+              "<page-break published></page-break>" +
+              marker("save-" + vu + "-" + i),
           },
         },
       );
@@ -451,7 +457,7 @@ async function runIntegrity(ctx, users, saves) {
           json: {
             site: { name: ctx.site },
             body:
-              "<page-break></page-break>" +
+              "<page-break published></page-break>" +
               marker("integrity-" + stamp + "-" + vu + "-" + i),
           },
         },
