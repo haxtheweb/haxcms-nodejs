@@ -7,7 +7,8 @@ if (process.env.VERCEL_ENV) {
 }
 // discover configuration based on path
 // cascade is as follows
-// - cwd path all the way back to root looking for _config or .haxcmsconfig directories
+// - cwd path all the way back to root looking for _config or .haxcmsconfig directories,
+//   skipping a site's own _config (a folder that also holds site.json)
 // - home directory for .haxcmsconfig
 // - none? then use the baked in fake one / default or create one on the fly for the user?
 let cwdPathAry = process.cwd().split('/');
@@ -15,8 +16,15 @@ let foundConfig = null;
 var discoverConfigPath = null;
 while (!foundConfig && cwdPathAry.length > 0) {
     let configPathCheck = path.join(cwdPathAry.join('/'), '_config');
+    // Security (haxtheweb/issues#3447): a _config beside a site.json is that
+    // site's public config, which is committed, cloned and published. It is
+    // never the HAXcms-level config, even when it carries .isHAXcmsConfig (a
+    // cloned or imported site can), or the seeded admin credentials and every
+    // private scope would be written into the site. Keep walking up; a
+    // standalone site ends at the home directory below.
+    const isSiteConfig = fs.pathExistsSync(path.join(cwdPathAry.join('/'), 'site.json'));
     // verify that a file called .isHAXcmsConfig exists so we know it's not something else claiming to be config
-    if (fs.pathExistsSync(configPathCheck) && fs.pathExistsSync(path.join(configPathCheck, '.isHAXcmsConfig'))) {
+    if (!isSiteConfig && fs.pathExistsSync(configPathCheck) && fs.pathExistsSync(path.join(configPathCheck, '.isHAXcmsConfig'))) {
         foundConfig = configPathCheck;
     }
     // remove end so we can keep checking as we go
