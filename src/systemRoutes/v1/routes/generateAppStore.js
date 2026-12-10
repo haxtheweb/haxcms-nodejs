@@ -3,6 +3,10 @@ const HAXAppStoreService = require("../../../lib/HAXAppStoreService.js");
 const AppStoreService = new HAXAppStoreService();
 const { readEffectiveApiKeys } = require("../../../lib/apiKeys.js");
 const blockSettings = require("../../../lib/blockSettings.js");
+const {
+  frontEndFor,
+  mergeAppStore,
+} = require("../../../lib/plugins/pluginFrontEnd.js");
 
 function buildProviderConnectionMap() {
   return {
@@ -258,12 +262,21 @@ async function generateAppStore(req, res) {
     // config.json's autoloader when nothing was chosen (lib/blockSettings.js)
     autoloaderList = blockSettings.editorAutoloader(HAXCMS);
     const finalAutoloaderList = autoloaderList;
-    return res.json({
-      status: 200,
-      apps: appStore,
-      stax: staxList,
-      autoloader: finalAutoloaderList,
-    });
+    // what the site's enabled plugins add (haxcms-plugins spec/07 8.3): blocks, apps and stax after core's own.
+    // A plugin's blocks are on while the plugin is; the block chooser lists core blocks only
+    const site = await HAXCMS.loadSite(siteName);
+    const fe = await frontEndFor(HAXCMS, req, site, { siteToken });
+    return res.json(
+      mergeAppStore(
+        {
+          status: 200,
+          apps: appStore,
+          stax: staxList,
+          autoloader: finalAutoloaderList,
+        },
+        fe,
+      ),
+    );
   }
   // D27: invalid request token — return D1 failure envelope (403)
   return res.status(403).json({

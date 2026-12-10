@@ -33,6 +33,21 @@ function readYaml(file) {
     return null;
   }
 }
+/** frontEnd() lists for a host; empty when the engine cannot answer (an older spec copy, a failure). */
+function frontEndLists(h, req, site) {
+  try {
+    const { HAXCMS } = require("../HAXCMS.js");
+    const { baseUrl } = require("./pluginFrontEnd.js");
+    const name =
+      site && site.manifest && site.manifest.metadata
+        ? site.manifest.metadata.site.name
+        : "";
+    return h.frontEnd(baseUrl(HAXCMS, req, name));
+  } catch (e) {
+    console.warn(`plugin front end: ${e && e.message}`);
+    return { merlin: [], admin: [] };
+  }
+}
 function readRegistry(dir, name) {
   const d = path.join(dir, "registries", name);
   if (!fs.existsSync(d)) {
@@ -110,6 +125,13 @@ const PLATFORM_ROUTES = [
     method: "get",
     path: "/{plugin}/assets/{assetPath}",
     handler: "asset",
+    credentials: false,
+  },
+  // the plugin element registry (spec/07 8.3): wc-autoload merges it after the built-in wc-registry.json
+  {
+    method: "get",
+    path: "/elements.json",
+    handler: "elements",
     credentials: false,
   },
 ];
@@ -355,7 +377,13 @@ function mountPluginRoutes(app, deps) {
     if (!h) {
       return res.json({
         status: 200,
-        data: { contributions: [], choices: {}, contracts: {} },
+        data: {
+          contributions: [],
+          choices: {},
+          contracts: {},
+          merlin: [],
+          admin: [],
+        },
       });
     }
     const items = [];
@@ -367,6 +395,8 @@ function mountPluginRoutes(app, deps) {
       }
     }
     items.sort((a, b) => (a.order || 0) - (b.order || 0));
+    // Merlin declarations and admin elements of enabled plugins, their files at absolute URLs (spec/07 8.3)
+    const fe = frontEndLists(h, req, site);
     return res.json({
       status: 200,
       // choices (spec/07): the importers (and any other contract a person picks one implementer for) offered on
@@ -375,6 +405,8 @@ function mountPluginRoutes(app, deps) {
         contributions: items,
         choices: h.contractChoices(choiceSurface(req)),
         contracts: h.advertisedContracts(),
+        merlin: fe.merlin,
+        admin: fe.admin,
       },
     });
   };
@@ -540,6 +572,27 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // GET .../plugins/elements.json (spec/07 8.3): tag -> absolute URL for the elements of every installed plugin that
+  // is not refused, so placed blocks render for visitors. Public, like assets; {} when there are none
+  const elementsRoute = (scope) => async (req, res) => {
+    try {
+      const site =
+        scope === "site" ? await deps.resolveSite(req).catch(() => null) : null;
+      // no site resolved: nothing to list (the route answers the same shape everywhere)
+      if (scope === "site" && !site) {
+        res.set("Cache-Control", "no-cache");
+        return res.status(200).json({});
+      }
+      const { HAXCMS } = require("../HAXCMS.js");
+      const { frontEndFor } = require("./pluginFrontEnd.js");
+      const fe = await frontEndFor(HAXCMS, req, site);
+      res.set("Cache-Control", "no-cache");
+      res.set("X-Content-Type-Options", "nosniff");
+      return res.status(200).json(fe.registry || {});
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   // ---- the contract (spec/13 section 5): what the plugins that are on add to the API, for one scope ----
   const contract = (scope, one) => async (req, res) => {
     try {
@@ -587,6 +640,7 @@ function mountPluginRoutes(app, deps) {
     settings: (scope) => settingsRoute(scope, false),
     saveSettings: (scope) => settingsRoute(scope, true),
     asset: (scope) => assetRoute(scope),
+    elements: (scope) => elementsRoute(scope),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],

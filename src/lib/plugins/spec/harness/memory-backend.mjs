@@ -1264,6 +1264,64 @@ export class MemoryBackend {
     return `x/api/v1/plugins/${p.id}/assets/${path.slice("frontend/dist/".length)}`;
   }
 
+  /**
+   * Front-end delivery (spec/07, Delivery to the editor and pages): what the editor and the page shell load from
+   * plugins, with every plugin file as an absolute URL under `baseUrl`, the site's own base URL
+   * (https://host/sites/demo/). A backend merges these into payloads it already serves: `autoloader`, `apps` and
+   * `stax` into the appstore, `registry` into the site's wc-registry.json, `merlin` and `admin` into the site
+   * contributions. Blocks, apps, stax, Merlin and admin elements come from active plugins only; `registry` keeps every
+   * installed plugin's elements, so blocks already placed keep rendering after their plugin is turned off.
+   * `siteToken` is added as the X-HAXCMS-Site-Token header of apps whose connection points at their own routes. On the
+   * system engine (`scope: "system"`, the default with no site) files are under system/api/ and `baseUrl` is the
+   * HAXcms root.
+   */
+  frontEnd(baseUrl, { siteToken = "", scope = this.site ? "site" : "system" } = {}) {
+    const base = new URL(String(baseUrl || ""));
+    if (!/^https?:$/.test(base.protocol)) throw new Error("frontEnd needs an http(s) base URL");
+    const root = base.href.replace(/\/?$/, "/");
+    // the system engine (the dashboard, no site) serves the same assets under its own namespace (spec/07 8.2)
+    const api = scope === "system" ? "system/api/" : "x/api/";
+    const fileUrl = (p, path) => (String(path).startsWith("frontend/dist/") ? root + api + this.assetUrl(p, path).slice("x/api/".length) : path);
+    const active = this.plugins.filter((x) => x.status === "active");
+    const registryFiles = (p, name) => {
+      const d = join(p.dir, "registries", name);
+      return existsSync(d) ? readdirSync(d).filter((f) => /\.(ya?ml|json)$/.test(f)).sort().map((f) => readAny(join(d, f))) : [];
+    };
+    const autoloader = {};
+    const admin = [];
+    for (const x of active) {
+      for (const e of this.elements(x)) {
+        if (e.role === "block") {
+          const entry = { import: fileUrl(x, e.path) };
+          if (e.haxProperties) entry.haxProperties = readAny(join(x.dir, e.haxProperties));
+          autoloader[e.tag] = entry;
+        } else if (e.role === "admin") admin.push({ plugin: x.id, tag: e.tag, import: fileUrl(x, e.path) });
+      }
+    }
+    const registry = Object.fromEntries(this.plugins.filter((x) => x.status !== "refused").flatMap((x) => this.elements(x).map((e) => [e.tag, fileUrl(x, e.path)])).sort(([a], [b]) => a.localeCompare(b)));
+    const apps = [];
+    const stax = [];
+    for (const x of active) {
+      for (const frag of registryFiles(x, "appstore")) {
+        for (const app of frag.apps || []) {
+          const c = app.connection || {};
+          const own = `/v1/plugins/${x.id}/`;
+          // an app pointing at the plugin's own routes is rewritten to this site's API, like core's Local files app
+          if (typeof c.url === "string" && c.url.startsWith(own)) {
+            apps.push({ ...app, connection: { ...c, protocol: base.protocol.slice(0, -1), url: `${base.host}${new URL(root).pathname}x/api${c.url}`, headers: { ...(c.headers || {}), ...(siteToken ? { "X-HAXCMS-Site-Token": siteToken } : {}) } } });
+          } else apps.push(app);
+        }
+        stax.push(...(frag.stax || []));
+      }
+    }
+    const merlin = active.flatMap((x) => registryFiles(x, "merlin").map((d) => {
+      const out = { plugin: x.id, option: d.option };
+      if (d.program) out.program = d.program.kind === "module" ? { ...d.program, module: fileUrl(x, d.program.module) } : d.program;
+      return out;
+    }));
+    return { autoloader, registry, apps, stax, merlin, admin };
+  }
+
   // ---- rebuild (spec/07 managed files): plugins mark fragment pages, then write their own files ----
   async rebuild(reason = "save") {
     this.requireSite("rebuild");
