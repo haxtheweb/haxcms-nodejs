@@ -6,8 +6,8 @@
 //
 // Flow: boot isolated runtime → login → create site → navigate to editor →
 // click #manifestbtn → click "Appearance" dashboard-action button →
-// haxcms-appearance-admin-dialog opens → read current theme radio, select a
-// different theme radio (input[name="manifest-metadata-theme-element"]) →
+// haxcms-appearance-admin-dialog opens → read the theme browser's current
+// theme, click a different theme's card (haxcms-theme-browser) →
 // click Save → intercept PATCH /x/api/v1/site/appearance (saveAppearanceSettings)
 // → assert 200 → disk cross-check (site.json metadata.theme.element changed) +
 // GET /x/api/v1/themes/active reflects new theme → visual baseline + a11y.
@@ -146,106 +146,101 @@ async function getSubPanelDialog(page, dialogTag) {
 
 // Recursively query all elements matching a selector, piercing nested shadow roots.
 
-// Read the currently checked radio value for a named radio group in the dialog shadowRoot.
-async function readDialogRadio(dialogHandle, name) {
-  return dialogHandle.evaluate((el, n) => {
-    if (!el || !el.shadowRoot) {
+// Appearance › Theme is the theme browser (haxcms-theme-browser): the
+// workbench's design filter over theme cards, one card per theme
+// (li[data-machine-name] in app-hax-design-filter). Its value is the theme a
+// save applies. Each helper finds them through the nested shadow roots.
+
+// The theme the browser has selected (the site's theme until a pick).
+async function readThemeChoice(dialogHandle) {
+  return dialogHandle.evaluate((el) => {
+    function findDeep(root, sel) {
+      if (!root) return null;
+      var f = root.querySelector(sel);
+      if (f) return f;
+      var all = root.querySelectorAll("*");
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].shadowRoot) {
+          var inner = findDeep(all[i].shadowRoot, sel);
+          if (inner) return inner;
+        }
+      }
       return null;
     }
-    var radios = queryAllInShadowRoot(
-      el.shadowRoot,
-      'input[type="radio"][name="' + n + '"]',
-    );
-    for (var i = 0; i < radios.length; i++) {
-      if (radios[i].checked) {
-        return radios[i].value;
-      }
-    }
-    return null;
-    function queryAllInShadowRoot(root, sel) {
-      var results = [];
-      if (!root) return results;
-      var direct = root.querySelectorAll(sel);
-      for (var i = 0; i < direct.length; i++) results.push(direct[i]);
-      var all = root.querySelectorAll("*");
-      for (var j = 0; j < all.length; j++) {
-        if (all[j].shadowRoot) {
-          var inner = queryAllInShadowRoot(all[j].shadowRoot, sel);
-          for (var k = 0; k < inner.length; k++) results.push(inner[k]);
-        }
-      }
-      return results;
-    }
-  }, name);
+    var browser = el && findDeep(el.shadowRoot, "haxcms-theme-browser");
+    return browser && browser.value ? browser.value : null;
+  });
 }
 
-// Select a radio button by name + value in the dialog shadowRoot.
-async function setDialogRadio(dialogHandle, name, value) {
-  return dialogHandle.evaluate(
-    (el, n, v) => {
-      if (!el || !el.shadowRoot) {
-        return { error: "no shadowRoot" };
-      }
-      function findInShadowRoot(root, sel) {
-        if (!root) return null;
-        var f = root.querySelector(sel);
-        if (f) return f;
-        var a = root.querySelectorAll("*");
-        for (var i = 0; i < a.length; i++) {
-          if (a[i].shadowRoot) {
-            var inner = findInShadowRoot(a[i].shadowRoot, sel);
-            if (inner) return inner;
-          }
+// Every theme card the browser lists, waiting for the theme list to load.
+async function listThemeChoices(dialogHandle) {
+  return dialogHandle.evaluate(async (el) => {
+    function findDeep(root, sel) {
+      if (!root) return null;
+      var f = root.querySelector(sel);
+      if (f) return f;
+      var all = root.querySelectorAll("*");
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].shadowRoot) {
+          var inner = findDeep(all[i].shadowRoot, sel);
+          if (inner) return inner;
         }
-        return null;
       }
-      var radio = findInShadowRoot(
-        el.shadowRoot,
-        'input[type="radio"][name="' + n + '"][value="' + v + '"]',
-      );
-      if (!radio) {
-        return { error: "radio not found: " + n + "=" + v };
+      return null;
+    }
+    var names = [];
+    for (var w = 0; w < 100 && names.length < 2; w++) {
+      var filter = el && findDeep(el.shadowRoot, "app-hax-design-filter");
+      names = [];
+      if (filter && filter.shadowRoot) {
+        var cards = filter.shadowRoot.querySelectorAll("li[data-machine-name]");
+        for (var i = 0; i < cards.length; i++) {
+          names.push(cards[i].getAttribute("data-machine-name"));
+        }
       }
-      radio.checked = true;
-      radio.dispatchEvent(new Event("input", { bubbles: true }));
-      radio.dispatchEvent(new Event("change", { bubbles: true }));
-      return { ok: true, value: radio.value };
-    },
-    name,
-    value,
-  );
+      if (names.length < 2) {
+        await new Promise(function (r) {
+          setTimeout(r, 100);
+        });
+      }
+    }
+    return names;
+  });
 }
 
-// List all available radio values for a named group (for discovery / choosing a different theme).
-async function listDialogRadioValues(dialogHandle, name) {
-  return dialogHandle.evaluate((el, n) => {
-    if (!el || !el.shadowRoot) {
-      return [];
-    }
-    function queryAllInShadowRoot(root, sel) {
-      var results = [];
-      if (!root) return results;
-      var direct = root.querySelectorAll(sel);
-      for (var i = 0; i < direct.length; i++) results.push(direct[i]);
+// Pick a theme the way a person does: click its card.
+async function pickThemeChoice(dialogHandle, value) {
+  return dialogHandle.evaluate((el, v) => {
+    function findDeep(root, sel) {
+      if (!root) return null;
+      var f = root.querySelector(sel);
+      if (f) return f;
       var all = root.querySelectorAll("*");
-      for (var j = 0; j < all.length; j++) {
-        if (all[j].shadowRoot) {
-          var inner = queryAllInShadowRoot(all[j].shadowRoot, sel);
-          for (var k = 0; k < inner.length; k++) results.push(inner[k]);
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].shadowRoot) {
+          var inner = findDeep(all[i].shadowRoot, sel);
+          if (inner) return inner;
         }
       }
-      return results;
+      return null;
     }
-    var radios = queryAllInShadowRoot(
-      el.shadowRoot,
-      'input[type="radio"][name="' + n + '"]',
+    var filter = el && findDeep(el.shadowRoot, "app-hax-design-filter");
+    if (!filter || !filter.shadowRoot) {
+      return { error: "theme browser not found" };
+    }
+    var card = filter.shadowRoot.querySelector(
+      'li[data-machine-name="' + v + '"] app-hax-use-case',
     );
-    var vals = [];
-    for (var i = 0; i < radios.length; i++) {
-      vals.push(radios[i].value);
+    if (!card) {
+      return { error: "theme card not found: " + v };
     }
-    return vals;
-  }, name);
+    card.click();
+    var browser = findDeep(el.shadowRoot, "haxcms-theme-browser");
+    return {
+      ok: !!browser && browser.value === v,
+      value: browser ? browser.value : null,
+    };
+  }, value);
 }
 
 async function clickDialogSave(dialogHandle) {
@@ -412,14 +407,13 @@ test(
     }
 
     // 6. Read current theme + list available themes.
-    const themeRadioName = "manifest-metadata-theme-element";
-    const currentTheme = await readDialogRadio(dialog, themeRadioName);
+    const currentTheme = await readThemeChoice(dialog);
     t.diagnostic("[e2e] current theme: " + currentTheme);
-    const allThemes = await listDialogRadioValues(dialog, themeRadioName);
+    const allThemes = await listThemeChoices(dialog);
     t.diagnostic("[e2e] available themes: " + allThemes.join(", "));
     assert.ok(
       allThemes && allThemes.length > 1,
-      "multiple themes available in the picker",
+      "multiple themes available in the theme browser",
     );
 
     // Pick a different theme (prefer clean-two, fallback to first non-current).
@@ -433,11 +427,11 @@ test(
     assert.ok(newTheme, "found a different theme to select");
     t.diagnostic("[e2e] selecting new theme: " + newTheme);
 
-    // 7. Select the new theme radio.
-    const radioResult = await setDialogRadio(dialog, themeRadioName, newTheme);
+    // 7. Pick the new theme's card.
+    const pickResult = await pickThemeChoice(dialog, newTheme);
     assert.ok(
-      radioResult && radioResult.ok,
-      "theme radio set: " + JSON.stringify(radioResult),
+      pickResult && pickResult.ok,
+      "theme card picked: " + JSON.stringify(pickResult),
     );
 
     // 8. Visual baseline: Appearance panel before save.

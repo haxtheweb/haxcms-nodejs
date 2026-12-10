@@ -82,7 +82,47 @@ function normalizeThemeRecord(theme, enabled, active, apiBasePath) {
   ) {
     record.supportedPalettes = theme.supportedPalettes;
   }
+  // what the theme is for, so the theme browser in site settings can search
+  // and filter it the way the workbench does (themes.json docblock tags)
+  Object.assign(record, themeBrowsingFields(theme));
   return record;
+}
+
+/**
+ * The browsing fields theme discovery keeps from themes.json: sort priority,
+ * the terrible / legacy flags, and use case (category), layout, design
+ * system, inspired by and whether the theme takes another design system.
+ * A field the theme does not set is null (false for the flags), so every
+ * record has the same keys. haxcms-php HAXCMSThemeSettingsService::themeBrowsingFields
+ * answers the same.
+ */
+function themeBrowsingFields(theme = {}) {
+  const text = (value) =>
+    typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  // a number, or a string that is one (PHP is_numeric); anything else is 0
+  const priority =
+    typeof theme.priority === "number" ||
+    (typeof theme.priority === "string" && theme.priority.trim() !== "")
+      ? Number(theme.priority)
+      : 0;
+  return {
+    priority: Number.isFinite(priority) ? priority : 0,
+    terrible: theme.terrible === true,
+    legacy:
+      theme.legacy === true ||
+      theme.deprecated === true ||
+      theme.isLegacy === true,
+    category: Array.isArray(theme.category)
+      ? theme.category
+          .filter((item) => typeof item === "string" && item.trim() !== "")
+          .map((item) => item.trim())
+      : [],
+    layout: text(theme.layout),
+    designSystem: text(theme.designSystem),
+    inspiredBy: text(theme.inspiredBy),
+    inspiredByTheme: text(theme.inspiredByTheme),
+    acceptsDesignSystems: theme.acceptsDesignSystems === true,
+  };
 }
 
 async function getThemeRecords(site, req, apiBasePath) {
@@ -298,4 +338,5 @@ module.exports = {
   activeTheme,
   themeSettings,
   saveThemeSettings,
+  themeBrowsingFields,
 };
