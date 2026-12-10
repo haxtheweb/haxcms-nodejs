@@ -305,32 +305,41 @@ describe('generateAppStore', () => {
     assert.equal('api_key' in giphy.connection.data, false, 'giphy key stripped')
   })
 
-  test('an enabled-blocks file filters the autoloader list (case-insensitive)', async (t) => {
+  // haxtheweb/issues#2818: the choice saved under System settings
+  // (lib/blockSettings.js; its own cases are in block-settings.test.cjs)
+  test('a saved choice picks the editor blocks out of every available block', async (t) => {
     const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate', 'my-widget'])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player', 'My-Widget'] })
+    writeEnabledBlocksFile(tmpDir, { enabled: ['grid-plate', 'video-player'] })
+    withAppStoreConfig(t, {
+      autoloader: { 'grid-plate': '@haxtheweb/grid-plate/grid-plate.js' },
+    })
     effectiveApiKeysFixture = {}
     mockGenAuth(t)
     const res = stubRes()
     await generateAppStore(genReq(), res)
     assert.equal(res.statusCode, null)
-    assert.deepEqual(res.body.autoloader, ['grid-plate', 'My-Widget'])
+    // video-player was taken out of config.json, and comes back from the
+    // shipped list because it was chosen
+    assert.deepEqual(Object.keys(res.body.autoloader).sort(), ['grid-plate', 'video-player'])
+    assert.equal(
+      res.body.autoloader['video-player'],
+      '@haxtheweb/video-player/video-player.js',
+    )
   })
 
-  test('an empty enabled-blocks file empties the autoloader list', async (t) => {
+  test('an older bare-array file still filters an array autoloader', async (t) => {
     const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, [])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
+    writeEnabledBlocksFile(tmpDir, ['grid-plate', 'My-Widget'])
+    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player', 'my-widget'] })
     effectiveApiKeysFixture = {}
     mockGenAuth(t)
     const res = stubRes()
     await generateAppStore(genReq(), res)
-    assert.deepEqual(res.body.autoloader, [])
+    assert.deepEqual(res.body.autoloader, ['grid-plate', 'my-widget'])
   })
 
-  test('a non-array enabled-blocks file is ignored (no filtering)', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, { grid: true })
+  test('with no choice saved, config.json\'s autoloader is used unchanged', async (t) => {
+    useTempConfigDirectory(t)
     withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
     effectiveApiKeysFixture = {}
     mockGenAuth(t)
@@ -339,22 +348,15 @@ describe('generateAppStore', () => {
     assert.deepEqual(res.body.autoloader, ['grid-plate', 'video-player'])
   })
 
-  test('an object autoloader map is filtered by its keys', async (t) => {
+  test('an empty or unreadable choice counts as none', async (t) => {
     const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate'])
-    withAppStoreConfig(t, {
-      autoloader: {
-        'grid-plate': '@haxtheweb/grid-plate/grid-plate.js',
-        'video-player': '@haxtheweb/video-player/video-player.js',
-      },
-    })
+    writeEnabledBlocksFile(tmpDir, { grid: true })
+    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
     effectiveApiKeysFixture = {}
     mockGenAuth(t)
     const res = stubRes()
     await generateAppStore(genReq(), res)
-    assert.deepEqual(res.body.autoloader, {
-      'grid-plate': '@haxtheweb/grid-plate/grid-plate.js',
-    })
+    assert.deepEqual(res.body.autoloader, ['grid-plate', 'video-player'])
   })
 
   test('config appStore stax override replaces the base stax', async (t) => {
@@ -373,106 +375,47 @@ describe('generateAppStore', () => {
 // systemBlocksList
 // ---------------------------------------------------------------------------
 describe('systemBlocksList', () => {
-  test('defaults to grid-plate with no settings file', async (t) => {
+  // haxtheweb/issues#2818: every block that can be chosen is config.json's
+  // autoloader plus the blocks HAXcms ships, as { tag: import }
+  test('lists every available block, with config.json\'s turned on when nothing is chosen', async (t) => {
     useTempConfigDirectory(t)
-    withAppStoreConfig(t, undefined)
+    withAppStoreConfig(t, { autoloader: ['grid-plate', 'my-widget'] })
     const res = stubRes()
     await systemBlocksList({ query: {} }, res)
     assert.equal(res.statusCode, null)
     assert.equal(res.body.status, 200)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate'])
-    assert.deepEqual(res.body.data.enabledBlocks, [])
+    const tags = Object.keys(res.body.data.autoloader)
+    assert.equal(tags[0], 'grid-plate', 'config.json\'s blocks come first')
+    assert.equal(tags[1], 'my-widget')
+    assert.ok(tags.indexOf('video-player') !== -1, 'a shipped block can be chosen')
+    assert.deepEqual(res.body.data.enabledBlocks, ['grid-plate', 'my-widget'])
+    assert.equal(res.body.data.chosen, false)
     assert.deepEqual(res.body.data.apps, [])
     assert.deepEqual(res.body.data.stax, [])
   })
 
-  test('enabled=true keeps only blocks in the enabled set', async (t) => {
+  test('a saved choice is what is on', async (t) => {
     const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['video-player'])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player', 'other-widget'] })
+    writeEnabledBlocksFile(tmpDir, { enabled: ['video-player'] })
+    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
     const res = stubRes()
-    await systemBlocksList({ query: { enabled: 'true' } }, res)
-    assert.deepEqual(res.body.data.autoloader, ['video-player'])
+    await systemBlocksList({ query: {} }, res)
     assert.deepEqual(res.body.data.enabledBlocks, ['video-player'])
+    assert.equal(res.body.data.chosen, true)
   })
 
-  test('enabled=false keeps only blocks outside the enabled set', async (t) => {
+  test('enabled=true and enabled=false split the list (query or body)', async (t) => {
     const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['video-player'])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player', 'other-widget'] })
-    const res = stubRes()
-    await systemBlocksList({ query: { enabled: 'false' } }, res)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate', 'other-widget'])
-  })
-
-  test('the enabled flag is also honored from the request body', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate'])
+    writeEnabledBlocksFile(tmpDir, { enabled: ['video-player'] })
     withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: {}, body: { enabled: 'yes' } }, res)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate'])
-  })
-
-  test('a falsey body flag selects the disabled filter', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate'])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: {}, body: { enabled: 'off' } }, res)
-    assert.deepEqual(res.body.data.autoloader, ['video-player'])
-  })
-
-  test('an object autoloader map is filtered by key', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate'])
-    withAppStoreConfig(t, {
-      autoloader: {
-        'grid-plate': '@haxtheweb/grid-plate/grid-plate.js',
-        'video-player': '@haxtheweb/video-player/video-player.js',
-      },
-    })
-    const res = stubRes()
-    await systemBlocksList({ query: { enabled: true } }, res)
-    assert.deepEqual(res.body.data.autoloader, {
-      'grid-plate': '@haxtheweb/grid-plate/grid-plate.js',
-    })
-  })
-
-  test('enabled=true with no settings file yields an empty autoloader', async (t) => {
-    useTempConfigDirectory(t)
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: { enabled: true } }, res)
-    assert.deepEqual(res.body.data.autoloader, [])
-  })
-
-  test('enabled=false with no settings file keeps the autoloader intact', async (t) => {
-    useTempConfigDirectory(t)
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: { enabled: false } }, res)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate', 'video-player'])
-  })
-
-  test('no enabled flag returns the unfiltered autoloader', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, ['grid-plate'])
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: {} }, res)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate', 'video-player'])
-    assert.deepEqual(res.body.data.enabledBlocks, ['grid-plate'])
-  })
-
-  test('a non-array enabled-blocks file reports empty enabledBlocks and no filtering', async (t) => {
-    const tmpDir = useTempConfigDirectory(t)
-    writeEnabledBlocksFile(tmpDir, { grid: true })
-    withAppStoreConfig(t, { autoloader: ['grid-plate', 'video-player'] })
-    const res = stubRes()
-    await systemBlocksList({ query: {} }, res)
-    assert.deepEqual(res.body.data.autoloader, ['grid-plate', 'video-player'])
-    assert.deepEqual(res.body.data.enabledBlocks, [])
+    const on = stubRes()
+    await systemBlocksList({ query: { enabled: 'true' } }, on)
+    assert.deepEqual(Object.keys(on.body.data.autoloader), ['video-player'])
+    const off = stubRes()
+    await systemBlocksList({ query: {}, body: { enabled: 'off' } }, off)
+    const offTags = Object.keys(off.body.data.autoloader)
+    assert.ok(offTags.indexOf('grid-plate') !== -1)
+    assert.ok(offTags.indexOf('video-player') === -1)
   })
 })
 
