@@ -2,79 +2,11 @@ const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const HAXAppStoreService = require("../../../lib/HAXAppStoreService.js");
 const AppStoreService = new HAXAppStoreService();
 const { readEffectiveApiKeys } = require("../../../lib/apiKeys.js");
-const fs = require("fs-extra");
-const path = require("path");
+const blockSettings = require("../../../lib/blockSettings.js");
 const {
   frontEndFor,
   mergeAppStore,
 } = require("../../../lib/plugins/pluginFrontEnd.js");
-
-function normalizeEnabledBlocks(input = []) {
-  if (!Array.isArray(input)) {
-    return null;
-  }
-  const output = [];
-  for (let i = 0; i < input.length; i++) {
-    if (typeof input[i] !== "string") {
-      return null;
-    }
-    const tag = input[i].trim().toLowerCase();
-    if (tag === "") {
-      return null;
-    }
-    if (!/^[a-z][a-z0-9-]*$/.test(tag)) {
-      return null;
-    }
-    output.push(tag);
-  }
-  return [...new Set(output)].sort();
-}
-
-async function readEnabledBlocksSetting() {
-  const filePath = path.join(
-    HAXCMS.configDirectory,
-    "settings",
-    "enabledBlocks.json",
-  );
-  if (!(await fs.pathExists(filePath))) {
-    return null;
-  }
-  const raw = await fs.readFile(filePath, "utf8");
-  const parsed = JSON.parse(raw);
-  return normalizeEnabledBlocks(parsed);
-}
-
-function filterAutoloaderList(autoloaderList, enabledSet) {
-  if (!enabledSet || enabledSet.size === 0) {
-    if (Array.isArray(autoloaderList)) {
-      return [];
-    }
-    if (autoloaderList && typeof autoloaderList === "object") {
-      return {};
-    }
-    return autoloaderList;
-  }
-  if (Array.isArray(autoloaderList)) {
-    return autoloaderList.filter((item) => {
-      if (typeof item !== "string") {
-        return false;
-      }
-      return enabledSet.has(item.toLowerCase());
-    });
-  }
-  if (autoloaderList && typeof autoloaderList === "object") {
-    const filtered = {};
-    const keys = Object.keys(autoloaderList);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i];
-      if (enabledSet.has(key.toLowerCase())) {
-        filtered[key] = autoloaderList[key];
-      }
-    }
-    return filtered;
-  }
-  return autoloaderList;
-}
 
 function buildProviderConnectionMap() {
   return {
@@ -326,18 +258,12 @@ async function generateAppStore(req, res) {
     } else {
       staxList = [];
     }
-    if (HAXCMS.config.appStore && HAXCMS.config.appStore.autoloader) {
-      autoloaderList = HAXCMS.config.appStore.autoloader;
-    } else {
-      // should not be possible but at least load something if they bricked their autoloader manually
-      autoloaderList = ["grid-plate"];
-    }
-    const enabledBlocks = await readEnabledBlocksSetting();
-    const enabledSet = enabledBlocks ? new Set(enabledBlocks) : null;
-    const finalAutoloaderList = enabledSet
-      ? filterAutoloaderList(autoloaderList, enabledSet)
-      : autoloaderList;
-    // what the site's enabled plugins add (haxcms-plugins spec/07 8.3): blocks, apps and stax after core's own
+    // haxtheweb/issues#2818: the blocks chosen under System settings, or
+    // config.json's autoloader when nothing was chosen (lib/blockSettings.js)
+    autoloaderList = blockSettings.editorAutoloader(HAXCMS);
+    const finalAutoloaderList = autoloaderList;
+    // what the site's enabled plugins add (haxcms-plugins spec/07 8.3): blocks, apps and stax after core's own.
+    // A plugin's blocks are on while the plugin is; the block chooser lists core blocks only
     const site = await HAXCMS.loadSite(siteName);
     const fe = await frontEndFor(HAXCMS, req, site, { siteToken });
     return res.json(
@@ -349,7 +275,6 @@ async function generateAppStore(req, res) {
           autoloader: finalAutoloaderList,
         },
         fe,
-        enabledSet,
       ),
     );
   }
