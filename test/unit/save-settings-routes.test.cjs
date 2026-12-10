@@ -1557,45 +1557,90 @@ describe("saveEnabledBlocks", () => {
     }
   });
 
+  // haxtheweb/issues#2818: the choice is the enabledBlocks config entity
+  // document, { enabled: [...] }, written through ConfigStorage
   test("a valid payload normalizes and writes settings/enabledBlocks.json", async (t) => {
     useTempConfigDirectory(t);
     mockUserAuth(t);
     const res = stubRes();
     await saveEnabledBlocks(
-      userReq({ enabledBlocks: ["video-player", "P", "p"] }),
+      userReq({ enabledBlocks: ["video-player", "Grid-Plate", "grid-plate"] }),
       res,
     );
     assert.equal(res.statusCode, null);
-    assert.deepEqual(res.body.data.enabledBlocks, ["p", "video-player"]);
+    assert.deepEqual(res.body.data.enabledBlocks, [
+      "grid-plate",
+      "video-player",
+    ]);
     const filePath = path.join(
       HAXCMS.configDirectory,
       "settings",
       "enabledBlocks.json",
     );
-    assert.equal(fs.existsSync(filePath), true);
-    assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf8")), [
-      "p",
-      "video-player",
-    ]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(filePath, "utf8")), {
+      enabled: ["grid-plate", "video-player"],
+    });
   });
 
   test("a bare array body is accepted as the payload itself", async (t) => {
     useTempConfigDirectory(t);
     mockUserAuth(t);
     const res = stubRes();
-    await saveEnabledBlocks(userReq(["my-widget"]), res);
+    await saveEnabledBlocks(userReq(["video-player"]), res);
     assert.equal(res.statusCode, null);
-    assert.deepEqual(res.body.data.enabledBlocks, ["my-widget"]);
+    assert.deepEqual(res.body.data.enabledBlocks, ["video-player"]);
+  });
+
+  test("a block the system doesn't have, or none at all, is refused", async (t) => {
+    useTempConfigDirectory(t);
+    mockUserAuth(t);
+    const unknown = stubRes();
+    await saveEnabledBlocks(
+      userReq({ enabledBlocks: ["no-such-block"] }),
+      unknown,
+    );
+    assert.equal(unknown.statusCode, 400);
+    assert.equal(unknown.body.data.reason, "unknown-block");
+    const none = stubRes();
+    await saveEnabledBlocks(userReq({ enabledBlocks: [] }), none);
+    assert.equal(none.statusCode, 400);
+    assert.equal(none.body.data.reason, "no-blocks");
+    assert.equal(
+      fs.existsSync(
+        path.join(HAXCMS.configDirectory, "settings", "enabledBlocks.json"),
+      ),
+      false,
+      "nothing written",
+    );
+  });
+
+  test("null removes the choice, back to config.json's autoloader", async (t) => {
+    useTempConfigDirectory(t);
+    mockUserAuth(t);
+    await saveEnabledBlocks(
+      userReq({ enabledBlocks: ["video-player"] }),
+      stubRes(),
+    );
+    const res = stubRes();
+    await saveEnabledBlocks(userReq({ enabledBlocks: null }), res);
+    assert.equal(res.statusCode, null);
+    assert.equal(res.body.data.enabledBlocks, null);
+    assert.equal(
+      fs.existsSync(
+        path.join(HAXCMS.configDirectory, "settings", "enabledBlocks.json"),
+      ),
+      false,
+    );
   });
 
   test("a blocked settings path rejects the handler (no catch in route)", async (t) => {
     const tmpDir = useTempConfigDirectory(t);
-    // a FILE where the settings directory should be breaks fs.ensureDir
+    // a FILE where the settings directory should be breaks the write
     fs.writeFileSync(path.join(tmpDir, "settings"), "not a dir");
     mockUserAuth(t);
     const res = stubRes();
     await assert.rejects(
-      saveEnabledBlocks(userReq({ enabledBlocks: ["p"] }), res),
+      saveEnabledBlocks(userReq({ enabledBlocks: ["grid-plate"] }), res),
     );
   });
 });

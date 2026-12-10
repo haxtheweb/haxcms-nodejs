@@ -1,7 +1,6 @@
-const fs = require("fs-extra");
-const path = require("path");
 const { parse } = require("node-html-parser");
 const { HAXCMS } = require("../../lib/HAXCMS.js");
+const blockSettings = require("../../lib/blockSettings.js");
 const {
   getApiBasePath,
   getCsvQuery,
@@ -22,56 +21,16 @@ const {
 // a block name is an HTML tag name: the same rule as haxcms-php blocks.php
 const BLOCK_TAG_PATTERN = /^[a-z][a-z0-9-]*$/;
 
-function normalizeEnabledBlocks(input = []) {
-  if (!Array.isArray(input)) {
-    return null;
-  }
-  const output = [];
-  for (let i = 0; i < input.length; i++) {
-    if (typeof input[i] !== "string") {
-      return null;
-    }
-    const tag = input[i].trim().toLowerCase();
-    if (tag === "") {
-      return null;
-    }
-    if (!/^[a-z][a-z0-9-]*$/.test(tag)) {
-      return null;
-    }
-    output.push(tag);
-  }
-  return [...new Set(output)].sort();
-}
-
+// haxtheweb/issues#2818: the blocks that are on (the choice saved under
+// System settings, or config.json's autoloader) and every block that can be
+// chosen, from lib/blockSettings.js, the same as the system routes
 async function readEnabledBlocksSetting() {
-  const filePath = path.join(
-    HAXCMS.configDirectory,
-    "settings",
-    "enabledBlocks.json",
-  );
-  if (!(await fs.pathExists(filePath))) {
-    return null;
-  }
-  const raw = await fs.readFile(filePath, "utf8");
-  const parsed = JSON.parse(raw);
-  return normalizeEnabledBlocks(parsed);
+  return blockSettings.effectiveEnabledBlocks(HAXCMS);
 }
 
 function getAutoloaderList() {
-  if (
-    HAXCMS.config &&
-    HAXCMS.config.appStore &&
-    Array.isArray(HAXCMS.config.appStore.autoloader)
-  ) {
-    return HAXCMS.config.appStore.autoloader
-      .map((tag) =>
-        String(tag || "")
-          .trim()
-          .toLowerCase(),
-      )
-      .filter((tag) => tag !== "");
-  }
-  return ["grid-plate"];
+  const tags = Object.keys(blockSettings.availableBlocks(HAXCMS));
+  return tags.length > 0 ? tags : ["grid-plate"];
 }
 
 function parseImportPath(value) {

@@ -1,6 +1,5 @@
-const fs = require("fs-extra");
-const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const blockSettings = require("../../../lib/blockSettings.js");
 
 function getUserTokenFromHeader(req) {
   if (!req || !req.headers || typeof req.headers !== "object") {
@@ -14,27 +13,6 @@ function getUserTokenFromHeader(req) {
     return rawValue.trim();
   }
   return "";
-}
-
-function normalizeEnabledBlocks(input = []) {
-  if (!Array.isArray(input)) {
-    return null;
-  }
-  const output = [];
-  for (let i = 0; i < input.length; i++) {
-    if (typeof input[i] !== "string") {
-      return null;
-    }
-    const tag = input[i].trim().toLowerCase();
-    if (tag === "") {
-      return null;
-    }
-    if (!/^[a-z][a-z0-9-]*$/.test(tag)) {
-      return null;
-    }
-    output.push(tag);
-  }
-  return [...new Set(output)].sort();
 }
 
 function enabledBlocksPayload(req) {
@@ -79,21 +57,20 @@ async function saveEnabledBlocks(req, res) {
       },
     });
   }
-  const enabledBlocks = normalizeEnabledBlocks(payload);
-  if (!enabledBlocks) {
-    return res.status(400).json({
-      status: 400,
-      data: {
-        message: "Invalid enabledBlocks payload",
-      },
-    });
+  // haxtheweb/issues#2818: the choice is a config entity document
+  // (settings/enabledBlocks.json); null goes back to config.json's list
+  let enabledBlocks;
+  try {
+    enabledBlocks = await blockSettings.saveEnabledBlocks(HAXCMS, payload);
+  } catch (e) {
+    if (e instanceof blockSettings.BlockSettingsError) {
+      return res.status(400).json({
+        status: 400,
+        data: { message: e.message, reason: e.code },
+      });
+    }
+    throw e;
   }
-
-  const settingsDir = path.join(HAXCMS.configDirectory, "settings");
-  const filePath = path.join(settingsDir, "enabledBlocks.json");
-  await fs.ensureDir(settingsDir);
-  await fs.writeFile(filePath, JSON.stringify(enabledBlocks, null, 2));
-
   return res.json({
     status: 200,
     data: {
