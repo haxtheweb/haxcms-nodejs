@@ -24,8 +24,43 @@ function baselinePath(name) {
   return path.join(BASELINE_DIR, `${safeName}.png`);
 }
 
+// Close the dashboard's "Getting started" tour if it is open. newPage
+// (browser.cjs) marks it as seen, so this only happens when that seed stopped
+// working; the warning says so, and the screenshot stays comparable.
+async function closeGettingStartedTour(page, name) {
+  let closed = false;
+  try {
+    closed = await page.evaluate(() => {
+      const app = document.querySelector("app-hax");
+      const tour =
+        app &&
+        app.shadowRoot &&
+        app.shadowRoot.querySelector("app-hax-getting-started[open]");
+      if (!tour) {
+        return false;
+      }
+      if (typeof tour.closeTour === "function") {
+        tour.closeTour("e2e");
+      } else {
+        tour.open = false;
+      }
+      return true;
+    });
+  } catch {
+    closed = false;
+  }
+  if (closed) {
+    console.warn(
+      `[visual] "${name}": the Getting started tour was open and was closed before the screenshot; check seedGettingStartedSeen in test/e2e/helpers/browser.cjs`,
+    );
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return closed;
+}
+
 async function captureScreenshot(page, name, opts) {
   opts = opts || {};
+  await closeGettingStartedTour(page, name);
   const buffer = await page.screenshot({
     fullPage: opts.fullPage !== false,
     type: "png",

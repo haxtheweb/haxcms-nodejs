@@ -770,7 +770,24 @@ async function createSiteViaUI(page, collector, siteName) {
   }
   await createBtn.evaluate((b) => b.click());
 
-  return findCreateSiteResponse(collector, siteName, 60000);
+  const response = await findCreateSiteResponse(collector, siteName, 60000);
+  // The create wizard keeps ?use-case=...&name=... in the address for a few
+  // seconds after the site is made. A reload in that window opens the wizard
+  // again from the link, so wait for the dashboard to clear it (best effort:
+  // a test that never reloads loses nothing if it is still there).
+  try {
+    await waitFor(
+      () =>
+        page.evaluate(
+          () =>
+            !new URLSearchParams(globalThis.location.search).has("use-case"),
+        ),
+      15000,
+    );
+  } catch {
+    // the link stayed; a reload will reopen the wizard
+  }
+  return response;
 }
 
 // ---------------------------------------------------------------------------
