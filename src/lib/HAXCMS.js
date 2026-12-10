@@ -2941,6 +2941,13 @@ class HAXCMSSite {
    * Load node by unique id
    */
   loadNode(uuid) {
+    // saveOutline answers from its OutlineIndex while it runs (#3293)
+    if (this._outlineIndex) {
+      return this._outlineIndex.loadNode(uuid, () => this.scanNode(uuid));
+    }
+    return this.scanNode(uuid);
+  }
+  scanNode(uuid) {
     for (var key in this.manifest.items) {
       let item = this.manifest.items[key];
       if (item.id == uuid) {
@@ -4817,6 +4824,33 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
    * @return JSONOutlineSchemaItem or false
    */
   async updateNode(page, persist = true) {
+    // saveOutline finds the page from its OutlineIndex (#3293)
+    const index = this._outlineIndex;
+    if (index && page && typeof page.id === "string") {
+      const entry = index.entryFor(page.id);
+      if (entry !== null) {
+        const key = entry ? entry.pos : -1;
+        if (index.check) {
+          const scanned = this.manifest.items.findIndex(
+            (item) => item.id === page.id,
+          );
+          if (scanned !== key) {
+            throw new Error(
+              "OutlineIndex mismatch: updateNode(" + page.id + ")",
+            );
+          }
+        }
+        if (key === -1) {
+          return false;
+        }
+        this.manifest.items[key] = page;
+        if (persist) {
+          await this.manifest.save(false);
+          await this.updateAlternateFormats();
+        }
+        return page;
+      }
+    }
     for (var key in this.manifest.items) {
       let item = this.manifest.items[key];
       if (item.id === page.id) {
@@ -4916,7 +4950,12 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
       // a parent cycle already on disk must not loop forever: each
       // ancestor is visited once (saveOutline rejects new cycles)
       const visited = new Set([String(page.id)]);
-      while ((item = this.manifest.getItemById(item.parent))) {
+      const index = this._outlineIndex;
+      const parentOf = (id) =>
+        index
+          ? index.getItemById(id, () => this.manifest.getItemById(id))
+          : this.manifest.getItemById(id);
+      while ((item = parentOf(item.parent))) {
         if (visited.has(String(item.id))) {
           break;
         }
@@ -4935,6 +4974,22 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
     // reserved front-end route segments ("x" -> "x-x")
     slug = reserveSlugRoutes(slug);
     rSlug = reserveSlugRoutes(rSlug);
+    // saveOutline's item loop answers from its OutlineIndex (#3293)
+    if (this._outlineIndex) {
+      const indexed = this._outlineIndex.uniqueSlug(slug, rSlug, page, () =>
+        this.scanUniqueSlug(slug, rSlug, page),
+      );
+      if (indexed !== undefined) {
+        return indexed;
+      }
+    }
+    return this.scanUniqueSlug(slug, rSlug, page);
+  }
+  /**
+   * The uniqueness loop of getUniqueSlugName: rSlug, or slug-1, slug-2...
+   * until no other page has it
+   */
+  scanUniqueSlug(slug, rSlug, page) {
     let loop = 0;
     let ready = false;
     // while not ready, keep checking

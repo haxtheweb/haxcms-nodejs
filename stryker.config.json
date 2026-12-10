@@ -8,16 +8,19 @@
       "test/unit/fault-injection-save-outline.test.cjs",
       "test/unit/json-outline-schema*.test.cjs",
       "test/unit/remove-created-page-folder.test.cjs",
-      "test/unit/outline-parent-cycles.test.cjs"
+      "test/unit/outline-parent-cycles.test.cjs",
+      "test/unit/outline-index-equivalence.test.cjs"
     ]
   },
   "coverageAnalysis": "perTest",
   "mutate": [
     "src/siteRoutes/v1/routes/saveOutline.js",
-    "src/lib/JSONOutlineSchema.js:254-577",
+    "src/lib/JSONOutlineSchema.js:259-582",
     "src/lib/JSONOutlineSchemaItem.js:45-80",
-    "src/lib/HAXCMS.js:4819-4891",
-    "src/lib/HAXCMS.js:4909-4963"
+    "src/lib/outlineIndex.js",
+    "src/lib/HAXCMS.js:2943-2958",
+    "src/lib/HAXCMS.js:4826-4925",
+    "src/lib/HAXCMS.js:4943-5018"
   ],
   "ignorePatterns": [
     "/*",

@@ -161,6 +161,11 @@ class JSONOutlineSchema {
           this[key] = vars[key];
         }
       }
+      // Invariant: after a load, items are exactly the file's. Loading again
+      // into the same outline must not keep pages the file no longer lists,
+      // or a later save would write them back (mirrors haxcms-php, whose
+      // site API refreshes the outline this way after the site write lock)
+      this.items = [];
       // check for items and escalate to full JSONOutlineSchemaItem object
       // also ensures data matches only what is supported
       if (vars["items"]) {

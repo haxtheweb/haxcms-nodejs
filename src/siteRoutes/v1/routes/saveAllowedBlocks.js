@@ -7,6 +7,7 @@ const {
 const {
   getRequestHeaderValue,
   ensureSiteMetadataContainers,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 
 /**
@@ -44,7 +45,7 @@ async function saveAllowedBlocks(req, res) {
     )
   ) {
     // load the site from name
-    let site = await HAXCMS.loadSite(req.body["site"]["name"]);
+    let site = await loadRequestSite(req, req.body["site"]["name"]);
     if (!platformAllows(site, "siteManifest")) {
       return featureDisabledResponse(
         res,

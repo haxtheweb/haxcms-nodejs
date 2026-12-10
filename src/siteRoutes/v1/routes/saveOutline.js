@@ -3,6 +3,7 @@ const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
 const { reserveSlugRoutes } = require("../../../lib/slugRules.js");
+const { OutlineIndex } = require("../../../lib/outlineIndex.js");
 const { sanitizeHTMLForStorage } = require("../../../lib/sanitizeContent.js");
 const {
   isPathautoEnabled,
@@ -19,6 +20,7 @@ const siteTrash = require("../../../lib/siteTrash.js");
 const {
   getRequestHeaderValue,
   assertSiteFeature,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
@@ -67,7 +69,7 @@ async function saveOutline(req, res) {
     )
   ) {
     // items from the POST
-    let site = await HAXCMS.loadSite(req.body["site"]["name"]);
+    let site = await loadRequestSite(req, req.body["site"]["name"]);
     if (
       !assertSiteFeature(
         site,
@@ -78,10 +80,19 @@ async function saveOutline(req, res) {
     ) {
       return;
     }
+    // page lookups by id and slug answer from maps for this request (#3293)
+    const outlineIndex = attachOutlineIndex(site);
     // Invariant: an invalid outline is rejected with a 400 before anything
     // is written (no page folder, no site.json change)
-    const invalid = validateOutlineItems(site, req.body["items"]);
+    let invalid;
+    try {
+      invalid = validateOutlineItems(site, req.body["items"]);
+    } catch (e) {
+      detachOutlineIndex(site, outlineIndex);
+      throw e;
+    }
     if (invalid) {
+      detachOutlineIndex(site, outlineIndex);
       return saveOutlineError(res, 400, invalid);
     }
     // DRAFT plugin platform. An outline save is page events: each page it will add, change or remove goes to the
@@ -102,7 +113,7 @@ async function saveOutline(req, res) {
     };
     // spec/06: the whole save is one plugin transaction (before hooks, the writes, after hooks), so
     // transaction.after.end fires once, after the files are written. With no active plugin this is just the save.
-    return pluginSystem.operation(
+    const saved = pluginSystem.operation(
       site,
       {
         ...pluginOpts,
@@ -142,6 +153,8 @@ async function saveOutline(req, res) {
             originalItem.location,
           );
         }
+        // the pages of `original` with a given id, in order (#3293)
+        const originalWithId = originalItemsById(original);
         let safeLocationMap = {};
         // #3114: the manifest is updated in memory per item and written, along
         // with the RSS / Atom / sitemap / llms.txt / search index rebuild, once
@@ -216,6 +229,10 @@ async function saveOutline(req, res) {
         // a failure part-way through must not lose what per-item saving would
         // already have written: persist what is in memory, then fail as before
         try {
+          // slugs answer from the index while pages are saved one by one
+          if (outlineIndex) {
+            outlineIndex.enableSlugs();
+          }
           // items from the POST
           for (var key in items) {
             let item = items[key];
@@ -333,8 +350,9 @@ async function saveOutline(req, res) {
             // this would imply existing item, lets see if it moved or needs moved
             else {
               let moved = false;
-              for (var moveKey in original) {
-                let tmpItem = original[moveKey];
+              const sameId = originalWithId(page.id);
+              for (var moveKey in sameId) {
+                let tmpItem = sameId[moveKey];
                 // see if this is something moving as opposed to brand new
                 if (tmpItem.id == page.id && tmpItem.slug != "") {
                   // core support for automatically managing paths to make them nice
@@ -416,6 +434,9 @@ async function saveOutline(req, res) {
             if (tmp) {
               feedItems = savedItems;
             }
+          }
+          if (outlineIndex) {
+            outlineIndex.disableSlugs();
           }
           // a page's address is built from its ancestors' as they were when the
           // page was processed. A save that lists a page before an ancestor it
@@ -828,6 +849,7 @@ async function saveOutline(req, res) {
         });
       },
     );
+    return saved.finally(() => detachOutlineIndex(site, outlineIndex));
   } else {
     res
       .status(403)
@@ -1151,6 +1173,60 @@ function isLikelyHtmlContent(content) {
     return false;
   }
   return /<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*)?>/.test(trimmed);
+}
+// haxtheweb/issues#3293: the request's OutlineIndex answers site.loadNode and
+// getUniqueSlugName from maps while saveOutline runs. HAXCMS_OUTLINE_INDEX=off
+// leaves every lookup a scan.
+function attachOutlineIndex(site) {
+  if (!site || !OutlineIndex.enabled()) {
+    return null;
+  }
+  const index = new OutlineIndex(site);
+  site._outlineIndex = index;
+  return index;
+}
+function detachOutlineIndex(site, index) {
+  if (site && index && site._outlineIndex === index) {
+    site._outlineIndex = null;
+  }
+}
+// id -> the items of `original` whose id == it, in order: what scanning
+// `original` for that id finds, from a map while every id is a distinct
+// string
+function originalItemsById(original) {
+  const scan = (id) => original.filter((item) => item && item.id == id);
+  if (!OutlineIndex.enabled()) {
+    return scan;
+  }
+  const byId = new Map();
+  for (let i = 0; i < original.length; i++) {
+    const item = original[i];
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.id !== "string" ||
+      byId.has(item.id)
+    ) {
+      return scan;
+    }
+    byId.set(item.id, [item]);
+  }
+  return (id) => {
+    if (typeof id !== "string") {
+      return scan(id);
+    }
+    const found = byId.get(id) || [];
+    if (OutlineIndex.checking()) {
+      const scanned = scan(id);
+      if (
+        scanned.length !== found.length ||
+        scanned.some((item, k) => item !== found[k])
+      ) {
+        throw new Error("OutlineIndex mismatch: original " + id);
+      }
+    }
+    return found;
+  };
 }
 function saveOutlineError(res, status, message) {
   return res.status(status).json({
