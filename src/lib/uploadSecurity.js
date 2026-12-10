@@ -33,11 +33,12 @@ const UPLOAD_TEMP_MAX_AGE_MS = 60 * 60 * 1000;
 const IMPORT_STAGING_DIRNAME = "imports";
 const IMPORT_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const UPLOAD_TEMP_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
-// Security: downloadSite writes <site>-<32 hex>.zip into the _published/
-// directory, which is served statically. The archive only needs to live long
-// enough for the browser to follow the returned link, so anything older than
-// 15 minutes is removed. Only files matching this exact shape are touched.
-const PUBLISHED_ARCHIVE_NAME_PATTERN = /^.+-[0-9a-f]{32}\.zip$/;
+// Security: downloadSite writes <site>-<32 hex>.zip, and a site-export job
+// <site>-<32 hex>.pdf|docx|epub, into the _published/ directory, which is
+// served statically. A file only needs to live long enough for the browser to
+// follow the returned link, so anything older than 15 minutes is removed.
+// Only files matching this exact shape are touched.
+const PUBLISHED_ARCHIVE_NAME_PATTERN = /^.+-[0-9a-f]{32}\.(zip|pdf|docx|epub)$/;
 const PUBLISHED_ARCHIVE_MAX_AGE_MS = 15 * 60 * 1000;
 
 // Security (SEC-UPLOAD): conversion actions/* routes only ever accept a single
@@ -244,7 +245,8 @@ function isPublishedArchiveFileName(name = "") {
   return PUBLISHED_ARCHIVE_NAME_PATTERN.test(String(name || ""));
 }
 
-// Delete stale downloadSite archives (<site>-<32 hex>.zip, older than
+// Delete stale downloadSite archives and site-export files
+// (<site>-<32 hex>.zip|pdf|docx|epub, older than
 // maxAgeMs, default 15 min) directly in publishedDirectory. Nothing else in
 // the directory is touched. Returns the list of removed absolute paths.
 function sweepPublishedArchives(publishedDirectory, options = {}) {
