@@ -657,6 +657,11 @@ test(
       "outline-designer has items loaded",
     );
 
+    // The pages as saved before the add, for the add-at-the-top check below
+    // (runbook row E1).
+    var savedBeforeAdd = await getItemsViaAxios(runtime, t);
+    assert.ok(savedBeforeAdd, "GET /x/api/v1/items returned a list before add");
+
     // Add a second page so we can test reorder + nest.
     t.diagnostic("[outline] adding a second page for reorder/nest tests");
     var addResult = await page.evaluate(function () {
@@ -725,6 +730,51 @@ test(
     );
     t.diagnostic("[outline] saveOutline #1 (add) 200");
     await assertNoPromptAfterSave(page, t, "add");
+
+    // Add page puts the new page at the top: it takes the first page's order
+    // and the top-level pages move down one. An order below the first (-1)
+    // was renumbered by the next unrelated save and reported as a move nobody
+    // made (haxtheweb/issues#3508, runbook row E1).
+    await new Promise((r) => setTimeout(r, 1000));
+    var savedAfterAdd = await getItemsViaAxios(runtime, t);
+    assert.ok(savedAfterAdd, "GET /x/api/v1/items returned a list after add");
+    var beforeIds = savedBeforeAdd.map(function (it) {
+      return it.id;
+    });
+    var addedPages = savedAfterAdd.filter(function (it) {
+      return beforeIds.indexOf(it.id) === -1;
+    });
+    assert.strictEqual(addedPages.length, 1, "exactly one page was added");
+    var isTop = function (it) {
+      return !it.parent;
+    };
+    var firstTopOrderBefore = Math.min.apply(
+      null,
+      savedBeforeAdd.filter(isTop).map(function (it) {
+        return Number(it.order) || 0;
+      }),
+    );
+    assert.strictEqual(
+      Number(addedPages[0].order),
+      firstTopOrderBefore,
+      "the page added at the top takes the first page's order",
+    );
+    savedBeforeAdd.filter(isTop).forEach(function (prev) {
+      var now = savedAfterAdd.find(function (it) {
+        return it.id === prev.id;
+      });
+      assert.strictEqual(
+        Number(now.order),
+        (Number(prev.order) || 0) + 1,
+        "top-level page " + prev.id + " moved down one",
+      );
+    });
+    savedAfterAdd.forEach(function (it) {
+      assert.ok(
+        Number(it.order) >= 0,
+        "no saved order is below 0 (" + it.id + ": " + it.order + ")",
+      );
+    });
 
     // Re-open the outline dialog (Save Outline closes the modal).
     await new Promise((r) => setTimeout(r, 2000));
@@ -797,6 +847,38 @@ test(
     );
     t.diagnostic("[outline] saveOutline #2 (rename) 200");
     await assertNoPromptAfterSave(page, t, "rename");
+
+    // Pages the rename did not touch keep their slug and their file path
+    // (runbook row E7).
+    var savedAfterRename = await getItemsViaAxios(runtime, t);
+    assert.ok(
+      savedAfterRename,
+      "GET /x/api/v1/items returned a list after rename",
+    );
+    savedAfterAdd
+      .filter(function (it) {
+        return it.id !== renameTargetId;
+      })
+      .forEach(function (prev) {
+        var now = savedAfterRename.find(function (it) {
+          return it.id === prev.id;
+        });
+        assert.ok(now, "untouched page " + prev.id + " is still there");
+        assert.ok(
+          prev.slug && prev.location,
+          "the items API reports slug and location for " + prev.id,
+        );
+        assert.strictEqual(
+          now.slug,
+          prev.slug,
+          "untouched page keeps its slug",
+        );
+        assert.strictEqual(
+          now.location,
+          prev.location,
+          "untouched page keeps its file path",
+        );
+      });
 
     // Cross-check: GET /x/api/v1/items shows the new title.
     await new Promise((r) => setTimeout(r, 2000));
