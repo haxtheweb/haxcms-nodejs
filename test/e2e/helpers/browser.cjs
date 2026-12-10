@@ -74,12 +74,59 @@ async function pinColorScheme(page, colorScheme) {
   ]);
 }
 
+// The dashboard opens its "Getting started" tour about a second after it is
+// ready, for any user whose browser has not closed it before. Every test
+// browser starts from a fresh profile, so the tour covered the dashboard in
+// screenshots (and raced clicks). Record the tour as seen for the E2E user
+// before any page script runs, the same way the dashboard records it when the
+// tour is closed: the app-hax.gettingStarted preference in user-scaffold's long-term
+// memory (localStorage "user-scaffold-ltMemory", profile v1). Existing data
+// is kept. captureScreenshot (visual.cjs) still closes the tour, with a
+// warning, if it opens anyway, so a change to that storage shows up instead
+// of flaking. Same as haxcms-php test/e2e/helpers/browser.cjs.
+const E2E_TOUR_USER = process.env.HAXCMS_E2E_USERNAME || "e2e-harness-user";
+function seedGettingStartedSeen(userName) {
+  try {
+    const key = "user-scaffold-ltMemory";
+    let memory = {};
+    try {
+      memory = JSON.parse(localStorage.getItem(key) || "{}") || {};
+    } catch {
+      memory = {};
+    }
+    let profile = memory.profile;
+    if (!profile || typeof profile !== "object" || profile.v !== 1) {
+      profile = {
+        v: 1,
+        preferences: {},
+        session: {},
+        sites: {},
+        migrations: { readingProgress: new Date().toISOString() },
+      };
+    }
+    profile.preferences = profile.preferences || {};
+    // utils/lib/user-preferences.js: "app-hax.gettingStarted" maps a user
+    // name to "done" or "skipped" (any other value fails its schema)
+    const prefKey = "app-hax.gettingStarted";
+    const seen = profile.preferences[prefKey] || {};
+    if (!seen[userName]) {
+      seen[userName] = "done";
+    }
+    profile.preferences[prefKey] = seen;
+    memory.profile = profile;
+    localStorage.setItem(key, JSON.stringify(memory));
+  } catch {
+    // storage unavailable (opaque origin): nothing to seed
+  }
+}
+
 // Create a page with the fixed E2E viewport.
 async function newPage(browser, opts) {
   opts = opts || {};
   const page = await browser.newPage();
   await page.setViewport(opts.viewport || DEFAULT_VIEWPORT);
   await pinColorScheme(page, opts.colorScheme);
+  await page.evaluateOnNewDocument(seedGettingStartedSeen, E2E_TOUR_USER);
   // Capture console + pageerrors so test failures surface useful context.
   page.on("console", (msg) => {
     if (msg.type() === "error") {
