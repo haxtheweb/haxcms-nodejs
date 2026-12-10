@@ -80,6 +80,7 @@ async function saveAgainstStubPage(t, body) {
     updateNode: async () => {},
     writePageAlternateFormats: async () => {},
     gitCommit: async () => {},
+    updateAlternateFormats: async () => {},
     getUniqueSlugName: (s) => s,
     manifest: { metadata: { site: {} }, save: async () => {} },
   };

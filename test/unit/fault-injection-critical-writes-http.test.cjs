@@ -569,6 +569,58 @@ test("FI-NODE-01 EACCES saving page content: 500 envelope, page file unchanged, 
   await assertStillServing(siteName);
 });
 
+// haxtheweb/issues#3293: a page save writes site.json once and rebuilds
+// the generated files after it, so a failed write leaves both as they were
+const GENERATED_FILES = [
+  "rss.xml",
+  "atom.xml",
+  "lunrSearchIndex.json",
+  "llms.txt",
+];
+function generatedFiles(siteName) {
+  const out = {};
+  GENERATED_FILES.forEach((file) => {
+    const p = path.join(siteDir(siteName), file);
+    out[file] = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
+  });
+  return out;
+}
+
+test("FI-NODE-04 ENOSPC writing site.json while saving page content: 5xx envelope, site.json and the generated files unchanged", async (t) => {
+  const siteName = await freshSite("fi-node-04");
+  const page = siteItems(siteName)[0];
+  const siteJsonBefore = readSiteJson(siteName);
+  const generatedBefore = generatedFiles(siteName);
+  const calls = failFs(t, "writeFileSync", isSiteJsonOf(siteName), "ENOSPC");
+  const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
+    body: '<page-break title="Edited"></page-break><p>a new searchable word</p>',
+  });
+  t.mock.restoreAll();
+  assert.ok(calls.length > 0, "the site.json write was attempted");
+  assert.ok(result.status >= 500, "5xx: " + result.status);
+  assert.equal(readSiteJson(siteName), siteJsonBefore);
+  assert.deepEqual(generatedFiles(siteName), generatedBefore);
+  await assertStillServing(siteName);
+});
+
+test("a page save's feeds carry the time site.json was stamped with", async () => {
+  const siteName = await freshSite("node-feed-time");
+  const page = siteItems(siteName)[0];
+  const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
+    body: '<page-break title="Edited"></page-break><p>fresh words</p>',
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  const updated = JSON.parse(readSiteJson(siteName)).metadata.site.updated;
+  const rss = fs.readFileSync(path.join(siteDir(siteName), "rss.xml"), "utf8");
+  const built = /<lastBuildDate>([^<]+)<\/lastBuildDate>/.exec(rss);
+  assert.ok(built, "rss.xml has a lastBuildDate");
+  assert.equal(
+    Math.floor(Date.parse(built[1]) / 1000),
+    updated,
+    "lastBuildDate is this save's time",
+  );
+});
+
 test("FI-NODE-02 ENOSPC writing site.json while creating a page answers a 5xx envelope and leaves no orphan page folder", async (t) => {
   const siteName = await freshSite("fi-node-02");
   const before = readSiteJson(siteName);

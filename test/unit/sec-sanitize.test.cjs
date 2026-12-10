@@ -389,6 +389,7 @@ describe("SEC-SANITIZE: toPlainText decodes before stripping", () => {
       updateNode: async () => {},
       writePageAlternateFormats: async () => {},
       gitCommit: async () => {},
+      updateAlternateFormats: async () => {},
       getUniqueSlugName: (s) => s,
       manifest: { metadata: { site: {} }, save: async () => {} },
     };
@@ -438,6 +439,7 @@ describe("SEC-SANITIZE: toPlainText decodes before stripping", () => {
       updateNode: async () => {},
       writePageAlternateFormats: async () => {},
       gitCommit: async () => {},
+      updateAlternateFormats: async () => {},
       getUniqueSlugName: (s) => s,
       manifest: { metadata: { site: {} }, save: async () => {} },
     };

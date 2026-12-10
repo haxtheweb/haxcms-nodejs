@@ -216,3 +216,67 @@ test("media in the schema becomes the page's images and videos, list or keyed", 
     assert.deepEqual(page.metadata.videos, ["https://v.example/1"]);
   }
 });
+
+// haxtheweb/issues#3293: site.json is written once per page save, then the
+// generated files are rebuilt from it, so the feeds carry this save's time.
+// Same scenarios in haxcms-php OperationsNodeOpsTest.
+function recordOrder(site) {
+  const order = [];
+  site.updateNode = async (page, persist) => {
+    order.push("updateNode persist=" + persist);
+    return page;
+  };
+  site.writePageAlternateFormats = async () => {
+    order.push("page sidecars");
+    return true;
+  };
+  site.manifest.save = async () => {
+    order.push("site.json updated=" + site.manifest.metadata.site.updated);
+    return true;
+  };
+  site.updateAlternateFormats = async () => {
+    order.push(
+      "generated files updated=" + site.manifest.metadata.site.updated,
+    );
+    return true;
+  };
+  site.gitCommit = async (msg) => {
+    order.push("commit " + msg.split(":")[0]);
+    return true;
+  };
+  return order;
+}
+
+test("a page save writes site.json once, then rebuilds the generated files from it", async (t) => {
+  const { site } = makeSite();
+  mockSession(t, site);
+  t.mock.method(Date, "now", () => 1760000000000);
+  const order = recordOrder(site);
+  const res = stubRes();
+  await saveNode(save(BREAK()), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(order, [
+    "updateNode persist=false",
+    "page sidecars",
+    "site.json updated=1760000000",
+    "generated files updated=1760000000",
+    "commit Page details updated",
+  ]);
+});
+
+test("a failed site.json write leaves the generated files alone and commits nothing", async (t) => {
+  const { site } = makeSite();
+  mockSession(t, site);
+  const order = recordOrder(site);
+  site.manifest.save = async () => {
+    order.push("site.json write failed");
+    throw new Error("ENOSPC");
+  };
+  const res = stubRes();
+  await assert.rejects(saveNode(save(BREAK()), res), /ENOSPC/);
+  assert.deepEqual(order, [
+    "updateNode persist=false",
+    "page sidecars",
+    "site.json write failed",
+  ]);
+});
