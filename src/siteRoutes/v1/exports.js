@@ -667,7 +667,17 @@ function exportMagicCdn(raw) {
   return value.endsWith("/") ? value : `${value}/`;
 }
 
-async function buildSiteExportHtml(site, ancestor, magic, visibleOnly = false) {
+/**
+ * @param {Function} [onPage] awaited after each page with (done, total),
+ *   so a site-export job can report "page 12 of 40" (haxtheweb/issues#3460)
+ */
+async function buildSiteExportHtml(
+  site,
+  ancestor,
+  magic,
+  visibleOnly = false,
+  onPage = null,
+) {
   const orderedItems = getOrderedItems(site);
   const siteTitle = buildSiteExportDocumentTitle(site);
 
@@ -776,6 +786,9 @@ async function buildSiteExportHtml(site, ancestor, magic, visibleOnly = false) {
     }
     const itemTitle = buildItemExportDocumentTitle(item);
     const itemContent = await getItemContent(site, item);
+    if (onPage) {
+      await onPage(i + 1, itemsToExport.length);
+    }
     sections.push(
       `<article data-item-id="${escapeHtmlValue(item.id || "")}" data-item-slug="${escapeHtmlValue(item.slug || "")}">`,
     );
@@ -1052,7 +1065,12 @@ function processHtmlForEpub(html, basePath, items) {
   return normalizeHtmlForDocumentExport(html, basePath, items, "epub");
 }
 
-async function buildSiteExportEpubBuffer(site, basePath = "/", ancestor) {
+async function buildSiteExportEpubBuffer(
+  site,
+  basePath = "/",
+  ancestor,
+  onPage = null,
+) {
   const orderedItems = getOrderedItems(site);
   let itemsToExport = orderedItems;
 
@@ -1139,6 +1157,9 @@ async function buildSiteExportEpubBuffer(site, basePath = "/", ancestor) {
       if (itemContent) {
         itemContent = processHtmlForEpub(itemContent, basePath, itemsToExport);
         itemContent = await resolveEpubImages(itemContent, site, imageContext);
+      }
+      if (onPage) {
+        await onPage(i + 1, itemsToExport.length);
       }
       content.push({
         title: itemTitle,
@@ -1362,6 +1383,80 @@ function buildSiteExportDetails(site, apiBasePath = "/x/api", format = "") {
   return null;
 }
 
+/**
+ * Build a whole-site pdf, docx or epub. What the export route sends and what
+ * a site-export job saves (haxtheweb/issues#3460) are the same bytes.
+ * @param {Object} site a loaded site
+ * @param {string} format pdf, docx or epub
+ * @param {{ ancestor?: string, pdfBase?: string, onPage?: Function }} options
+ *   pdfBase is the absolute site address relative images resolve against in
+ *   the PDF renderer; onPage(done, total) is awaited after each page
+ * @returns {Promise<Buffer>}
+ */
+async function buildSiteExportBinary(site, format, options = {}) {
+  const ancestor = options.ancestor || "";
+  const onPage = typeof options.onPage === "function" ? options.onPage : null;
+  if (format === "epub") {
+    return await buildSiteExportEpubBuffer(
+      site,
+      getSiteBasePath(site),
+      ancestor,
+      onPage,
+    );
+  }
+  let html = "";
+  try {
+    html = await buildSiteExportHtml(site, ancestor, "", false, onPage);
+  } catch (e) {
+    // a stopped job (cancelled, out of time) is not an HTML failure
+    if (e && e.name === "JobStopped") {
+      throw e;
+    }
+    const err = new Error(
+      `Unable to build site export HTML: ${clientSafeErrorDetail(e)}`,
+    );
+    err.status = 500;
+    throw err;
+  }
+  if (format === "docx") {
+    try {
+      html = normalizeHtmlForDocumentExport(
+        html,
+        getSiteBasePath(site),
+        getOrderedItems(site),
+        "docx",
+      );
+    } catch {
+      // intentionally ignored
+    }
+    return await convertHtmlToDownloadBuffer(
+      format,
+      html,
+      getSiteBasePath(site),
+      buildExportImageOptions(site, null),
+    );
+  }
+  // pdf: normalize so media-image/simple-img become <img>, and pass an
+  // absolute base URL so relative image srcs resolve in Puppeteer
+  const pdfBase = options.pdfBase || getSiteBasePath(site);
+  try {
+    html = normalizeHtmlForDocumentExport(
+      html,
+      pdfBase,
+      getOrderedItems(site),
+      "pdf",
+    );
+  } catch {
+    // intentionally ignored
+  }
+  return await convertHtmlToDownloadBuffer(
+    format,
+    html,
+    pdfBase,
+    buildExportImageOptions(site, pdfBase),
+  );
+}
+
 async function siteExport(req, res) {
   const site = await resolveSiteForRequest(req);
   if (!site || !site.manifest) {
@@ -1406,65 +1501,59 @@ async function siteExport(req, res) {
         },
       });
     }
+    const pdfBase = buildAbsoluteSiteBaseUrl(req, site);
+    // haxtheweb/issues#3460: ?job=true answers with a site-export job at
+    // once; the file is made by the site-export job kind (lib/jobKinds.js)
+    // and the client polls GET /system/api/v1/jobs/{jobId}. Without it the
+    // answer is the file, as before, for the CLI, MCP and older front ends.
+    if (String(getQueryValue(req, "job", "")).toLowerCase() === "true") {
+      const jobsModule = require("../../lib/jobs.js");
+      require("../../lib/jobKinds.js");
+      // the signed-in person the site API saw (the same JWT user the jobs
+      // routes read), so only they can follow the job
+      const auth =
+        req && req.haxcmsSiteApiAuth && req.haxcmsSiteApiAuth.authenticated
+          ? req.haxcmsSiteApiAuth
+          : null;
+      const owner =
+        auth && auth.userName ? auth.userName : jobsModule.ownerOf(req);
+      if (!owner) {
+        return res.status(401).json({
+          status: 401,
+          data: {
+            message: `Authentication required for ${format} site exports`,
+          },
+        });
+      }
+      try {
+        const job = await jobsModule.startJob(
+          HAXCMS,
+          "site-export",
+          {
+            siteName: site.name,
+            format,
+            ancestor: String(ancestor || ""),
+            baseUrl: pdfBase,
+          },
+          owner,
+        );
+        return res.status(200).json({ status: 200, data: { job } });
+      } catch (e) {
+        const status = e && e.status ? e.status : 500;
+        return res.status(status).json({
+          status,
+          data: {
+            message: clientSafeErrorDetail(e, "Unable to start the export"),
+          },
+        });
+      }
+    }
     let outputBuffer = null;
     try {
-      if (format === "epub") {
-        outputBuffer = await buildSiteExportEpubBuffer(
-          site,
-          getSiteBasePath(site),
-          ancestor,
-        );
-      } else {
-        let html = "";
-        try {
-          html = await buildSiteExportHtml(site, ancestor, "");
-        } catch (e) {
-          return res.status(500).json({
-            status: 500,
-            data: {
-              message: `Unable to build site export HTML: ${clientSafeErrorDetail(e)}`,
-            },
-          });
-        }
-        if (format === "docx") {
-          try {
-            html = normalizeHtmlForDocumentExport(
-              html,
-              getSiteBasePath(site),
-              getOrderedItems(site),
-              "docx",
-            );
-          } catch {
-            // intentionally ignored
-          }
-          outputBuffer = await convertHtmlToDownloadBuffer(
-            format,
-            html,
-            getSiteBasePath(site),
-            buildExportImageOptions(site, null),
-          );
-        } else {
-          // format === 'pdf': normalize so media-image/simple-img become <img>,
-          // and pass an absolute base URL so relative image srcs resolve in Puppeteer.
-          const pdfBase = buildAbsoluteSiteBaseUrl(req, site);
-          try {
-            html = normalizeHtmlForDocumentExport(
-              html,
-              pdfBase,
-              getOrderedItems(site),
-              "pdf",
-            );
-          } catch {
-            // intentionally ignored
-          }
-          outputBuffer = await convertHtmlToDownloadBuffer(
-            format,
-            html,
-            pdfBase,
-            buildExportImageOptions(site, pdfBase),
-          );
-        }
-      }
+      outputBuffer = await buildSiteExportBinary(site, format, {
+        ancestor,
+        pdfBase,
+      });
     } catch (e) {
       return res.status(e && e.status ? e.status : 502).json({
         status: e && e.status ? e.status : 502,
@@ -1818,4 +1907,7 @@ module.exports = {
   itemExport,
   ITEM_EXPORT_FORMATS,
   normalizeHtmlForDocumentExport,
+  buildSiteExportBinary,
+  getSiteExportFileBaseName,
+  getExportMediaType,
 };
