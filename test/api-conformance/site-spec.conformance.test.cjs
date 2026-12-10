@@ -2262,6 +2262,19 @@ test("site API conformance against site-spec", async (t) => {
       runtime.dynamicContext.firstThemeName !== "",
       "Expected theme name",
     );
+    // the browsing fields the theme browser in site settings filters on
+    const first = result.bodyJson.data.themes[0];
+    assert.ok(Array.isArray(first.category), "Expected a category list");
+    [
+      "layout",
+      "designSystem",
+      "inspiredBy",
+      "inspiredByTheme",
+      "acceptsDesignSystems",
+      "priority",
+    ].forEach((key) =>
+      assert.ok(key in first, `Expected ${key} on the theme record`),
+    );
     assertSchemaConformance(runtime, "listThemes", 200, result);
   });
 

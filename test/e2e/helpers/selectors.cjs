@@ -965,10 +965,11 @@ const selectors = {
     detailsForceUpgradeCheckbox:
       'button[role="switch"][name="manifest-metadata-site-settings-forceUpgrade"]',
     // --- Appearance panel form fields (in haxcms-appearance-admin-dialog shadowRoot) ---
-    // VERIFIED: theme picker is a radio group: input[type=radio][name="manifest-metadata-theme-element"]
-    // with value = theme machine name (bootstrap-theme, clean-one, clean-two, etc.).
-    // The active theme's radio has a label.option.selected.active class.
-    appearanceThemeRadio: 'input[name="manifest-metadata-theme-element"]',
+    // The theme is chosen in the theme browser (haxcms-theme-browser): one
+    // card per theme in app-hax-design-filter, li[data-machine-name] with the
+    // theme machine name; the card itself is the app-hax-use-case inside it.
+    appearanceThemeBrowser: "haxcms-theme-browser",
+    appearanceThemeCard: "li[data-machine-name] app-hax-use-case",
     // Palette picker (radio group): input[type=radio][name="manifest-metadata-theme-variables-palette"]
     appearancePaletteRadio:
       'input[name="manifest-metadata-theme-variables-palette"]',
