@@ -493,7 +493,9 @@ describe("mediaSettings read/write round-trip", () => {
       });
       const read = await media.readMediaSettings(haxcms);
       assert.equal(read.jpegQuality, 100);
-      assert.equal(read.maxUploadSizeMb, 10240);
+      // capped at what the server accepts (1GB by default), not the 10GB
+      // form maximum (haxtheweb/issues#3508)
+      assert.equal(read.maxUploadSizeMb, 1024);
       assert.equal(read.acceptedFormats, null);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -1289,6 +1291,37 @@ describe("skeletonSettings read/write round-trip", () => {
       assert.deepEqual(read, {});
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// haxtheweb/issues#3508: Media settings cannot promise uploads larger than
+// the server accepts.
+describe("media upload size vs the server limit", () => {
+  test("sizeToMb reads size shorthand", () => {
+    assert.equal(media.sizeToMb("50mb"), 50);
+    assert.equal(media.sizeToMb("1gb"), 1024);
+    assert.equal(media.sizeToMb("2048kb"), 2);
+    assert.equal(media.sizeToMb(""), null);
+  });
+
+  test("the server limit comes from HAXCMS_UPLOAD_LIMIT, capped at 1GB", () => {
+    const prev = process.env.HAXCMS_UPLOAD_LIMIT;
+    try {
+      delete process.env.HAXCMS_UPLOAD_LIMIT;
+      assert.equal(media.serverUploadLimitMb(), 1024);
+      process.env.HAXCMS_UPLOAD_LIMIT = "64mb";
+      assert.equal(media.serverUploadLimitMb(), 64);
+      assert.equal(media.capToServerLimit(512), 64);
+      assert.equal(media.capToServerLimit(20), 20);
+      process.env.HAXCMS_UPLOAD_LIMIT = "5gb";
+      assert.equal(media.serverUploadLimitMb(), 1024);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.HAXCMS_UPLOAD_LIMIT;
+      } else {
+        process.env.HAXCMS_UPLOAD_LIMIT = prev;
+      }
     }
   });
 });

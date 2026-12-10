@@ -174,6 +174,62 @@ function isUnchosenImagesOnlyList(source) {
     .every((format) => LEGACY_IMAGE_FORMATS.indexOf(format) !== -1);
 }
 
+// haxtheweb/issues#3508: the most the app itself accepts per upload, in MB
+// (multer's fileSize cap in app.js). HAXCMS_UPLOAD_LIMIT ("50mb", "1gb")
+// names a lower limit set in front of the app (a proxy), when there is one.
+const APP_UPLOAD_LIMIT_MB = 1024;
+
+/**
+ * A size like "50mb", "1gb", "512kb", "100M" or "1048576" (bytes) in MB,
+ * or null when it can't be read.
+ */
+function sizeToMb(value) {
+  if (typeof value !== "string" && typeof value !== "number") {
+    return null;
+  }
+  const match = /^(\d+)\s*([kmg]?)b?$/i.exec(String(value).trim());
+  if (!match) {
+    return null;
+  }
+  const n = parseInt(match[1], 10);
+  const unit = match[2].toLowerCase();
+  if (unit === "g") {
+    return n * 1024;
+  }
+  if (unit === "m") {
+    return n;
+  }
+  if (unit === "k") {
+    return Math.floor(n / 1024);
+  }
+  return Math.floor(n / (1024 * 1024));
+}
+
+/**
+ * The largest upload the server accepts, in MB: HAXCMS_UPLOAD_LIMIT when it
+ * is set and lower, otherwise the app's own cap. A Media setting above this
+ * can never be met, so saving caps it here and Status warns about it. Same
+ * as haxcms-php HAXCMSMediaSettingsService::serverUploadLimitMb.
+ */
+function serverUploadLimitMb() {
+  const configured = sizeToMb(process.env.HAXCMS_UPLOAD_LIMIT || "");
+  if (configured !== null && configured > 0) {
+    return Math.max(
+      MIN_UPLOAD_SIZE_MB,
+      Math.min(configured, APP_UPLOAD_LIMIT_MB),
+    );
+  }
+  return APP_UPLOAD_LIMIT_MB;
+}
+
+/** A maxUploadSizeMb value lowered to what the server accepts. */
+function capToServerLimit(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return value;
+  }
+  return Math.min(value, serverUploadLimitMb());
+}
+
 function getEffectiveMediaSettings(settings = {}) {
   const source =
     settings && typeof settings === "object" && !Array.isArray(settings)
@@ -269,8 +325,9 @@ async function writeMediaSettings(haxcms, settings = {}) {
       nextSettings.jpegQuality = normalizeJpegQuality(source.jpegQuality);
     }
     if (Object.prototype.hasOwnProperty.call(source, "maxUploadSizeMb")) {
-      nextSettings.maxUploadSizeMb = normalizeMaxUploadSizeMb(
-        source.maxUploadSizeMb,
+      // never above what the server accepts (haxtheweb/issues#3508)
+      nextSettings.maxUploadSizeMb = capToServerLimit(
+        normalizeMaxUploadSizeMb(source.maxUploadSizeMb),
       );
     }
     if (Object.prototype.hasOwnProperty.call(source, "acceptedFormats")) {
@@ -296,6 +353,9 @@ module.exports = {
   normalizeAcceptedFormats,
   normalizeMediaSettings,
   getEffectiveMediaSettings,
+  serverUploadLimitMb,
+  sizeToMb,
+  capToServerLimit,
   isUploadFormatAccepted,
   isUnchosenImagesOnlyList,
   unsupportedAcceptedFormats,

@@ -1195,6 +1195,12 @@ describe("outline saves and new pages fire the page hooks", () => {
     // one transaction for the whole save (spec/06): started once, and ended once, after the last after hook
     assert.equal(count(log, "fx-probe-a:transaction.before.start"), 1);
     assert.equal(count(log, "fx-probe-a:transaction.after.end"), 1);
+    // the activity line counts the page that changed, not every page the
+    // outline sent (haxtheweb/issues#3508)
+    const core = log.filter((l) => l.plugin === "core").map((l) => l.message);
+    const line = core.find((m) => /: pages /.test(m));
+    assert.ok(line, JSON.stringify(core));
+    assert.match(line, /pages 1 created$/);
     const messages = log.map((l) => l.message);
     assert.ok(
       messages.lastIndexOf("fx-probe-a:page.after.save") <

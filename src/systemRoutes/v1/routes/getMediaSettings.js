@@ -1,5 +1,9 @@
-const { HAXCMS } = require('../../../lib/HAXCMS.js');
-const { readMediaSettings, getEffectiveMediaSettings } = require('../../../lib/mediaSettings.js');
+const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const {
+  readMediaSettings,
+  getEffectiveMediaSettings,
+  serverUploadLimitMb,
+} = require("../../../lib/mediaSettings.js");
 
 /**
  * @OA\Post(
@@ -16,14 +20,18 @@ async function getMediaSettings(req, res) {
     const mediaSettings = await readMediaSettings(HAXCMS);
     return res.json({
       status: 200,
-      data: getEffectiveMediaSettings(mediaSettings),
+      // the most the server accepts, so Media can cap its field there
+      // (haxtheweb/issues#3508)
+      data: {
+        ...getEffectiveMediaSettings(mediaSettings),
+        serverMaxUploadSizeMb: serverUploadLimitMb(),
+      },
     });
-  }
-  catch {
+  } catch {
     return res.status(500).json({
       status: 500,
       data: {
-        message: 'Unable to load media settings',
+        message: "Unable to load media settings",
       },
     });
   }

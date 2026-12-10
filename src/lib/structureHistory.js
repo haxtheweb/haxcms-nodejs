@@ -235,9 +235,19 @@ function itemSnapshot(manifest, itemId) {
     order: displayValue(item.order),
   };
   for (let m = 0; m < METADATA_FIELDS.length; m++) {
-    // unset and false read the same
-    snapshot[METADATA_FIELDS[m]] =
-      metadata[METADATA_FIELDS[m]] === true ? "true" : "false";
+    const field = METADATA_FIELDS[m];
+    if (field === "published") {
+      // a page with no published flag is published (the site API, search,
+      // RSS and the editor all read it that way), so unset reads as "true"
+      // and only an explicit false is unpublished
+      snapshot[field] =
+        metadata[field] === false || metadata[field] === "false"
+          ? "false"
+          : "true";
+    } else {
+      // hideInMenu and locked: unset and false read the same
+      snapshot[field] = metadata[field] === true ? "true" : "false";
+    }
   }
   return snapshot;
 }
