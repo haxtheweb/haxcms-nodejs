@@ -13,13 +13,26 @@
 // - Result: { link, name }, the same as the download route's direct answer.
 // - The archive keeps its unguessable name and is swept like any other
 //   download (lib/uploadSecurity.js); removing the job removes it too.
+//
+// site-export: a whole-site pdf, docx or epub into the published directory.
+// - Input is { siteName, format, ancestor, baseUrl }. The export route that
+//   started it already refused anonymous callers; baseUrl is the absolute
+//   site address it worked out, which the PDF renderer resolves images
+//   against, and is only ever http(s).
+// - Steps: collect (load the site), pages (each page, with progress done of
+//   total), convert (make the file), save (write it).
+// - Result: { link, name, format }: link to <site>-<32 hex>.<format>, and the
+//   name the browser saves it as (<site title>.<format>), the same name the
+//   route's direct answer gives. Swept and removed like a download archive.
 
 const fs = require("fs-extra");
 const path = require("path");
 const jobs = require("./jobs.js");
 
-// a published archive name: <site>-<32 hex>.zip (downloadSite.js)
-const ARCHIVE_NAME = /^[A-Za-z0-9._-]+-[0-9a-f]{32}\.zip$/;
+// a published file name: <site>-<32 hex>.zip (downloadSite.js), or
+// .pdf/.docx/.epub (site-export)
+const ARCHIVE_NAME = /^[A-Za-z0-9._-]+-[0-9a-f]{32}\.(zip|pdf|docx|epub)$/;
+const EXPORT_FORMATS = ["pdf", "docx", "epub"];
 
 function archivePathFromLink(link) {
   const { HAXCMS } = require("./HAXCMS.js");
@@ -54,6 +67,91 @@ jobs.registerKind("site-download", {
       },
     );
     return { link: archive.link, name: archive.name };
+  },
+  cleanup(job) {
+    const file = archivePathFromLink(job && job.result && job.result.link);
+    if (file) {
+      fs.remove(file).catch(() => {});
+    }
+  },
+});
+
+jobs.registerKind("site-export", {
+  steps: ["collect", "pages", "convert", "save"],
+  async run(input, ctx) {
+    const { HAXCMS } = require("./HAXCMS.js");
+    const crypto = require("crypto");
+    const exportsRoute = require("../siteRoutes/v1/exports.js");
+    const pluginSystem = require("./plugins/pluginSystem.js");
+    await ctx.step("collect");
+    const format = String((input && input.format) || "");
+    if (EXPORT_FORMATS.indexOf(format) === -1) {
+      throw new jobs.JobError("This export format is not supported.");
+    }
+    const siteName = String((input && input.siteName) || "");
+    const site = siteName ? await HAXCMS.loadSite(siteName) : null;
+    if (!site || !site.manifest) {
+      throw new jobs.JobError("This site could not be found.");
+    }
+    // only an http(s) address ever reaches the PDF renderer
+    let pdfBase = "";
+    try {
+      const url = new URL(String((input && input.baseUrl) || ""));
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        pdfBase = url.href;
+      }
+    } catch {
+      pdfBase = "";
+    }
+    await ctx.step("pages", { done: 0, total: null });
+    let buffer;
+    try {
+      buffer = await exportsRoute.buildSiteExportBinary(site, format, {
+        ancestor: String((input && input.ancestor) || ""),
+        pdfBase,
+        onPage: async (done, total) => {
+          await ctx.step("pages", { done, total });
+          if (done === total) {
+            await ctx.step("convert");
+          }
+        },
+      });
+    } catch (e) {
+      if (e && e.name === "JobStopped") {
+        throw e;
+      }
+      // a refusal the route would have sent (no Chrome for PDF, a bad page)
+      // is the person's message; anything else is logged and answered with
+      // the fixed message haxcms-php uses
+      if (e && e.status && typeof e.message === "string" && e.message) {
+        throw new jobs.JobError(e.message);
+      }
+      console.error("site export job failed:", e && e.message ? e.message : e);
+      throw new jobs.JobError("Export conversion failed");
+    }
+    if (!buffer || buffer.length < 1) {
+      throw new jobs.JobError("The export came back empty.");
+    }
+    await ctx.step("save");
+    const dir = path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.publishedDirectory);
+    await fs.ensureDir(dir);
+    // Security: an unguessable name, like a download archive's
+    const file = `${site.name}-${crypto.randomBytes(16).toString("hex")}.${format}`;
+    await fs.writeFile(path.join(dir, file), buffer);
+    await pluginSystem.event(
+      site,
+      "site.after.export",
+      pluginSystem.siteSummary(site),
+      {
+        user: pluginSystem.userRecord(ctx.owner || ""),
+        extra: { format },
+      },
+    );
+    return {
+      link: HAXCMS.basePath + HAXCMS.publishedDirectory + "/" + file,
+      name: `${exportsRoute.getSiteExportFileBaseName(site)}.${format}`,
+      format,
+    };
   },
   cleanup(job) {
     const file = archivePathFromLink(job && job.result && job.result.link);
