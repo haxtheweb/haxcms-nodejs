@@ -23,6 +23,7 @@ const CORS_ALLOWED_HEADERS = [
   "X-HAX-Actor",
 ].join(", ");
 const compression = require("compression");
+const { serveSiteRegistry } = require("./lib/plugins/pluginFrontEnd.js");
 const helmet = require("helmet");
 const app = express();
 // Security (SEC-HEADERS): disable X-Powered-By explicitly
@@ -1683,6 +1684,19 @@ const appReady = systemStructureContext().then((site) => {
         if (rejectStaticWriteMethod(req, res)) {
           return;
         }
+        // the site's plugins add their elements to the registry (haxcms-plugins spec/07 8.3)
+        if (
+          staticRoutePath.includes("wc-registry.json") &&
+          (await serveSiteRegistry(
+            HAXCMS,
+            req,
+            res,
+            await currentSingleSite(),
+            path.join(__dirname, "/public"),
+          ))
+        ) {
+          return;
+        }
         setStaticContentTypeWithCharset(res, req.url.split("?")[0], null);
         serveBuildAssetFile(req, res, path.join(__dirname, "/public"));
       } else if (
@@ -1960,6 +1974,22 @@ const appReady = systemStructureContext().then((site) => {
             multisiteRequestPath.includes("build-haxcms.js"))
         ) {
           if (rejectStaticWriteMethod(req, res)) {
+            return;
+          }
+          // the site's plugins add their elements to the registry (haxcms-plugins spec/07 8.3)
+          const registrySite = multisiteRequestPath.includes("wc-registry.json")
+            ? getMultisiteSiteName(multisiteRequestPath)
+            : null;
+          if (
+            registrySite !== null &&
+            (await serveSiteRegistry(
+              HAXCMS,
+              req,
+              res,
+              await HAXCMS.loadSite(registrySite),
+              publicDir,
+            ))
+          ) {
             return;
           }
           setStaticContentTypeWithCharset(res, req.url.split("?")[0], null);

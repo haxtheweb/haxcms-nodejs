@@ -33,6 +33,21 @@ function readYaml(file) {
     return null;
   }
 }
+/** frontEnd() lists for a host; empty when the engine cannot answer (an older spec copy, a failure). */
+function frontEndLists(h, req, site) {
+  try {
+    const { HAXCMS } = require("../HAXCMS.js");
+    const { baseUrl } = require("./pluginFrontEnd.js");
+    const name =
+      site && site.manifest && site.manifest.metadata
+        ? site.manifest.metadata.site.name
+        : "";
+    return h.frontEnd(baseUrl(HAXCMS, req, name));
+  } catch (e) {
+    console.warn(`plugin front end: ${e && e.message}`);
+    return { merlin: [], admin: [] };
+  }
+}
 function readRegistry(dir, name) {
   const d = path.join(dir, "registries", name);
   if (!fs.existsSync(d)) {
@@ -355,7 +370,13 @@ function mountPluginRoutes(app, deps) {
     if (!h) {
       return res.json({
         status: 200,
-        data: { contributions: [], choices: {}, contracts: {} },
+        data: {
+          contributions: [],
+          choices: {},
+          contracts: {},
+          merlin: [],
+          admin: [],
+        },
       });
     }
     const items = [];
@@ -367,6 +388,8 @@ function mountPluginRoutes(app, deps) {
       }
     }
     items.sort((a, b) => (a.order || 0) - (b.order || 0));
+    // Merlin declarations and admin elements of enabled plugins, their files at absolute URLs (spec/07 8.3)
+    const fe = frontEndLists(h, req, site);
     return res.json({
       status: 200,
       // choices (spec/07): the importers (and any other contract a person picks one implementer for) offered on
@@ -375,6 +398,8 @@ function mountPluginRoutes(app, deps) {
         contributions: items,
         choices: h.contractChoices(choiceSurface(req)),
         contracts: h.advertisedContracts(),
+        merlin: fe.merlin,
+        admin: fe.admin,
       },
     });
   };
