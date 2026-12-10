@@ -1,8 +1,8 @@
 "use strict";
 // Plugin front-end delivery (haxcms-plugins spec/07 8.3) on a real site: the example plugin's block reaches the
 // appstore autoloader with its haxProperties at an absolute URL under the site, its app points at the site API with
-// the site token, the site contributions list its Merlin declarations, and the site's wc-registry.json lists its
-// elements. (A plugin that is off adds only registry entries; HAXCMS_PLUGIN_DIRS plugins are always on, so that half
+// the site token, the site contributions list its Merlin declarations, and the served page names the plugin
+// element registry. (A plugin that is off adds only registry entries; HAXCMS_PLUGIN_DIRS plugins are always on, so that half
 // is covered by the spec's tests/check-front-end.mjs, which this engine runs as is.)
 // Parity: haxcms-php tests/Unit/PluginFrontEndTest.php.
 const { test, before, after } = require("node:test");
@@ -29,7 +29,6 @@ const {
   baseUrl,
   frontEndFor,
   mergeAppStore,
-  serveSiteRegistry,
 } = require("../../src/lib/plugins/pluginFrontEnd.js");
 
 const req = {
@@ -118,29 +117,18 @@ test("an enabled plugin's block, app, Merlin options and elements reach the fron
     "a block left out of enabledBlocks is not added",
   );
 
-  // the site's wc-registry.json gains the plugin's elements; core's tags are kept
-  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), "public-"));
-  fs.writeFileSync(
-    path.join(publicDir, "wc-registry.json"),
-    JSON.stringify({ "grid-plate": "@haxtheweb/grid-plate/grid-plate.js" }),
+  // plugin elements come from a second registry, named by a meta tag in the served page shell (spec/07 8.3)
+  assert.equal(fe.registry["awesome-explosion"], asset("awesome-explosion.js"));
+  assert.equal(fe.registry["awesome-counter"], asset("awesome-counter.js"));
+  const served = await site.getSiteMetadata(null, null, "", "", "dynamic");
+  assert.match(
+    served,
+    /<meta name="hax-plugin-registry" content="x\/api\/v1\/plugins\/elements\.json">/,
   );
-  const res = stubRes();
-  const answered = await serveSiteRegistry(
-    HAXCMS,
-    {
-      ...req,
-      method: "GET",
-      path: "/wc-registry.json",
-      url: "/wc-registry.json",
-    },
-    res,
-    site,
-    publicDir,
+  const published = await site.getSiteMetadata(null, null, "", "", "publish");
+  assert.doesNotMatch(
+    published,
+    /hax-plugin-registry/,
+    "a static copy has no API to answer it",
   );
-  assert.equal(answered, true);
-  assert.equal(res.body["grid-plate"], "@haxtheweb/grid-plate/grid-plate.js");
-  assert.equal(res.body["awesome-explosion"], asset("awesome-explosion.js"));
-  assert.equal(res.body["awesome-counter"], asset("awesome-counter.js"));
-
-  fs.removeSync(publicDir);
 });

@@ -4173,11 +4173,22 @@ class HAXCMSSite {
         DDD_FONT_PRELOAD +
         '" as="font" type="font/woff2" crossorigin="anonymous" />';
     }
+    // the site's plugin element registry, merged by wc-autoload after the built-in one (haxcms-plugins spec/07
+    // 8.3); only when it lists something and the page is served, since a static copy has no API to answer it
+    let pluginRegistry = "";
+    if (mode === "dynamic") {
+      const { frontEndFor } = require("./plugins/pluginFrontEnd.js");
+      const fe = await frontEndFor(HAXCMS, undefined, this);
+      if (fe && fe.registry && Object.keys(fe.registry).length) {
+        pluginRegistry =
+          '\n  <meta name="hax-plugin-registry" content="x/api/v1/plugins/elements.json">';
+      }
+    }
     let metadata = `<meta charset="utf-8" />
   ${preconnect}
   <link rel="preload" href="${base}build.js" as="script" />
   <link rel="preload" href="${base}build-haxcms.js" as="script" />
-  <link rel="preload" href="${base}wc-registry.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />
+  <link rel="preload" href="${base}wc-registry.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />${pluginRegistry}
 ${shellModulepreload}
 ${themePreload}${contentPreload}${pageDataPreload}
 ${bootImportsMarkup(base, themePath)}

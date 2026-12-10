@@ -127,6 +127,13 @@ const PLATFORM_ROUTES = [
     handler: "asset",
     credentials: false,
   },
+  // the plugin element registry (spec/07 8.3): wc-autoload merges it after the built-in wc-registry.json
+  {
+    method: "get",
+    path: "/elements.json",
+    handler: "elements",
+    credentials: false,
+  },
 ];
 
 const USER_TOKEN_REQUIRED =
@@ -565,6 +572,27 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // GET .../plugins/elements.json (spec/07 8.3): tag -> absolute URL for the elements of every installed plugin that
+  // is not refused, so placed blocks render for visitors. Public, like assets; {} when there are none
+  const elementsRoute = (scope) => async (req, res) => {
+    try {
+      const site =
+        scope === "site" ? await deps.resolveSite(req).catch(() => null) : null;
+      // no site resolved: nothing to list (the route answers the same shape everywhere)
+      if (scope === "site" && !site) {
+        res.set("Cache-Control", "no-cache");
+        return res.status(200).json({});
+      }
+      const { HAXCMS } = require("../HAXCMS.js");
+      const { frontEndFor } = require("./pluginFrontEnd.js");
+      const fe = await frontEndFor(HAXCMS, req, site);
+      res.set("Cache-Control", "no-cache");
+      res.set("X-Content-Type-Options", "nosniff");
+      return res.status(200).json(fe.registry || {});
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   // ---- the contract (spec/13 section 5): what the plugins that are on add to the API, for one scope ----
   const contract = (scope, one) => async (req, res) => {
     try {
@@ -612,6 +640,7 @@ function mountPluginRoutes(app, deps) {
     settings: (scope) => settingsRoute(scope, false),
     saveSettings: (scope) => settingsRoute(scope, true),
     asset: (scope) => assetRoute(scope),
+    elements: (scope) => elementsRoute(scope),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],

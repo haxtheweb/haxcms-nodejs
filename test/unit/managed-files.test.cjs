@@ -238,7 +238,9 @@ test("site boilerplate files/.htaccess forces markup downloads and sandboxes the
   const block = body.slice(body.indexOf("<FilesMatch"));
   assert.match(block, /Header always set Content-Disposition "attachment"/);
   assert.match(block, /Header always set X-Content-Type-Options nosniff/);
-  assert.match(block, /Header always append Content-Security-Policy "sandbox"/);
+  // "merge", not "append": a parent rule and this one both match an upload, and append sent "sandbox, sandbox"
+  assert.match(block, /Header always merge Content-Security-Policy "sandbox"/);
+  assert.doesNotMatch(block, /append Content-Security-Policy/);
 });
 
 test("site boilerplate package.json names no author; the legacy one is dropped on rebuild", () => {

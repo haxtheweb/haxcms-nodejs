@@ -5,8 +5,6 @@
  * dynamic-import-registry otherwise resolve a path against the CDN base path. Parity: haxcms-php
  * lib/plugins/HAXCMSPluginFrontEnd.php.
  */
-const fs = require("fs");
-const path = require("path");
 const pluginSystem = require("./pluginSystem.js");
 
 const EMPTY = Object.freeze({
@@ -86,55 +84,9 @@ function mergeAppStore(payload, fe, enabledSet = null) {
   };
 }
 
-/** core's element registry, parsed once per file version */
-const registryCache = { file: null, mtimeMs: 0, data: null };
-function coreRegistry(file) {
-  try {
-    const st = fs.statSync(file);
-    if (registryCache.file !== file || registryCache.mtimeMs !== st.mtimeMs) {
-      registryCache.data = JSON.parse(fs.readFileSync(file, "utf8"));
-      registryCache.file = file;
-      registryCache.mtimeMs = st.mtimeMs;
-    }
-    return registryCache.data;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A site's wc-registry.json with the elements of its installed plugins merged in (spec/07 8.3), so blocks a plugin
- * placed keep rendering for visitors. Answers and returns true only when a plugin adds an element; otherwise
- * returns false and core serves its own file unchanged.
- */
-async function serveSiteRegistry(HAXCMS, req, res, site, publicDir) {
-  if (
-    !site ||
-    !/(^|\/)wc-registry\.json$/.test(String(req.path || req.url).split("?")[0])
-  ) {
-    return false;
-  }
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    return false;
-  }
-  const fe = await frontEndFor(HAXCMS, req, site);
-  if (!Object.keys(fe.registry || {}).length) {
-    return false;
-  }
-  const core = coreRegistry(path.join(publicDir, "wc-registry.json"));
-  if (!core) {
-    return false;
-  }
-  // core's tags win: a plugin cannot replace a core element (its tags carry its own prefix anyway)
-  res.set("Cache-Control", "no-cache");
-  res.json(Object.assign({}, fe.registry, core));
-  return true;
-}
-
 module.exports = {
   baseUrl,
   frontEndFor,
   mergeAppStore,
-  serveSiteRegistry,
   EMPTY,
 };

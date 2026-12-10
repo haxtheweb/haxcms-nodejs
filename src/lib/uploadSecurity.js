@@ -432,7 +432,7 @@ function shouldForceDownloadResolvedFile(rootDir = "", filePath = "") {
 // opaque origin with scripts, forms and same-origin access off, so it cannot
 // reach HAXcms sessions or site data. A CSP already on the response (the
 // per-request nonce policy) is kept and sandbox is added to it, so both hold.
-// Parity with the PHP .htaccess "Header always append Content-Security-Policy".
+// Parity with the PHP .htaccess "Header always merge Content-Security-Policy".
 function setForcedDownloadHeaders(res) {
   if (!res || typeof res.setHeader !== "function") {
     return;
