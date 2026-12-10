@@ -214,17 +214,27 @@ test(
     );
     assert.ok(asked, "the create dialog asks the Kit's text question");
 
-    // the dialog puts focus in the site name once it has opened; start
-    // from there, as a person does
-    const focused = await waitFor(
-      async () =>
-        (await deepQuery(page, MODAL)).evaluate(
-          (m) =>
-            !!m.shadowRoot.activeElement &&
-            m.shadowRoot.activeElement.id === "siteName",
-        ),
-      10000,
-    );
+    // the dialog puts focus in the site name once it has opened (after
+    // web-dialog's own open sequence, which focuses its first control a
+    // frame earlier); start from there, as a person does
+    const settledOnName = async () =>
+      (await deepQuery(page, MODAL)).evaluate((m) => {
+        const d = m.shadowRoot.querySelector("web-dialog");
+        return (
+          !!d &&
+          d.tabIndex === 0 &&
+          !!m.shadowRoot.activeElement &&
+          m.shadowRoot.activeElement.id === "siteName"
+        );
+      });
+    const focused = await waitFor(async () => {
+      if (!(await settledOnName())) {
+        return false;
+      }
+      // still there a moment later: no late focus is on its way
+      await new Promise((r) => setTimeout(r, 300));
+      return settledOnName();
+    }, 15000);
     assert.ok(focused, "focus starts in the site name");
     await typeIntoShadow(page, selectors.create.siteNameInputChain, SITE_NAME);
     await asked.click();
@@ -233,6 +243,19 @@ test(
     const answered = await (
       await deepQuery(page, MODAL)
     ).evaluate((m) => m.choiceAnswers && m.choiceAnswers.clubName);
+    if (answered !== ANSWER) {
+      const state = await (
+        await deepQuery(page, MODAL)
+      ).evaluate((m) => ({
+        siteName: m.siteName,
+        answers: m.choiceAnswers,
+        active: m.shadowRoot.activeElement
+          ? m.shadowRoot.activeElement.id ||
+            m.shadowRoot.activeElement.localName
+          : null,
+      }));
+      t.diagnostic("[kit] dialog after typing " + JSON.stringify(state));
+    }
     assert.strictEqual(
       answered,
       ANSWER,
