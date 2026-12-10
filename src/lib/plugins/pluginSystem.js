@@ -11,7 +11,10 @@
 // Core never names a plugin here: everything comes from the plugin folders and the registry files.
 //
 // Where plugins come from (spec/03 tiers, spec/13 section 1):
-//   - core plugins shipped with HAXcms: the spec package's core-plugins/ folder (none in its base today)
+//   - core plugins shipped with HAXcms: the spec package's core-plugins/ folder
+//   - contrib plugins shipped with HAXcms: the spec package's contrib-plugins/ folder, at the system contrib tier, so
+//     they are available (off until enabled) without anyone copying files; a <HAXCMS_ROOT>/_plugins/<id>/ copy of
+//     the same id wins, being the one an admin installed
 //   - system contrib: <HAXCMS_ROOT>/_plugins/<id>/
 //   - site:           <site>/_plugins/<id>/
 //   - development and tests: HAXCMS_PLUGIN_DIRS (path list); these are on without being listed
@@ -161,6 +164,10 @@ function pluginDirsFor(site, root) {
   if (spec) {
     for (const d of listPluginDirs(path.join(spec, "core-plugins"))) {
       out.push({ path: d, tier: "system-core" });
+    }
+    // shipped contrib: listed before <root>/_plugins so an installed copy of the same id replaces it
+    for (const d of listPluginDirs(path.join(spec, "contrib-plugins"))) {
+      out.push({ path: d, tier: "system-contrib" });
     }
   }
   for (const d of listPluginDirs(path.join(root, "_plugins"))) {

@@ -108,6 +108,7 @@ const {
   siteRegionRecords,
 } = require("./regions.js");
 const lineage = require("./lineage.js");
+const pluginRender = require("./plugins/pluginRender.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -1464,6 +1465,17 @@ async function renderStaticPages(site, options = {}) {
         content = "";
       }
     }
+    // the site's plugins render with core in publish mode (haxcms-plugins spec/06, plugins/pluginRender.js): they may
+    // change the page content and add to head and body; with none active this is a no-op
+    const rendered = item
+      ? await pluginRender.start(site, { item, content, mode: "publish" })
+      : null;
+    if (rendered && typeof rendered.respond === "string") {
+      return rendered.respond;
+    }
+    if (rendered) {
+      content = rendered.content;
+    }
     const shell = item ? await drawShell(item, content) : null;
     if (shell !== null) {
       // the content goes in as the front end inserts it: the theme draws
@@ -1517,7 +1529,7 @@ async function renderStaticPages(site, options = {}) {
         basePathMeta(basePath, domain !== ""),
       );
     }
-    return html;
+    return rendered ? rendered.finish(html) : html;
   }
 
   const pages = [];
