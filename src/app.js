@@ -85,7 +85,10 @@ const {
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
 const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
-const { stampDashboardBasePath } = require("./lib/dashboardBasePath.js");
+const {
+  stampDashboardBasePath,
+  stampDashboardBaseHref,
+} = require("./lib/dashboardBasePath.js");
 const {
   buildDashboardModulepreloadPaths,
   renderDashboardModulepreload,
@@ -1056,6 +1059,7 @@ function sendNonceIndex(res, req, absoluteFilePath) {
       path.join(__dirname, "public", "index.html")
     ) {
       indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
+      indexFile = stampDashboardBaseHref(indexFile, HAXCMS.basePath);
     }
     indexFile = injectNonce(indexFile, req && req.haxcmsCspNonce);
     setUncachedResponseHeaders(res, req);
@@ -1097,6 +1101,7 @@ async function buildDashboardConnectionSettings(req) {
 async function buildDashboardIndexHtml(req, absoluteFilePath) {
   let indexFile = fs.readFileSync(absoluteFilePath, "utf8");
   indexFile = stampDashboardBasePath(indexFile, HAXCMS.basePath);
+  indexFile = stampDashboardBaseHref(indexFile, HAXCMS.basePath);
   indexFile = replaceDashboardModulepreload(
     indexFile,
     renderDashboardModulepreload(

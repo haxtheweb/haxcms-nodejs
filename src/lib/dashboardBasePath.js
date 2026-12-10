@@ -49,7 +49,29 @@ function stampDashboardBasePath(indexFile, basePath) {
     .join('<app-hax base-path="' + escapeAttribute(normalized) + '"');
 }
 
+// The static page works out its <base> from the address bar, so a mistyped
+// deeper path (e.g. /sites/<name>/ instead of /_sites/<name>/) made every
+// relative script resolve under that path, and the page never got past
+// "Loading...". The server knows where HAXcms is served from, so it writes a
+// fixed <base> instead, like haxcms-php's index.php does.
+const BASE_SCRIPT_PATTERN =
+  /<script type="text\/javascript">\s*document\.write\("<base href='"[^<]*?<\/script>/;
+
+/**
+ * Replace the page's address-bar <base> script with the base path HAXcms is
+ * served from. A page without that script is returned unchanged.
+ */
+function stampDashboardBaseHref(indexFile, basePath) {
+  const output = String(indexFile || "");
+  const normalized = normalizeBasePath(basePath);
+  return output.replace(
+    BASE_SCRIPT_PATTERN,
+    () => '<base href="' + escapeAttribute(normalized) + '" />',
+  );
+}
+
 module.exports = {
   stampDashboardBasePath,
+  stampDashboardBaseHref,
   ROOT_MARKER,
 };
