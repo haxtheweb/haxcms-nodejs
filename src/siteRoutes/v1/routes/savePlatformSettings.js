@@ -5,6 +5,7 @@ const {
   assertSiteFeature,
   ensureSiteMetadataContainers,
   coerceBooleanLike,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 
 /**
@@ -42,7 +43,7 @@ async function savePlatformSettings(req, res) {
     )
   ) {
     // load the site from name
-    let site = await HAXCMS.loadSite(req.body["site"]["name"]);
+    let site = await loadRequestSite(req, req.body["site"]["name"]);
     if (
       !assertSiteFeature(
         site,

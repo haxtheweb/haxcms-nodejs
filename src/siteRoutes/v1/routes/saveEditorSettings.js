@@ -7,6 +7,7 @@ const {
 const {
   getRequestHeaderValue,
   ensureSiteMetadataContainers,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 
 /**
@@ -46,7 +47,7 @@ async function saveEditorSettings(req, res) {
       activeUserName + ":" + req.body.site.name,
     )
   ) {
-    const site = await HAXCMS.loadSite(req.body.site.name);
+    const site = await loadRequestSite(req, req.body.site.name);
     if (!platformAllows(site, "siteManifest")) {
       return featureDisabledResponse(
         res,

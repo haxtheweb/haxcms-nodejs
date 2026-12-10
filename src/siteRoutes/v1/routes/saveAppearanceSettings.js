@@ -16,6 +16,7 @@ const {
   getRequestHeaderValue,
   isPlainObject,
   hasOnlyAllowedKeys,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set(["site", "manifest"]);
@@ -146,7 +147,7 @@ async function saveAppearanceSettings(req, res) {
       .json({ status: 400, data: { message: "invalid site payload" } });
     return;
   }
-  const site = await HAXCMS.loadSite(req.body.site.name);
+  const site = await loadRequestSite(req, req.body.site.name);
   if (!site || !site.manifest) {
     res.status(400).json({ status: 400, data: { message: "invalid site" } });
     return;

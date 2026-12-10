@@ -13,6 +13,7 @@ const saveEditorSettingsRoute = require("./routes/saveEditorSettings.js");
 const saveSeoSettingsRoute = require("./routes/saveSeoSettings.js");
 const saveOutlineRoute = require("./routes/saveOutline.js");
 const { platformAllows } = require("../../lib/platformFeatures.js");
+const { rememberRequestSite } = require("./siteRouteUtils.js");
 
 function getRequestPath(req) {
   if (req && typeof req.originalUrl === "string" && req.originalUrl !== "") {
@@ -486,6 +487,13 @@ async function delegateToLegacySiteWrite(
       data: { message: `Unable to resolve site context for ${routeLabel}` },
     });
   }
+  // the route below loads the site again by the name in the body; when that
+  // is the name this site was just loaded by, it reuses this load (#3293)
+  rememberRequestSite(
+    req,
+    getMultisiteSiteNameFromPath(getRequestPath(req)),
+    site,
+  );
   const siteName = getSiteNameFromResolvedSite(site);
   if (siteName === "") {
     return res.status(400).json({

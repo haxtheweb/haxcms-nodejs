@@ -478,3 +478,47 @@ test("save writes canonical types to disk", async () => {
     fs.removeSync(dir);
   }
 });
+
+// Loading again into the same outline gives exactly the file's pages: a page
+// another write removed must not linger (a later save would write it back,
+// duplicated). Mirrors haxcms-php JSONOutlineSchemaTest.
+test("loading again keeps only the pages the file lists", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jos-reload-"));
+  const siteFile = path.join(tmpRoot, "site.json");
+  const page = (id) => ({
+    id: id,
+    indent: 0,
+    location: "pages/" + id + "/index.html",
+    slug: id,
+    order: 0,
+    parent: null,
+    title: id,
+    description: "",
+    metadata: {},
+  });
+  try {
+    fs.writeFileSync(
+      siteFile,
+      JSON.stringify({
+        id: "s",
+        title: "S",
+        items: [page("a"), page("b"), page("c")],
+      }),
+    );
+    const schema = new JSONOutlineSchema();
+    await schema.load(siteFile);
+    assert.equal(schema.items.length, 3);
+    // another write deleted "b"
+    fs.writeFileSync(
+      siteFile,
+      JSON.stringify({ id: "s", title: "S", items: [page("a"), page("c")] }),
+    );
+    await schema.load(siteFile);
+    assert.deepEqual(
+      schema.items.map((item) => item.id),
+      ["a", "c"],
+    );
+  } finally {
+    fs.removeSync(tmpRoot);
+  }
+});

@@ -19,6 +19,7 @@ const {
   normalizeString,
   parseBooleanFromInput,
   ensureSiteMetadataContainers,
+  loadRequestSite,
 } = require("../siteRouteUtils.js");
 
 /**
@@ -58,7 +59,7 @@ async function saveSeoSettings(req, res) {
       activeUserName + ":" + req.body.site.name,
     )
   ) {
-    const site = await HAXCMS.loadSite(req.body.site.name);
+    const site = await loadRequestSite(req, req.body.site.name);
     if (!site || !site.manifest) {
       res
         .status(400)

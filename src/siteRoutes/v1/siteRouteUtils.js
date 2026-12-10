@@ -1443,8 +1443,39 @@ function applyItemFilters(items = [], req, site = null, options = {}) {
   return output;
 }
 
+// haxtheweb/issues#3293: a v1 write wrapper (site.js) loads the site to check
+// the request, inside the site write lock, then hands the request to the
+// route that saves it, which loaded the same site by the same name again.
+// The wrapper remembers what it loaded; the route takes it with
+// loadRequestSite. Only a load by exactly the same name is reused, once, so
+// the route works on what its own HAXCMS.loadSite(name) would return.
+const REQUEST_SITE = Symbol('haxcmsRequestSite');
+function rememberRequestSite(req, loadName, site) {
+  if (
+    req &&
+    typeof req === 'object' &&
+    typeof loadName === 'string' &&
+    loadName !== '' &&
+    site
+  ) {
+    req[REQUEST_SITE] = { loadName, site };
+  }
+}
+async function loadRequestSite(req, name) {
+  const remembered = req && typeof req === 'object' ? req[REQUEST_SITE] : null;
+  if (remembered) {
+    req[REQUEST_SITE] = null;
+    if (typeof name === 'string' && name === remembered.loadName) {
+      return remembered.site;
+    }
+  }
+  return HAXCMS.loadSite(name);
+}
+
 module.exports = {
   DEFAULT_QUERY_GRAMMAR,
+  rememberRequestSite,
+  loadRequestSite,
   DEFAULT_FORMATS,
   FORMAT_TO_MIME,
   getRequestPath,

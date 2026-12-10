@@ -844,3 +844,76 @@ describe("site routes — normalizeSiteSlugs", () => {
     assert.equal(site.manifest.items[0].slug, HAXCMS.cleanTitle("Free Form"));
   });
 });
+
+// ---------------------------------------------------------------------------
+// haxtheweb/issues#3293: a delegate loads the site once. The wrapper's load
+// (inside the site write lock) is handed to the route that saves, when the
+// route would load the same name; any other name is loaded as before.
+// ---------------------------------------------------------------------------
+describe("site routes — delegates reuse the wrapper's site load", () => {
+  const delegates = [
+    { fn: updateSite, body: { manifest: {} } },
+    { fn: updateSiteAppearance, body: { appearance: {} } },
+    { fn: updateSitePlatform, body: { platform: {} } },
+    { fn: updateSiteBlocks, body: { blocks: [] } },
+    { fn: updateSiteEditor, body: { editor: {} } },
+    { fn: updateSiteSeo, body: { seo: { lang: "en-US" } } },
+    { fn: updateSiteOutline, body: { items: [] } },
+  ];
+  delegates.forEach((entry) => {
+    test(entry.fn.name + " loads the site once", async (t) => {
+      const site = makeFakeSite();
+      mockSiteAuth(t, site);
+      const loads = [];
+      t.mock.method(HAXCMS, "loadSite", async (name) => {
+        loads.push(name);
+        return site;
+      });
+      const res = stubRes();
+      await entry.fn(
+        makeReq({
+          body: Object.assign({ site: { name: "demo" } }, entry.body),
+        }),
+        res,
+        () => {},
+      );
+      assert.deepEqual(loads, ["demo"]);
+    });
+  });
+
+  test("a body naming another site still loads that site", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    t.mock.method(
+      HAXCMS,
+      "validateRequestToken",
+      (token, value) => value === "tester:demo" || value === "tester:other",
+    );
+    const loads = [];
+    t.mock.method(HAXCMS, "loadSite", async (name) => {
+      loads.push(name);
+      return site;
+    });
+    const res = stubRes();
+    await updateSiteOutline(
+      makeReq({ body: { site: { name: "other" }, items: [] } }),
+      res,
+      () => {},
+    );
+    assert.deepEqual(loads, ["demo", "other"]);
+  });
+
+  test("a body without a site name loads by the path's name once", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    const loads = [];
+    t.mock.method(HAXCMS, "loadSite", async (name) => {
+      loads.push(name);
+      return site;
+    });
+    const res = stubRes();
+    await updateSiteOutline(makeReq({ body: { items: [] } }), res, () => {});
+    assert.deepEqual(loads, ["demo"]);
+    assert.equal(res.body.status, 200);
+  });
+});
