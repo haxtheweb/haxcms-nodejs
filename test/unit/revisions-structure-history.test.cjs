@@ -301,12 +301,41 @@ describe("structureHistory helpers", () => {
       parent: "Alpha",
       parentId: "a",
       order: "1",
-      published: "false",
+      // a page with no published flag is published (the menu shows it)
+      published: "true",
       hideInMenu: "true",
       locked: "false",
     });
     assert.equal(itemSnapshot(manifest, "missing"), null);
     assert.equal(itemSnapshot(null, "b"), null);
+  });
+
+  test("a new page with no published flag is not reported as being published", () => {
+    // haxtheweb/issues#3508: pages are created without metadata.published,
+    // which means published; a later explicit true is not a change
+    const before = {
+      items: [{ id: "n", title: "New", parent: null, order: 0 }],
+    };
+    const after = {
+      items: [
+        {
+          id: "n",
+          title: "New",
+          parent: null,
+          order: 0,
+          metadata: { published: true },
+        },
+      ],
+    };
+    assert.deepEqual(
+      diffSnapshots(itemSnapshot(before, "n"), itemSnapshot(after, "n")),
+      [],
+    );
+    after.items[0].metadata.published = "false";
+    assert.deepEqual(
+      diffSnapshots(itemSnapshot(before, "n"), itemSnapshot(after, "n")),
+      [{ field: "published", from: "true", to: "false" }],
+    );
   });
 
   test("itemSnapshot finds a page in a revision that stored its id as a number", () => {

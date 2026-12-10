@@ -341,6 +341,13 @@ async function buildConnectionSettings(req, referer) {
       headers: appStoreHeaders,
     },
   });
+  // haxtheweb/issues#3508: a host whose user scope is one folder for every
+  // user (HAXiam, until haxtheweb/issues#2479) refuses entity scope=user;
+  // saying so here lets the editor skip that scope instead of asking and
+  // getting a 400. Same as haxcms-php HAXCMS::appJWTConnectionSettings.
+  if (HAXCMS.isIAMEnabled()) {
+    returnDataObj.sharedUserScope = true;
+  }
   const returnData = JSON.stringify(returnDataObj);
   let after = "";
   // Security (SEC-DEPLOY), PHP parity: the superuser JWT is only handed

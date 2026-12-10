@@ -6,6 +6,7 @@ const {
   normalizeAcceptedFormats,
   unsupportedAcceptedFormats,
   writeMediaSettings,
+  serverUploadLimitMb,
 } = require("../../../lib/mediaSettings.js");
 
 function getUserTokenFromHeader(req) {
@@ -121,6 +122,7 @@ async function saveMediaSettings(req, res) {
     // saved before uploads honored it reads as the default); the answer keeps
     // its documented shape
     const { acceptedFormatsChosen: _chosen, ...data } = mediaSettings;
+    data.serverMaxUploadSizeMb = serverUploadLimitMb();
     return res.json({
       status: 200,
       data,

@@ -809,16 +809,61 @@ async function afterMany(site, type, changes, opts = {}) {
     },
     { bulk: true, origin: opts.origin || "core" },
   );
+  // an outline save sends every page; only those whose outline fields
+  // changed count as saved, so the log matches the save's own "N pages will
+  // be updated" (haxtheweb/issues#3508). The hooks above still see them all.
+  const counted = changes.filter(
+    (c) => c.op !== "update" || outlineFieldsChanged(c.previous, c.record),
+  );
   const counts = ["create", "update", "delete"]
-    .map((op) => [op, changes.filter((c) => c.op === op).length])
+    .map((op) => [op, counted.filter((c) => c.op === op).length])
     .filter(([, n]) => n > 0)
     .map(([op, n]) => `${n} ${ACTIVITY_PAST[op]}`);
   activity(
     h,
-    `${opts.origin || "bulk change"}${onSite(site)}: ${type}s ${counts.join(", ")}`,
+    `${opts.origin || "bulk change"}${onSite(site)}: ${type}s ${counts.length ? counts.join(", ") : "none changed"}`,
   );
   await settle(h);
   return { warnings };
+}
+
+// the outline fields a person changes in the outline designer; a page whose
+// values are the same before and after was sent but not changed
+const OUTLINE_FIELDS = ["title", "slug", "parent", "order"];
+const OUTLINE_METADATA_FIELDS = ["published", "hideInMenu", "locked"];
+function outlineValue(value) {
+  return value === undefined || value === null ? "" : String(value);
+}
+function outlineFieldsChanged(previous, record) {
+  if (!previous || typeof previous !== "object") {
+    return true;
+  }
+  const r = record && typeof record === "object" ? record : {};
+  for (const f of OUTLINE_FIELDS) {
+    if (outlineValue(previous[f]) !== outlineValue(r[f])) {
+      return true;
+    }
+  }
+  const pm =
+    previous.metadata && typeof previous.metadata === "object"
+      ? previous.metadata
+      : {};
+  const rm = r.metadata && typeof r.metadata === "object" ? r.metadata : {};
+  // no published flag is published (structureHistory.js reads it the same)
+  const flag = (m, f) =>
+    f === "published"
+      ? m[f] === false || m[f] === "false"
+        ? "false"
+        : "true"
+      : m[f] === true || m[f] === "true"
+        ? "true"
+        : "false";
+  for (const f of OUTLINE_METADATA_FIELDS) {
+    if (flag(pm, f) !== flag(rm, f)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

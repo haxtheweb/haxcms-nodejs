@@ -106,3 +106,13 @@ test("on a server the same rows still warn", () => {
   );
   assert.deepEqual(policy, { managed: false, checkEnabled: true });
 });
+
+test("upload limit row warns when Media settings exceed the server limit (haxtheweb/issues#3508)", () => {
+  const { uploadLimitTone } = require("../../src/lib/systemStatus.js");
+  const warn = uploadLimitTone(256, 100);
+  assert.equal(warn.tone, "warning");
+  assert.match(warn.description, /256 MB/);
+  assert.match(warn.description, /100 MB/);
+  assert.equal(uploadLimitTone(50, 100).tone, "info");
+  assert.equal(uploadLimitTone(null, 100).tone, "info");
+});

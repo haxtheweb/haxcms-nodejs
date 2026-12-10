@@ -3,6 +3,7 @@ const path = require("path");
 const expressPackage = require("express/package.json");
 const childProcess = require("child_process");
 const v8 = require("v8");
+const mediaSettings = require("./mediaSettings.js");
 const {
   buildPlatformUpdateInfo,
   fetchLatestRelease,
@@ -87,14 +88,34 @@ function getNodeMemoryLimitLabel() {
   return "Unknown";
 }
 
+// the server's own upload limit (haxtheweb/issues#3508): "50mb" was shown
+// here whatever the app accepted (its real cap is 1 GB unless
+// HAXCMS_UPLOAD_LIMIT names a lower one set in front of it)
 function getNodeUploadLimitLabel() {
+  return `${mediaSettings.serverUploadLimitMb()}MB`;
+}
+
+/**
+ * haxtheweb/issues#3508: the upload limit row is a warning when the Media
+ * setting allows bigger files than the server accepts (those uploads would
+ * pass HAX's check and then fail), info otherwise. Same as haxcms-php
+ * HAXCMSSystemStatusService::uploadLimitTone.
+ */
+function uploadLimitTone(mediaMaxUploadSizeMb, serverMaxUploadSizeMb) {
   if (
-    typeof process.env.HAXCMS_UPLOAD_LIMIT === "string" &&
-    process.env.HAXCMS_UPLOAD_LIMIT.trim() !== ""
+    typeof mediaMaxUploadSizeMb === "number" &&
+    typeof serverMaxUploadSizeMb === "number" &&
+    mediaMaxUploadSizeMb > serverMaxUploadSizeMb
   ) {
-    return process.env.HAXCMS_UPLOAD_LIMIT.trim();
+    return {
+      tone: "warning",
+      description: `Media settings allow uploads up to ${mediaMaxUploadSizeMb} MB, but the server accepts at most ${serverMaxUploadSizeMb} MB, so larger files fail. Lower the Media setting or raise HAXCMS_UPLOAD_LIMIT.`,
+    };
   }
-  return "50mb";
+  return {
+    tone: "info",
+    description: "Increase upload limit via server/application settings.",
+  };
 }
 
 function detectGitVersion() {
@@ -333,10 +354,10 @@ function buildStatusRows(options = {}) {
   });
   rows.push({
     key: "file-upload-limit",
-    tone: "info",
+    tone: (options.uploadLimitTone || uploadLimitTone()).tone,
     title: "File upload limit",
     value: options.uploadLimit || "Unknown",
-    description: "Increase upload limit via server/application settings.",
+    description: (options.uploadLimitTone || uploadLimitTone()).description,
     links: [
       {
         url: options.uploadLimitHelpUrl || UPLOAD_LIMIT_HELP_URL,
@@ -449,6 +470,14 @@ function buildStatusRows(options = {}) {
 }
 
 async function buildNodeSystemStatusReport(haxcms, req) {
+  let mediaMaxUploadSizeMb = null;
+  try {
+    mediaMaxUploadSizeMb = mediaSettings.getEffectiveMediaSettings(
+      await mediaSettings.readMediaSettings(haxcms),
+    ).maxUploadSizeMb;
+  } catch {
+    mediaMaxUploadSizeMb = null;
+  }
   // where this backend runs (server, desktop, browser, cli), as the plugin
   // platform reads it
   const target = String(process.env.HAXCMS_TARGET || "server");
@@ -523,6 +552,10 @@ async function buildNodeSystemStatusReport(haxcms, req) {
     configDirectory,
     memoryLimit: getNodeMemoryLimitLabel(),
     uploadLimit: getNodeUploadLimitLabel(),
+    uploadLimitTone: uploadLimitTone(
+      mediaMaxUploadSizeMb,
+      mediaSettings.serverUploadLimitMb(),
+    ),
     uploadLimitHelpUrl: UPLOAD_LIMIT_HELP_URL,
     gitVersion: target === "browser" ? "" : detectGitVersion(),
     target,
@@ -553,6 +586,7 @@ async function buildNodeSystemStatusReport(haxcms, req) {
 
 module.exports = {
   buildStatusRows,
+  uploadLimitTone,
   buildVersionRow,
   buildNodeSystemStatusReport,
   fetchLatestReleaseVersion,

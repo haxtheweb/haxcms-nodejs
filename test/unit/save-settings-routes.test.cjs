@@ -1954,6 +1954,8 @@ describe("saveMediaSettings", () => {
       jpegQuality: 100,
       maxUploadSizeMb: 512,
       acceptedFormats: "jpg,jpeg,webp",
+      // what the server accepts, so the form can warn (haxtheweb/issues#3508)
+      serverMaxUploadSizeMb: 1024,
     });
     const filePath = path.join(
       HAXCMS.configDirectory,
