@@ -486,6 +486,43 @@ test("single-site static files serve with managed charset headers", async () => 
   assert.equal(apiCatalog.status, 200);
 });
 
+test("single-site never serves the site's packaging files", async () => {
+  const baseUrl = await baseUrlPromise;
+  fs.ensureDirSync(path.join(runtimeRoot, "docker"));
+  fs.writeFileSync(
+    path.join(runtimeRoot, "Dockerfile"),
+    "FROM private-packaging\n",
+  );
+  fs.writeFileSync(
+    path.join(runtimeRoot, "package.json"),
+    JSON.stringify({ name: "private-packaging" }),
+  );
+  fs.writeFileSync(
+    path.join(runtimeRoot, "docker", "haxcms-site.conf"),
+    "# private-packaging\n",
+  );
+  fs.writeFileSync(
+    path.join(runtimeRoot, "files", "package.json"),
+    JSON.stringify({ name: "public-upload" }),
+  );
+  const attempts = [
+    "/Dockerfile",
+    "/%44ockerfile",
+    "/package.json",
+    "/package%2ejson",
+    "/docker/haxcms-site.conf",
+  ];
+  for (let i = 0; i < attempts.length; i++) {
+    const res = await request("GET", baseUrl + attempts[i], {});
+    assert.equal(res.status, 404, attempts[i]);
+    assert.doesNotMatch(res.bodyText, /private-packaging/, attempts[i]);
+  }
+  // an upload with the same name still serves
+  const upload = await request("GET", baseUrl + "/files/package.json", {});
+  assert.equal(upload.status, 200);
+  assert.match(upload.bodyText, /public-upload/);
+});
+
 test("single-site build assets fall back to the public root", async () => {
   const baseUrl = await baseUrlPromise;
   const build = await request("GET", baseUrl + "/build.js", {});

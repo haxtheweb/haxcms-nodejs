@@ -60,12 +60,14 @@ const {
   getBuildAssetRequestPath,
 } = require("./lib/requestUrlGuards.js");
 // Security (SEC-STATIC-DOTFILES, SEC-LOCAL-ORIGIN): decoded-path
-// dotfile/traversal decisions and the local-mode cross-site write guard.
+// dotfile/traversal decisions, site packaging files that are never served,
+// and the local-mode cross-site write guard.
 const {
   hasParentDirectorySegment,
   shouldAllowWellKnownDotfiles,
   isEnabledFlagValue,
   isCrossSiteLocalModeWrite,
+  isSitePackagingFileRequest,
 } = require("./lib/staticRequestGuards.js");
 const PAGE_VARIANT_CONTENT_TYPES = {
   html: "text/html; charset=utf-8",
@@ -1449,7 +1451,14 @@ function isSensitiveStaticPath(url = "") {
   return false;
 }
 app.use((req, res, next) => {
-  if (isSensitiveStaticPath(req.url)) {
+  if (
+    isSensitiveStaticPath(req.url) ||
+    isSitePackagingFileRequest(req.url, {
+      singleSite: HAXCMS.runtimeServerMode === "single-site",
+      sitesDirectory: HAXCMS.sitesDirectory,
+      basePath: HAXCMS.basePath,
+    })
+  ) {
     // respond as if the path does not exist; never disclose secret material
     res.status(404).end();
     return;
