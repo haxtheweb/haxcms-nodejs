@@ -77,6 +77,7 @@ const ALLOWED_RENAME_EXTENSIONS = [
   "md",
   "xml",
   "h5p",
+  "kmz",
 ];
 
 function getDateCreatedValue(entryStats) {
