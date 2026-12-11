@@ -201,7 +201,7 @@ describe("mediaSettings.getEffectiveMediaSettings", () => {
       jpegQuality: 80,
       maxUploadSizeMb: 256,
       acceptedFormats:
-        "jpg,jpeg,png,gif,webm,webp,mp4,mp3,mov,csv,ppt,pptx,xlsx,doc,xls,docx,pdf,rtf,txt,vtt,html,md,xml,ics,vcf,h5p",
+        "jpg,jpeg,png,gif,webm,webp,mp4,mp3,mov,csv,ppt,pptx,xlsx,doc,xls,docx,pdf,rtf,txt,vtt,html,md,xml,ics,vcf,h5p,kmz",
     });
   });
 
@@ -226,7 +226,7 @@ describe("mediaSettings.getEffectiveMediaSettings", () => {
       jpegQuality: 80,
       maxUploadSizeMb: 256,
       acceptedFormats:
-        "jpg,jpeg,png,gif,webm,webp,mp4,mp3,mov,csv,ppt,pptx,xlsx,doc,xls,docx,pdf,rtf,txt,vtt,html,md,xml,ics,vcf,h5p",
+        "jpg,jpeg,png,gif,webm,webp,mp4,mp3,mov,csv,ppt,pptx,xlsx,doc,xls,docx,pdf,rtf,txt,vtt,html,md,xml,ics,vcf,h5p,kmz",
     });
   });
 });

@@ -41,6 +41,7 @@ const SAFE_UPLOAD_FORMATS = [
   "ics",
   "vcf",
   "h5p",
+  "kmz",
 ];
 const DEFAULT_ACCEPTED_FORMATS = SAFE_UPLOAD_FORMATS.join(",");
 // The one upload allowlist as a file-name test. Every route that writes into
