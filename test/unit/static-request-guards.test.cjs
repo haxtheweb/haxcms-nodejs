@@ -159,3 +159,97 @@ test("isCrossSiteLocalModeWrite refuses cross-site writes", () => {
     true,
   );
 });
+
+test("isSitePackagingFileRequest refuses a multi-site site's packaging files", () => {
+  const options = {
+    singleSite: false,
+    sitesDirectory: "_sites",
+    basePath: "/",
+  };
+  for (const url of [
+    "/_sites/blog/Dockerfile",
+    "/_sites/blog/package.json",
+    "/_sites/blog/package-lock.json",
+    "/_sites/blog/yarn.lock",
+    "/_sites/blog/netlify.toml",
+    "/_sites/blog/web-dev-server.haxcms.config.cjs",
+    "/_sites/blog/docker/haxcms-site.conf",
+    "/_sites/blog/docker/",
+    "/_sites/blog/Dockerfile?x=1",
+    "/_sites/blog/%44ockerfile",
+    "/_sites/blog/package%2ejson",
+    "/_sites/blog/DOCKERFILE",
+    "//_sites//blog//package.json",
+    "/_sites/blog/custom/Dockerfile",
+    "/_sites/blog/custom/package.json",
+    "/_sites/blog/custom/yarn.lock",
+    "/_sites/blog/custom/rollup.config.js",
+  ]) {
+    assert.equal(guards.isSitePackagingFileRequest(url, options), true, url);
+  }
+  for (const url of [
+    "/_sites/blog/",
+    "/_sites/blog",
+    "/_sites/package.json",
+    "/package.json",
+    "/_sites/blog/build-haxcms.js",
+    "/_sites/blog/build.js",
+    "/_sites/blog/site.json",
+    "/_sites/blog/manifest.json",
+    "/_sites/blog/AGENTS.md",
+    "/_sites/blog/build/es6/node_modules/lit/package.json",
+    "/_sites/blog/files/package.json",
+    "/_sites/blog/files/Dockerfile",
+    "/_sites/blog/pages/docker/index.html",
+    "/_sites/blog/dockerfile-notes.md",
+    "/_sites/blog/x/api/v1/site",
+    "/system/api/v1/package.json",
+    "/_sites/blog/custom/build/custom.es6.js",
+    "/_sites/blog/custom/build/package.json",
+    "/_sites/blog/custom/src/custom.js",
+    "/_sites/blog/rollup.config.js",
+    "/_sites/blog/pages/custom/package.json",
+  ]) {
+    assert.equal(guards.isSitePackagingFileRequest(url, options), false, url);
+  }
+});
+
+test("isSitePackagingFileRequest honors a custom sites directory and base path", () => {
+  const options = {
+    singleSite: false,
+    sitesDirectory: "sites",
+    basePath: "/haxcms/",
+  };
+  assert.equal(
+    guards.isSitePackagingFileRequest("/haxcms/sites/blog/Dockerfile", options),
+    true,
+  );
+  assert.equal(
+    guards.isSitePackagingFileRequest(
+      "/haxcms/_sites/blog/Dockerfile",
+      options,
+    ),
+    false,
+  );
+});
+
+test("isSitePackagingFileRequest refuses the served site's own packaging files in single-site mode", () => {
+  const options = { singleSite: true, sitesDirectory: "_sites", basePath: "/" };
+  for (const url of [
+    "/Dockerfile",
+    "/package.json",
+    "/docker/haxcms-site.conf",
+  ]) {
+    assert.equal(guards.isSitePackagingFileRequest(url, options), true, url);
+  }
+  for (const url of [
+    "/",
+    "/build-haxcms.js",
+    "/site.json",
+    "/build/es6/node_modules/lit/package.json",
+    "/files/package.json",
+    "/x/api/v1/site",
+  ]) {
+    assert.equal(guards.isSitePackagingFileRequest(url, options), false, url);
+  }
+});

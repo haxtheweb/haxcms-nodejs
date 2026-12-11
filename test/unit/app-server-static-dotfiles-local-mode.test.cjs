@@ -277,6 +277,48 @@ test("a plugin folder is never served as static files", async () => {
   }
 });
 
+test("a site's packaging files are never served as static files", async () => {
+  const siteDir = path.join(sitesRoot, SITE_NAME);
+  fs.ensureDirSync(path.join(siteDir, "docker"));
+  fs.ensureDirSync(path.join(siteDir, "files"));
+  fs.writeFileSync(
+    path.join(siteDir, "Dockerfile"),
+    "FROM private-packaging\n",
+  );
+  fs.writeFileSync(
+    path.join(siteDir, "package.json"),
+    JSON.stringify({ name: "private-packaging" }),
+  );
+  fs.writeFileSync(
+    path.join(siteDir, "docker", "haxcms-site.conf"),
+    "# private-packaging\n",
+  );
+  fs.writeFileSync(
+    path.join(siteDir, "files", "package.json"),
+    JSON.stringify({ name: "public-upload" }),
+  );
+  const attempts = [
+    "/_sites/" + SITE_NAME + "/Dockerfile",
+    "/_sites/" + SITE_NAME + "/Dockerfile?x=1",
+    "/_sites/" + SITE_NAME + "/%44ockerfile",
+    "/_sites/" + SITE_NAME + "/package.json",
+    "/_sites/" + SITE_NAME + "/package%2ejson",
+    "/_sites/" + SITE_NAME + "/docker/haxcms-site.conf",
+  ];
+  for (let i = 0; i < attempts.length; i++) {
+    const res = await rawRequest("GET", attempts[i]);
+    assert.equal(res.status, 404, attempts[i]);
+    assert.doesNotMatch(res.body, /private-packaging/, attempts[i]);
+  }
+  // an upload with the same name still serves
+  const upload = await rawRequest(
+    "GET",
+    "/_sites/" + SITE_NAME + "/files/package.json",
+  );
+  assert.equal(upload.status, 200);
+  assert.match(upload.body, /public-upload/);
+});
+
 test("local mode refuses cross-site writes", async () => {
   const res = await rawRequest(
     "POST",
