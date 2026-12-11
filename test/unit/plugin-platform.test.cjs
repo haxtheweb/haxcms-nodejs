@@ -109,6 +109,7 @@ describe("plugin discovery", () => {
         [
           "haxiam-core",
           "haxiam-contrib",
+          "system-optional",
           "system-core",
           "system-contrib",
           "site",

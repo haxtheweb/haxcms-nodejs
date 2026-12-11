@@ -49,7 +49,7 @@ const CASES = path.join(
   "lib",
   "plugins",
   "spec",
-  "core-plugins",
+  "optional-plugins",
   ASTRO,
   "tests",
   "cases",
