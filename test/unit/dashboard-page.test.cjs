@@ -16,6 +16,7 @@ const path = require("node:path");
 
 const {
   stampDashboardBasePath,
+  stampDashboardBaseHref,
   ROOT_MARKER,
 } = require("../../src/lib/dashboardBasePath.js");
 
@@ -63,6 +64,54 @@ test("the shipped dashboard page still has the element this stamps", () => {
     "utf8",
   );
   assert.equal(page.split(ROOT_MARKER).length - 1, 1);
+});
+
+// The page used to work out its <base> from the address bar, so a mistyped
+// deeper path (/sites/<name>/ for /_sites/<name>/) sent every relative script
+// under that path and the page sat on "Loading..." instead of showing its 404
+// view. The server writes a fixed <base>, as haxcms-php's index.php does.
+const BASE_PAGE =
+  '<head><script type="text/javascript">\n      document.write("<base href=\'" + document.location.pathname.replace(\'index.html\', \'\') + "\' />");\n    </script><link href="./x.js"></head>';
+
+test("the dashboard page gets a fixed base at the web root", () => {
+  assert.equal(
+    stampDashboardBaseHref(BASE_PAGE, "/"),
+    '<head><base href="/" /><link href="./x.js"></head>',
+  );
+  assert.equal(
+    stampDashboardBaseHref(BASE_PAGE, undefined),
+    '<head><base href="/" /><link href="./x.js"></head>',
+  );
+});
+
+test("the dashboard page gets a fixed base under a path", () => {
+  assert.equal(
+    stampDashboardBaseHref(BASE_PAGE, "hax"),
+    '<head><base href="/hax/" /><link href="./x.js"></head>',
+  );
+});
+
+test("the fixed base cannot break out of the attribute", () => {
+  const stamped = stampDashboardBaseHref(BASE_PAGE, '/a"><script>x</script>/');
+  assert.equal(stamped.indexOf("<script>x"), -1);
+  assert.ok(stamped.indexOf("&quot;&gt;&lt;script&gt;") !== -1);
+});
+
+test("a page without the address-bar base script is left alone", () => {
+  const site = "<head><base href='/s/' /></head>";
+  assert.equal(stampDashboardBaseHref(site, "/hax/"), site);
+});
+
+test("the shipped dashboard page still has the base script this replaces", () => {
+  // if the page changes how it sets <base>, replacing would silently do
+  // nothing and mistyped paths would hang on "Loading..." again
+  const page = fs.readFileSync(
+    path.join(__dirname, "..", "..", "src", "public", "index.html"),
+    "utf8",
+  );
+  const stamped = stampDashboardBaseHref(page, "/");
+  assert.equal(stamped.indexOf("document.location.pathname"), -1);
+  assert.equal(stamped.split('<base href="/" />').length - 1, 1);
 });
 
 test("the dashboard page loads its connection settings before anything can start app-hax", () => {
