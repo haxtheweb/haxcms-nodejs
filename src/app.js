@@ -84,6 +84,7 @@ const {
 } = require("./lib/indexMarkup.js");
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
+const pluginRender = require("./lib/plugins/pluginRender.js");
 const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
 const {
   stampDashboardBasePath,
@@ -4766,7 +4767,26 @@ async function renderDynamicSiteIndexResponse(
   } else if (pageMiss) {
     pageContent = getPageMissShellMarkup();
   }
-  indexFile = replaceSiteBuilderContent(indexFile, pageContent);
+  // the site's plugins render with core (haxcms-plugins spec/06, lib/plugins/pluginRender.js): they may change the
+  // page content and add to head and body; a page miss or the site shell with no page runs no plugin
+  const rendered =
+    item && !pageMiss
+      ? await pluginRender.start(site, {
+          item,
+          content: pageContent,
+          mode: "dynamic",
+        })
+      : null;
+  if (rendered && typeof rendered.respond === "string") {
+    return rendered.respond;
+  }
+  indexFile = replaceSiteBuilderContent(
+    indexFile,
+    rendered ? rendered.content : pageContent,
+  );
+  if (rendered) {
+    indexFile = await rendered.finish(indexFile);
+  }
   // a page below the root folder (/menu/specials) points its "./" preload
   // hints at the site root, or the preload scanner fetches them from the
   // page's folder before the <base> exists
