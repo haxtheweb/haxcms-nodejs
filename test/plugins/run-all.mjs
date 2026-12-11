@@ -3,7 +3,7 @@
 // Runs the spec's conformance cases, then every core and contrib plugin's own tests, against real HAXcms storage
 // through test/plugins/haxcms-adapter.mjs (Node runtime only; PHP plugins are haxcms-php's job).
 //   npm run test:plugins            all of it
-//   npm run test:plugins -- example   one plugin (folder name under core-plugins/, contrib-plugins/ or conformance/reference/)
+//   npm run test:plugins -- example   one plugin (folder name under optional-plugins/, core-plugins/ or conformance/reference/)
 import { spawnSync } from "node:child_process";
 import { readdirSync, existsSync, mkdtempSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -32,7 +32,7 @@ if (!only && !run([join(spec, "conformance", "run.mjs"), "--backend", adapter]))
 // every plugin folder the spec checkout has (its base branch has conformance/reference/ only)
 for (const tier of [
   "core-plugins",
-  "contrib-plugins",
+  "optional-plugins",
   "conformance/reference",
 ]) {
   if (!existsSync(join(spec, tier))) continue;

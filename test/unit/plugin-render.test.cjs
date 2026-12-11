@@ -2,7 +2,7 @@
 
 // The plugins this backend ships and the render pipeline over real page output (haxcms-plugins spec/03, spec/06).
 // Runs in a temp HAXcms root with the real plugin spec copy (src/lib/plugins/spec) and no HAXCMS_PLUGIN_DIRS:
-//   - the contrib plugins the copy carries are installed and available, off until enabled (spec/03)
+//   - the optional plugins the copy carries are installed and available, off until enabled (spec/03)
 //   - a <root>/_plugins copy of a shipped plugin replaces it
 //   - with a site's plugins enabled, static publish runs the render hooks: google-analytics adds its consent-gated
 //     loader to the head and asks with hax-consent-gate before </body>; glossary explains a term in the content
@@ -136,7 +136,7 @@ test.before(async () => {
   pluginSystem.reset();
 });
 
-test("the contrib plugins the spec copy carries are installed and available, off until enabled", async () => {
+test("the optional plugins the spec copy carries are installed and available, off until enabled", async () => {
   const shipped = fs.readdirSync(
     path.join(
       __dirname,
@@ -146,17 +146,22 @@ test("the contrib plugins the spec copy carries are installed and available, off
       "lib",
       "plugins",
       "spec",
-      "contrib-plugins",
+      "optional-plugins",
     ),
   );
   assert.ok(
     shipped.includes("google-analytics"),
-    "the copy carries contrib plugins",
+    "the copy carries optional plugins",
   );
   for (const id of ["google-analytics", "feeds", "glossary", "youtube"]) {
     const p = await entry(site, id);
     assert.ok(p, id + " is installed");
     assert.equal(p.status, "available", id + " is off until enabled");
+    assert.equal(
+      p.tier,
+      "system-optional",
+      id + " is a shipped optional plugin",
+    );
   }
   assert.equal(
     await pluginSystem.listening(site),
@@ -174,7 +179,7 @@ test("a <root>/_plugins copy of a shipped plugin replaces it", async () => {
     "lib",
     "plugins",
     "spec",
-    "contrib-plugins",
+    "optional-plugins",
     "feeds",
   );
   const installed = path.join(runtimeRoot, "_plugins", "feeds");
@@ -191,6 +196,11 @@ test("a <root>/_plugins copy of a shipped plugin replaces it", async () => {
     const p = await entry(site, "feeds");
     assert.ok(p, "feeds is installed");
     assert.equal(p.version, "9.9.9", "the installed copy, not the shipped one");
+    assert.equal(
+      p.tier,
+      "system-contrib",
+      "an installed copy is system contrib",
+    );
   } finally {
     fs.removeSync(path.join(runtimeRoot, "_plugins"));
     pluginSystem.reset();

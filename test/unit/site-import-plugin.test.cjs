@@ -41,7 +41,7 @@ function hugoZip() {
     fs.readFileSync(
       path.join(
         spec,
-        "core-plugins",
+        "optional-plugins",
         "importer-hugo",
         "tests",
         "cases",
