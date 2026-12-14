@@ -1,8 +1,8 @@
 # Accessibility Statement — haxtheweb/haxcms-nodejs
 
-**Last updated:** November 2026  
+**Last updated:** December 2026  
 **Contact:** hax@psu.edu  
-**Standard:** WCAG 2.1 AA (with WCAG 2.0 AA baseline)
+**Standard:** WCAG 2.2 AA (since December 2026; previously WCAG 2.1 AA)
 
 ## Our Commitment
 
@@ -15,12 +15,13 @@
 
 ## What we do
 
-- The end-to-end suite (`test/e2e`) drives the real dashboard and editor in a headless browser; 12 of its 36 files also run axe on the screens they open (create site, edit content, outline operations, page management, revisions, alt-text reports, SEO output and more).
+- The end-to-end suite (`test/e2e`) drives the real dashboard and editor in a headless browser; 27 of its 41 files also run axe (WCAG 2.0 / 2.1 / 2.2 A and AA, target size included) on the screens they open (create site, edit content, outline operations, page management, revisions, alt-text reports, SEO output and more). All 27 came back clean when the checks moved to 2.2 ([haxtheweb/issues#3522](https://github.com/haxtheweb/issues/issues/3522)).
 - Behavior is kept identical with [`haxcms-php`](https://github.com/haxtheweb/haxcms-php), so a site is equally accessible on either backend.
 
 ## Known Limitations
 
-- **The axe checks in the end-to-end suite report but do not block.** Critical or serious findings are logged, and the e2e job is `continue-on-error`, so a regression shows in the run without failing it.
+- **Most axe checks in the end-to-end suite report but do not block.** The e2e job runs on every pull request, but only the alt-text reports screen (`alt-save-reports`) fails the run on a finding; the rest log critical and serious findings without failing.
+- **The new WCAG 2.2 criteria no tool can check** (focus not obscured, dragging movements, consistent help, redundant entry, accessible authentication) have not had a recorded manual review of the server output. The dashboard and editor are covered by the [webcomponents statement](https://github.com/haxtheweb/webcomponents/blob/master/ACCESSIBILITY-STATEMENT.md).
 - **Screen reader testing of the server output has not been recorded.** Reports from NVDA, JAWS, VoiceOver and TalkBack users are welcome.
 
 ## How You Can Help
