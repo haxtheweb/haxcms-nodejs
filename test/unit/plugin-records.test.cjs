@@ -150,3 +150,24 @@ test("PR-10 files in the records folder that are not plugin records are not list
   await records.markEnabled(configDir, null, "logging", { version: "1" });
   assert.deepEqual(Object.keys(records.all(configDir, null)), ["logging"]);
 });
+
+test("PR-11 enable choices stay on the record for the disable hooks, and go with the disable", async (t) => {
+  // haxcms-plugins spec/03 (enable choices); the same as haxcms-php testPR11
+  const { configDir, site } = setup(t);
+  await records.markEnabled(configDir, site, "remix-button", {
+    version: "0.1.0",
+    options: { region: "footerSecondary" },
+  });
+  assert.deepEqual(records.optionsOf(configDir, site, "remix-button"), {
+    region: "footerSecondary",
+  });
+  await records.markDisabled(configDir, site, "remix-button");
+  assert.equal(records.optionsOf(configDir, site, "remix-button"), null);
+  // enabling again without choices leaves none behind
+  await records.markEnabled(configDir, null, "logging", {
+    version: "1",
+    options: { a: true },
+  });
+  await records.markEnabled(configDir, null, "logging", { version: "1" });
+  assert.equal(records.optionsOf(configDir, null, "logging"), null);
+});
