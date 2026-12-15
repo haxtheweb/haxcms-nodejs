@@ -986,9 +986,57 @@ async function entryOf(site, id, opts) {
   return (await registry(site, opts)).find((e) => e.id === id) || null;
 }
 
+// a set of enable choices from a request: a plain object, or nothing
+const choicesFrom = (v) =>
+  v && typeof v === "object" && !Array.isArray(v) ? v : undefined;
+
+/**
+ * Turn a plugin with everySite on for every site, site by site (spec/03, Every site), the same as
+ * `hax plugin enable <id> --all-sites`: each site runs its own lifecycle hooks with its own choices and can turn it
+ * off again. Answers with the system registry entry (its sites: where it is on) and siteResults, each site's result.
+ */
+async function enableEverySite(id, p, opts) {
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  if (!p.manifest || p.manifest.everySite !== true) {
+    return { status: 409, body: { error: refusals.notEverySite } };
+  }
+  // required lazily: HAXCMS.js requires the modules that require this one
+  const { HAXCMS } = require("../HAXCMS.js");
+  const base = path.join(haxRootOf(opts.root), opts.sitesDirectory || "_sites");
+  const names = fs.existsSync(base) ? fs.readdirSync(base).sort() : [];
+  const siteResults = [];
+  for (const name of names) {
+    if (!readJson(path.join(base, name, "site.json"), null)) {
+      continue;
+    }
+    const site = await HAXCMS.loadSite(name);
+    if (!site || !site.manifest) {
+      continue;
+    }
+    const r = await enable(site, id, {
+      ...opts,
+      everySite: false,
+    });
+    siteResults.push({
+      site: name,
+      status: r.status,
+      ...(r.status !== 200 && r.body && r.body.error
+        ? { error: r.body.error }
+        : {}),
+    });
+  }
+  return {
+    status: 200,
+    // the entry's sites lists where it is on now; siteResults says how each site's enable went
+    body: { ...(await entryOf(null, id, opts)), siteResults },
+  };
+}
+
 /**
  * Enable a plugin for the system (site null) or for one site. Runs the engine's enable (install hooks on a first
  * enable, plugin.before.enable, requirements) and writes the registry file only when that succeeded.
+ * opts.options are its enable choices (spec/03): checked by the engine (400 when refused), kept on its record and
+ * answered back. opts.everySite on a system enable turns it on site by site instead (enableEverySite).
  * Returns { status, body }.
  */
 async function enable(site, id, opts = {}) {
@@ -1005,6 +1053,9 @@ async function enable(site, id, opts = {}) {
   if (!p) {
     return { status: 404, body: { error: refusals.notInstalled } };
   }
+  if (!site && opts.everySite === true) {
+    return enableEverySite(id, p, opts);
+  }
   if (site) {
     // install and enable hooks may read the site's records, which are not read while nothing is active
     h.hydrate();
@@ -1013,22 +1064,31 @@ async function enable(site, id, opts = {}) {
     // already on for every site: nothing to record for this one
     return { status: 200, body: await entryOf(site, id, opts) };
   }
-  const r =
-    p.status === "active" || p.status === "inactive"
-      ? { status: 200 }
-      : await h.enable(id);
+  // already on: nothing runs again, and the choices it was turned on with stay (choosing again is off and on)
+  const already = p.status === "active" || p.status === "inactive";
+  const r = already
+    ? { status: 200 }
+    : await h.enable(id, { options: choicesFrom(opts.options) });
   if (r.status !== 200) {
     return r;
   }
+  const options = already
+    ? records.optionsOf(configDirOf(opts.root), site, id)
+    : (r.body && r.body.options) || null;
   await records.markEnabled(configDirOf(opts.root), site, id, {
     version: p.manifest.version,
     by: opts.user && opts.user.name ? opts.user.name : "",
+    options,
   });
   if (!site) {
     // every site's engine has to see the new system list
     reset();
   }
-  return { status: 200, body: await entryOf(site, id, opts) };
+  const entry = await entryOf(site, id, opts);
+  return {
+    status: 200,
+    body: options && entry ? { ...entry, options } : entry,
+  };
 }
 
 /** Disable a plugin for the system or for one site. Refusals come from the engine (required, dependents). */
@@ -1049,7 +1109,10 @@ async function disable(site, id, opts = {}) {
   if (site && system.enabled.includes(id)) {
     return { status: 409, body: { error: refusals.systemEnabled } };
   }
-  const r = await h.disable(id);
+  // its disable hooks get back the choices it was turned on with, so they can undo what those set up
+  const r = await h.disable(id, {
+    options: records.optionsOf(configDirOf(opts.root), site, id),
+  });
   if (r.status !== 200) {
     return r;
   }

@@ -150,3 +150,25 @@ test("PR-10 files in the records folder that are not plugin records are not list
   await records.markEnabled(configDir, null, "logging", { version: "1" });
   assert.deepEqual(Object.keys(records.all(configDir, null)), ["logging"]);
 });
+
+test("PR-11 a record keeps the enable choices it was turned on with; disable clears them, settings stay", async (t) => {
+  const { configDir, site } = setup(t);
+  await records.markEnabled(configDir, site, "remix-button", {
+    version: "0.1.0",
+    options: { region: "footerSecondary" },
+  });
+  assert.deepEqual(records.optionsOf(configDir, site, "remix-button"), {
+    region: "footerSecondary",
+  });
+  await records.saveSettings(configDir, site, "remix-button", { a: "b" });
+  await records.markDisabled(configDir, site, "remix-button");
+  assert.equal(records.optionsOf(configDir, site, "remix-button"), null);
+  assert.deepEqual(records.settingsOf(configDir, site, "remix-button"), {
+    a: "b",
+  });
+  // enabled again with no choices: none on the record
+  await records.markEnabled(configDir, site, "remix-button", {
+    version: "0.1.0",
+  });
+  assert.equal(records.optionsOf(configDir, site, "remix-button"), null);
+});

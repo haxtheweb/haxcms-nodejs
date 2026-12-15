@@ -10,7 +10,7 @@
 //
 // Invariants:
 // - a plugin's record is one config document per plugin machine name:
-//   { enabled, version, enabledAt, by, settings }. The system's is at system
+//   { enabled, version, enabledAt, by, settings, options }. The system's is at system
 //   scope (<systemConfig>/plugins/<id>.json), a site's at siteData scope
 //   (<systemConfig>/siteData/<site uuid>/plugins/<id>.json). Nothing about
 //   which plugins a site uses or how they are set is written in the site
@@ -124,18 +124,44 @@ async function change(configDir, site, id, next) {
   );
 }
 
-/** Record that a plugin was enabled in a scope (its settings are kept). */
-function markEnabled(configDir, site, id, { version = "", by = "" } = {}) {
+/**
+ * Record that a plugin was enabled in a scope (its settings are kept). `options` are the enable choices it was
+ * turned on with (spec/03, Enable choices), kept so its disable hooks get them back; none leaves none on the record.
+ */
+function markEnabled(
+  configDir,
+  site,
+  id,
+  { version = "", by = "", options = null } = {},
+) {
   return change(configDir, site, id, (doc) => {
     doc.enabled = true;
     doc.version = String(version || "");
     doc.enabledAt = new Date().toISOString();
     doc.by = String(by || "");
+    if (isChoices(options) && Object.keys(options).length) {
+      doc.options = { ...options };
+    } else {
+      delete doc.options;
+    }
     return doc;
   });
 }
 
-/** Record that a plugin was disabled in a scope. Its settings stay, so enabling it again finds them. */
+const isChoices = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** The enable choices a plugin was turned on with in a scope, or null. */
+function optionsOf(configDir, site, id) {
+  const doc = read(configDir, site, id);
+  return doc && isChoices(doc.options) && Object.keys(doc.options).length
+    ? doc.options
+    : null;
+}
+
+/**
+ * Record that a plugin was disabled in a scope. Its settings stay, so enabling it again finds them; its enable
+ * choices go (choosing again means turning it off and on, spec/03).
+ */
 function markDisabled(configDir, site, id) {
   return change(configDir, site, id, (doc) => {
     const next = { enabled: false };
@@ -211,6 +237,7 @@ module.exports = {
   settingsOf,
   markEnabled,
   markDisabled,
+  optionsOf,
   saveSettings,
   secretsFile,
   siteDataDirectory,

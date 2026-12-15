@@ -494,9 +494,20 @@ function mountPluginRoutes(app, deps) {
       if (!allowed) {
         return refuse(res, 401, "access denied");
       }
+      // an enable may carry the plugin's enable choices, and a system enable everySite (spec/03)
+      const body =
+        req.body && typeof req.body === "object" && !Array.isArray(req.body)
+          ? req.body
+          : {};
       const r = await pluginSystem[action](site, String(req.params.plugin), {
         user: userOf(auth),
         sitesDirectory: deps.sitesDirectory,
+        ...(action === "enable"
+          ? {
+              options: body.options,
+              everySite: scope === "system" && body.everySite === true,
+            }
+          : {}),
       });
       if (r.status !== 200) {
         const body = r.body || {};

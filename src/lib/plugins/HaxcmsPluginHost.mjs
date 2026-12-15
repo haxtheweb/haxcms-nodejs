@@ -45,6 +45,8 @@ import markdownImport from "../markdownImport.js";
 import sanitizeContent from "../sanitizeContent.js";
 import pathConfinement from "../pathConfinement.js";
 import siteTrash from "../siteTrash.js";
+import EntityRegistry from "../EntityRegistry.js";
+import JosIndexStorage from "../JosIndexStorage.js";
 import pluginRecords from "./pluginRecords.js";
 import traceRecorder from "./traceRecorder.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
@@ -275,6 +277,40 @@ export class HaxcmsPluginHost extends MemoryBackend {
     this.records.page = {};
     for (const it of m.items || [])
       this.records.page[it.id] = { ...clone(it), content: this.readPage(it) };
+    // region records (spec/13, region records): the site's own, from core's region storage
+    this.records.region = {};
+    const regions = this.regionStorage();
+    if (regions) {
+      for (const item of regions.readIndex("site")) {
+        const r = regions.get(item.id);
+        if (r) this.records.region[r.id] = clone(r);
+      }
+    }
+  }
+  /**
+   * Core's region storage for this site (entities.yaml `region`, a jos.index kept in the site's _config), so a
+   * plugin's region record is checked, sanitized and stored exactly like one saved by the region editor.
+   * Mirrors haxcms-php HAXCMSPluginHost::regionStorage.
+   */
+  regionStorage() {
+    if (this._regionStore === undefined) {
+      this._regionStore = null;
+      if (this.haxSite) {
+        const site = { siteDirectory: this.site.path, id: this.site.id };
+        const definition = new EntityRegistry(site).getDefinition("region");
+        if (definition)
+          this._regionStore = new JosIndexStorage(definition, { site });
+      }
+    }
+    return this._regionStore;
+  }
+  /** The files a region record lives in (the index and its content), for transaction snapshots and traces. */
+  regionFiles(id) {
+    const config = join(this.site.path, "_config");
+    return [
+      join(config, "entities", "regions.json"),
+      join(config, "regions", `${id}.html`),
+    ];
   }
   // re-read site.json and the page files: records are what is on disk, not what was last held in memory
   // (conformance `reload` step, spec/13 section 9)
@@ -417,10 +453,32 @@ export class HaxcmsPluginHost extends MemoryBackend {
       if (record.description !== undefined) m.description = record.description;
       if (record.metadata) m.metadata = clone(record.metadata);
       return this.saveManifest();
+    } else if (type === "region") {
+      return this.writeRegion(record);
     }
+  }
+  // Security (SEC-SANITIZE): core's region storage checks the record and sanitizes its content like page content;
+  // the engine's copy becomes what was stored
+  async writeRegion(record) {
+    const regions = this.regionStorage();
+    if (!regions) throw new Error("this site has no region storage");
+    const files = this.regionFiles(record.id);
+    for (const full of files) this.rememberFile(full);
+    this.records.region[record.id] = clone(await regions.put(record));
+    for (const full of files) this.traceFile("write", full);
   }
   async deleteEntity(type, id) {
     const r = await super.deleteEntity(type, id);
+    if (r.deleted && type === "region" && this.haxSite) {
+      const regions = this.regionStorage();
+      if (regions) {
+        const files = this.regionFiles(id);
+        for (const full of files) this.rememberFile(full);
+        await regions.remove(id);
+        this.traceFile("write", files[0]);
+        this.traceFile("delete", files[1]);
+      }
+    }
     if (r.deleted && type === "page" && this.haxSite) {
       const m = this.haxSite.manifest;
       const items = m.items || [];
