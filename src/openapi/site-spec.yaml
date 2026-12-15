@@ -6398,9 +6398,9 @@ components:
             oneOf:
               - type: boolean
               - type: string
-        sites:
+        siteResults:
           type: array
-          description: With everySite on a system enable, each site's result
+          description: With everySite on a system enable, each site's result (sites lists the sites it is on for)
           items:
             type: object
             properties:

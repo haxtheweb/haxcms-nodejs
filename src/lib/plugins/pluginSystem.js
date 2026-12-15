@@ -993,7 +993,7 @@ const choicesFrom = (v) =>
 /**
  * Turn a plugin with everySite on for every site, site by site (spec/03, Every site), the same as
  * `hax plugin enable <id> --all-sites`: each site runs its own lifecycle hooks with its own choices and can turn it
- * off again. Answers with the system registry entry and each site's result.
+ * off again. Answers with the system registry entry (its sites: where it is on) and siteResults, each site's result.
  */
 async function enableEverySite(id, p, opts) {
   const refusals = (await engine()).REGISTRY_REFUSALS;
@@ -1004,7 +1004,7 @@ async function enableEverySite(id, p, opts) {
   const { HAXCMS } = require("../HAXCMS.js");
   const base = path.join(haxRootOf(opts.root), opts.sitesDirectory || "_sites");
   const names = fs.existsSync(base) ? fs.readdirSync(base).sort() : [];
-  const sites = [];
+  const siteResults = [];
   for (const name of names) {
     if (!readJson(path.join(base, name, "site.json"), null)) {
       continue;
@@ -1017,7 +1017,7 @@ async function enableEverySite(id, p, opts) {
       ...opts,
       everySite: false,
     });
-    sites.push({
+    siteResults.push({
       site: name,
       status: r.status,
       ...(r.status !== 200 && r.body && r.body.error
@@ -1027,7 +1027,8 @@ async function enableEverySite(id, p, opts) {
   }
   return {
     status: 200,
-    body: { ...(await entryOf(null, id, opts)), sites },
+    // the entry's sites lists where it is on now; siteResults says how each site's enable went
+    body: { ...(await entryOf(null, id, opts)), siteResults },
   };
 }
 

@@ -147,8 +147,12 @@ test("everySite on a system enable turns it on site by site; a plugin without ev
   });
   assert.equal(r.status, 200, JSON.stringify(r));
   for (const name of ["every-a", "every-b"]) {
-    const row = r.body.sites.find((s) => s.site === name);
-    assert.ok(row && row.status === 200, JSON.stringify(r.body.sites));
+    const row = r.body.siteResults.find((s) => s.site === name);
+    assert.ok(row && row.status === 200, JSON.stringify(r.body.siteResults));
+    assert.ok(
+      r.body.sites.includes(name),
+      "the entry lists the site it is on for",
+    );
   }
   for (const site of [a, b]) {
     assert.deepEqual(
