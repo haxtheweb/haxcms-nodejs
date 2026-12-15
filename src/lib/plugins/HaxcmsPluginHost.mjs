@@ -45,6 +45,7 @@ import markdownImport from "../markdownImport.js";
 import sanitizeContent from "../sanitizeContent.js";
 import pathConfinement from "../pathConfinement.js";
 import siteTrash from "../siteTrash.js";
+import regions from "../regions.js";
 import pluginRecords from "./pluginRecords.js";
 import traceRecorder from "./traceRecorder.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
@@ -275,6 +276,15 @@ export class HaxcmsPluginHost extends MemoryBackend {
     this.records.page = {};
     for (const it of m.items || [])
       this.records.page[it.id] = { ...clone(it), content: this.readPage(it) };
+    // region records come from core's region storage (spec/13, region records)
+    this.records.region = {};
+    const storage = regions.siteRegionStorage(this.haxSite);
+    if (storage) {
+      for (const item of storage.readIndex("site")) {
+        const full = storage.get(item.id, { scope: "site" });
+        if (full) this.records.region[item.id] = full;
+      }
+    }
   }
   // re-read site.json and the page files: records are what is on disk, not what was last held in memory
   // (conformance `reload` step, spec/13 section 9)
@@ -368,12 +378,22 @@ export class HaxcmsPluginHost extends MemoryBackend {
       return "";
     }
   }
+  async load(dirs, opts = {}) {
+    const r = await super.load(dirs, opts);
+    await Promise.all(this.regionSeeds || []);
+    this.regionSeeds = [];
+    return r;
+  }
   // seeding (tests and conformance cases) goes through the same write path as saves
   seed(records = {}) {
     super.seed(records);
     if (records.site) this.writeToDisk("site", this.records.site[this.site.id]);
     for (const r of Object.values(this.records.page || {}))
       this.writeToDisk("page", r);
+    // region records are written through the region storage, which is asynchronous; load waits for them
+    this.regionSeeds = Object.values(this.records.region || {}).map((r) =>
+      this.saveRegion(r),
+    );
   }
   // called by the engine after the before hooks accepted a save
   writeToDisk(type, record) {
@@ -412,6 +432,10 @@ export class HaxcmsPluginHost extends MemoryBackend {
       this.writeFile(full, content);
       this.records.page[record.id] = { ...clone(item), content };
       return this.saveManifest();
+    } else if (type === "region") {
+      // Security (SEC-SANITIZE): a plugin's region save goes through core's region storage, which checks its fields
+      // and sanitizes its content like page content; what is kept is what the storage wrote.
+      return this.saveRegion(record);
     } else if (type === "site") {
       if (record.title !== undefined) m.title = record.title;
       if (record.description !== undefined) m.description = record.description;
@@ -419,8 +443,36 @@ export class HaxcmsPluginHost extends MemoryBackend {
       return this.saveManifest();
     }
   }
+  async saveRegion(record) {
+    const storage = regions.siteRegionStorage(this.haxSite);
+    if (!storage) {
+      this.hydrate();
+      throw new Error("this site has no region storage");
+    }
+    try {
+      const saved = await storage.put(
+        {
+          id: record.id,
+          title: record.title,
+          ...(record.order !== undefined ? { order: record.order } : {}),
+          metadata: clone(record.metadata),
+          content: typeof record.content === "string" ? record.content : "",
+        },
+        { scope: "site" },
+      );
+      (this.records.region ||= {})[record.id] = saved;
+    } catch (e) {
+      this.hydrate();
+      throw e;
+    }
+  }
   async deleteEntity(type, id) {
     const r = await super.deleteEntity(type, id);
+    if (r.deleted && type === "region" && this.haxSite) {
+      const storage = regions.siteRegionStorage(this.haxSite);
+      if (storage) await storage.remove(id, { scope: "site" });
+      return r;
+    }
     if (r.deleted && type === "page" && this.haxSite) {
       const m = this.haxSite.manifest;
       const items = m.items || [];

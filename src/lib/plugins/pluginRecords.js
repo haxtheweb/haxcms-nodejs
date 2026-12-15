@@ -125,14 +125,36 @@ async function change(configDir, site, id, next) {
 }
 
 /** Record that a plugin was enabled in a scope (its settings are kept). */
-function markEnabled(configDir, site, id, { version = "", by = "" } = {}) {
+function markEnabled(
+  configDir,
+  site,
+  id,
+  { version = "", by = "", options = null } = {},
+) {
   return change(configDir, site, id, (doc) => {
     doc.enabled = true;
     doc.version = String(version || "");
     doc.enabledAt = new Date().toISOString();
     doc.by = String(by || "");
+    // the enable choices it was turned on with (haxcms-plugins spec/03), handed back to its disable hooks
+    if (options && typeof options === "object" && Object.keys(options).length) {
+      doc.options = options;
+    } else {
+      delete doc.options;
+    }
     return doc;
   });
+}
+
+/** The enable choices a plugin was turned on with in a scope, or null. */
+function optionsOf(configDir, site, id) {
+  const doc = read(configDir, site, id);
+  return doc &&
+    doc.options &&
+    typeof doc.options === "object" &&
+    !Array.isArray(doc.options)
+    ? doc.options
+    : null;
 }
 
 /** Record that a plugin was disabled in a scope. Its settings stay, so enabling it again finds them. */
@@ -211,6 +233,7 @@ module.exports = {
   settingsOf,
   markEnabled,
   markDisabled,
+  optionsOf,
   saveSettings,
   secretsFile,
   siteDataDirectory,

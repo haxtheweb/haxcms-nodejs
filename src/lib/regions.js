@@ -372,7 +372,29 @@ function siteRegionRecords(site) {
   }
 }
 
+/**
+ * The site's region storage, for plugins that write region records through
+ * ctx.entities (haxcms-plugins spec/13, region records), or null when the
+ * site has no region entity. Every write goes through this storage, so a
+ * plugin's region keeps the same rules as one the editor saves: its fields
+ * are checked and its content is sanitized like page content.
+ */
+function siteRegionStorage(site) {
+  try {
+    const EntityRegistry = require("./EntityRegistry.js");
+    const JosIndexStorage = require("./JosIndexStorage.js");
+    const definition = new EntityRegistry(site).getDefinition("region");
+    if (!definition || !definition.isEnabled()) {
+      return null;
+    }
+    return new JosIndexStorage(definition, { site });
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
+  siteRegionStorage,
   moveSitePageRegions,
   siteRegionRecords,
   regionsForPage,

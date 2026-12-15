@@ -1000,6 +1000,9 @@ async function enable(site, id, opts = {}) {
   if (system.blocked.includes(id)) {
     return { status: 409, body: { error: refusals.blocked } };
   }
+  if (!site && opts.everySite === true) {
+    return enableEverySite(id, opts);
+  }
   const h = site ? await host(site, opts) : await systemHost(opts);
   const p = h && h.get(id);
   if (!p) {
@@ -1016,19 +1019,66 @@ async function enable(site, id, opts = {}) {
   const r =
     p.status === "active" || p.status === "inactive"
       ? { status: 200 }
-      : await h.enable(id);
+      : await h.enable(id, { options: opts.options });
   if (r.status !== 200) {
     return r;
   }
   await records.markEnabled(configDirOf(opts.root), site, id, {
     version: p.manifest.version,
     by: opts.user && opts.user.name ? opts.user.name : "",
+    options: r.body && r.body.options ? r.body.options : null,
   });
   if (!site) {
     // every site's engine has to see the new system list
     reset();
   }
   return { status: 200, body: await entryOf(site, id, opts) };
+}
+
+/**
+ * Turn a plugin with everySite on for every site instead of the system (spec/03, Every site): site by site, so each
+ * site runs its own hooks and can turn it off again, the same as hax plugin enable <id> --all-sites. Answers 409 for a
+ * plugin without everySite, and otherwise lists each site's result; a site that refuses does not stop the others.
+ */
+async function enableEverySite(id, opts = {}) {
+  const refusals = (await engine()).REGISTRY_REFUSALS;
+  const h = await systemHost(opts);
+  const p = h && h.get(id);
+  if (!p) {
+    return { status: 404, body: { error: refusals.notInstalled } };
+  }
+  if (p.manifest.everySite !== true) {
+    return { status: 409, body: { error: refusals.notEverySite } };
+  }
+  const { HAXCMS } = require("../HAXCMS.js");
+  const root = haxRootOf(opts.root);
+  const base = path.join(root, opts.sitesDirectory || HAXCMS.sitesDirectory);
+  const sites = [];
+  const names = fs.existsSync(base) ? fs.readdirSync(base).sort() : [];
+  for (const name of names) {
+    if (!fs.existsSync(path.join(base, name, "site.json"))) {
+      continue;
+    }
+    let site = null;
+    try {
+      site = await HAXCMS.loadSite(name);
+    } catch {
+      site = null;
+    }
+    if (!site || !site.manifest) {
+      sites.push({ site: name, status: 404 });
+      continue;
+    }
+    const r = await enable(site, id, { ...opts, everySite: false });
+    sites.push({
+      site: name,
+      status: r.status,
+      ...(r.status !== 200 && r.body && r.body.error
+        ? { error: r.body.error }
+        : {}),
+    });
+  }
+  return { status: 200, body: { id, everySite: true, sites } };
 }
 
 /** Disable a plugin for the system or for one site. Refusals come from the engine (required, dependents). */
@@ -1049,7 +1099,10 @@ async function disable(site, id, opts = {}) {
   if (site && system.enabled.includes(id)) {
     return { status: 409, body: { error: refusals.systemEnabled } };
   }
-  const r = await h.disable(id);
+  // its disable hooks get back the choices it was enabled with, to undo what they set up (spec/03)
+  const r = await h.disable(id, {
+    options: records.optionsOf(configDirOf(opts.root), site, id),
+  });
   if (r.status !== 200) {
     return r;
   }
