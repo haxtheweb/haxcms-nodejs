@@ -436,6 +436,17 @@ async function saveManifest(req, res) {
         }
         if (
           typeof req.body["manifest"]["seo"][
+            "manifest-metadata-site-settings-pageCache"
+          ] !== "undefined"
+        ) {
+          site.manifest.metadata.site.settings.pageCache = settingBoolean(
+            req.body["manifest"]["seo"][
+              "manifest-metadata-site-settings-pageCache"
+            ],
+          );
+        }
+        if (
+          typeof req.body["manifest"]["seo"][
             "manifest-metadata-site-settings-gaID"
           ] !== "undefined"
         ) {
@@ -560,6 +571,7 @@ function isScopedDetailsManifestPayload(body) {
     typeof body["homePageId"] !== "undefined" ||
     typeof body["sw"] !== "undefined" ||
     typeof body["forceUpgrade"] !== "undefined" ||
+    typeof body["pageCache"] !== "undefined" ||
     (hasSitePayload &&
       (typeof manifestSite["manifest-title"] !== "undefined" ||
         typeof manifestSite["manifest-metadata-site-homePageId"] !==
@@ -568,6 +580,8 @@ function isScopedDetailsManifestPayload(body) {
       (typeof manifestSeo["manifest-metadata-site-settings-sw"] !==
         "undefined" ||
         typeof manifestSeo["manifest-metadata-site-settings-forceUpgrade"] !==
+          "undefined" ||
+        typeof manifestSeo["manifest-metadata-site-settings-pageCache"] !==
           "undefined"));
   if (!hasDetailsFields) {
     return false;
@@ -647,6 +661,21 @@ async function saveScopedDetailsPayload(site, body) {
   if (typeof forceUpgradeValue !== "undefined") {
     site.manifest.metadata.site.settings.forceUpgrade =
       settingBoolean(forceUpgradeValue);
+  }
+
+  // whether visitors' page loads may come from a page cache (haxcms-php lib/PageCache.php)
+  let pageCacheValue;
+  if (
+    typeof manifestSeo["manifest-metadata-site-settings-pageCache"] !==
+    "undefined"
+  ) {
+    pageCacheValue = manifestSeo["manifest-metadata-site-settings-pageCache"];
+  } else if (typeof body["pageCache"] !== "undefined") {
+    pageCacheValue = body["pageCache"];
+  }
+  if (typeof pageCacheValue !== "undefined") {
+    site.manifest.metadata.site.settings.pageCache =
+      settingBoolean(pageCacheValue);
   }
 
   stripPublicVersion(site.manifest);

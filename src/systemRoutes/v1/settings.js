@@ -1,29 +1,31 @@
-const generateAppStoreRoute = require('./routes/generateAppStore.js');
-const systemStatusRoute = require('./routes/systemStatus.js');
-const getApiKeysRoute = require('./routes/getApiKeys.js');
-const saveApiKeysRoute = require('./routes/saveApiKeys.js');
-const getMediaSettingsRoute = require('./routes/getMediaSettings.js');
-const saveMediaSettingsRoute = require('./routes/saveMediaSettings.js');
-const getLocalizationSettingsRoute = require('./routes/getLocalizationSettings.js');
-const saveLocalizationSettingsRoute = require('./routes/saveLocalizationSettings.js');
-const saveEnabledSkeletonsRoute = require('./routes/saveEnabledSkeletons.js');
-const schemaFileOperationRoute = require('./routes/schemaFileOperation.js');
-const saveEnabledThemesRoute = require('./routes/saveEnabledThemes.js');
-const saveEnabledBlocksRoute = require('./routes/saveEnabledBlocks.js');
-const systemBlocksListRoute = require('./routes/systemBlocksList.js');
-const skeletonsListRoute = require('./routes/skeletonsList.js');
-const getSkeletonRoute = require('./routes/getSkeleton.js');
-const themesListRoute = require('./routes/themesList.js');
-const languagesListRoute = require('./routes/languagesList.js');
-const getLanguageRoute = require('./routes/getLanguage.js');
-const languageTranslationsRoute = require('./routes/languageTranslations.js');
-const systemVersionRoute = require('./routes/systemVersion.js');
-const systemEntitiesRoute = require('./routes/systemEntities.js');
-const systemEntityRecordsRoute = require('./routes/systemEntityRecords.js');
-const systemSchemasRoute = require('./routes/systemSchemas.js');
+const generateAppStoreRoute = require("./routes/generateAppStore.js");
+const systemStatusRoute = require("./routes/systemStatus.js");
+const getApiKeysRoute = require("./routes/getApiKeys.js");
+const saveApiKeysRoute = require("./routes/saveApiKeys.js");
+const getMediaSettingsRoute = require("./routes/getMediaSettings.js");
+const saveMediaSettingsRoute = require("./routes/saveMediaSettings.js");
+const getLocalizationSettingsRoute = require("./routes/getLocalizationSettings.js");
+const saveLocalizationSettingsRoute = require("./routes/saveLocalizationSettings.js");
+const getPerformanceSettingsRoute = require("./routes/getPerformanceSettings.js");
+const savePerformanceSettingsRoute = require("./routes/savePerformanceSettings.js");
+const saveEnabledSkeletonsRoute = require("./routes/saveEnabledSkeletons.js");
+const schemaFileOperationRoute = require("./routes/schemaFileOperation.js");
+const saveEnabledThemesRoute = require("./routes/saveEnabledThemes.js");
+const saveEnabledBlocksRoute = require("./routes/saveEnabledBlocks.js");
+const systemBlocksListRoute = require("./routes/systemBlocksList.js");
+const skeletonsListRoute = require("./routes/skeletonsList.js");
+const getSkeletonRoute = require("./routes/getSkeleton.js");
+const themesListRoute = require("./routes/themesList.js");
+const languagesListRoute = require("./routes/languagesList.js");
+const getLanguageRoute = require("./routes/getLanguage.js");
+const languageTranslationsRoute = require("./routes/languageTranslations.js");
+const systemVersionRoute = require("./routes/systemVersion.js");
+const systemEntitiesRoute = require("./routes/systemEntities.js");
+const systemEntityRecordsRoute = require("./routes/systemEntityRecords.js");
+const systemSchemasRoute = require("./routes/systemSchemas.js");
 
 function ensureRequestQuery(req) {
-  if (!req.query || typeof req.query !== 'object') {
+  if (!req.query || typeof req.query !== "object") {
     req.query = {};
   }
   return req.query;
@@ -40,8 +42,8 @@ async function getApiKeys(req, res, next) {
   return getApiKeysRoute(req, res, next);
 }
 async function configurationApiKeys(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveApiKeysRoute(req, res, next);
   }
   return getApiKeysRoute(req, res, next);
@@ -55,8 +57,8 @@ async function getMediaSettings(req, res, next) {
   return getMediaSettingsRoute(req, res, next);
 }
 async function configurationMedia(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveMediaSettingsRoute(req, res, next);
   }
   return getMediaSettingsRoute(req, res, next);
@@ -70,8 +72,8 @@ async function getLocalizationSettings(req, res, next) {
   return getLocalizationSettingsRoute(req, res, next);
 }
 async function configurationLocalization(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveLocalizationSettingsRoute(req, res, next);
   }
   return getLocalizationSettingsRoute(req, res, next);
@@ -79,6 +81,21 @@ async function configurationLocalization(req, res, next) {
 
 async function saveLocalizationSettings(req, res, next) {
   return saveLocalizationSettingsRoute(req, res, next);
+}
+
+async function getPerformanceSettings(req, res, next) {
+  return getPerformanceSettingsRoute(req, res, next);
+}
+async function configurationPerformance(req, res, next) {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
+    return savePerformanceSettingsRoute(req, res, next);
+  }
+  return getPerformanceSettingsRoute(req, res, next);
+}
+
+async function savePerformanceSettings(req, res, next) {
+  return savePerformanceSettingsRoute(req, res, next);
 }
 
 async function saveEnabledSkeletons(req, res, next) {
@@ -102,8 +119,8 @@ async function systemBlocksList(req, res, next) {
 }
 
 async function configurationBlocks(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveEnabledBlocksRoute(req, res, next);
   }
   return systemBlocksListRoute(req, res, next);
@@ -114,8 +131,8 @@ async function skeletonsList(req, res, next) {
 }
 
 async function configurationSkeletons(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveEnabledSkeletonsRoute(req, res, next);
   }
   return skeletonsListRoute(req, res, next);
@@ -125,7 +142,7 @@ async function getSkeleton(req, res, next) {
   if (
     req &&
     req.params &&
-    Object.prototype.hasOwnProperty.call(req.params, 'name') &&
+    Object.prototype.hasOwnProperty.call(req.params, "name") &&
     req.params.name
   ) {
     const query = ensureRequestQuery(req);
@@ -136,7 +153,7 @@ async function getSkeleton(req, res, next) {
   if (
     req &&
     req.params &&
-    Object.prototype.hasOwnProperty.call(req.params, 'skeletonName') &&
+    Object.prototype.hasOwnProperty.call(req.params, "skeletonName") &&
     req.params.skeletonName
   ) {
     const query = ensureRequestQuery(req);
@@ -164,8 +181,8 @@ async function themesList(req, res, next) {
 }
 
 async function configurationThemes(req, res, next) {
-  const method = String(req.method || '').toUpperCase();
-  if (method === 'PATCH') {
+  const method = String(req.method || "").toUpperCase();
+  if (method === "PATCH") {
     return saveEnabledThemesRoute(req, res, next);
   }
   return themesListRoute(req, res, next);
@@ -215,6 +232,9 @@ module.exports = {
   getLocalizationSettings,
   configurationLocalization,
   saveLocalizationSettings,
+  getPerformanceSettings,
+  configurationPerformance,
+  savePerformanceSettings,
   saveEnabledSkeletons,
   schemaFileOperation,
   saveEnabledThemes,

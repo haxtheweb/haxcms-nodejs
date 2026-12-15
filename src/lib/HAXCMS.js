@@ -6686,6 +6686,7 @@ class HAXCMSClass {
             "manifest-metadata-site-settings-publishPagesOn": true,
             "manifest-metadata-site-settings-sw": null,
             "manifest-metadata-site-settings-forceUpgrade": null,
+            "manifest-metadata-site-settings-pageCache": null,
             "manifest-metadata-site-settings-gaID": null
           }
         }
