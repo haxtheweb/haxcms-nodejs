@@ -325,15 +325,33 @@ addRouteHandler(
 );
 addRouteHandler(
   SystemRoutesMap,
+  "get",
+  "configuration/performance",
+  settingsRoutes.configurationPerformance,
+);
+addRouteHandler(
+  SystemRoutesMap,
   "post",
   "configuration/localization",
   settingsRoutes.configurationLocalization,
 );
 addRouteHandler(
   SystemRoutesMap,
+  "post",
+  "configuration/performance",
+  settingsRoutes.configurationPerformance,
+);
+addRouteHandler(
+  SystemRoutesMap,
   "patch",
   "configuration/localization",
   settingsRoutes.configurationLocalization,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "patch",
+  "configuration/performance",
+  settingsRoutes.configurationPerformance,
 );
 addRouteHandler(
   SystemRoutesMap,
@@ -626,6 +644,7 @@ const SystemV1AdminRoutes = [
   "configuration/api-keys",
   "configuration/media",
   "configuration/localization",
+  "configuration/performance",
   "configuration/schema-files/operations",
   "themes",
   "languages",
