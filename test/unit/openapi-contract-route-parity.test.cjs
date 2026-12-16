@@ -70,7 +70,10 @@ function isPluginPath(specPath) {
 const SYSTEM_BASE = "/system/api/v1";
 // documented for cross-platform parity, implemented only by haxcms-php
 // (HAXiam-managed deployments); see its description in system-spec.yaml
-const PHP_ONLY_SYSTEM_OPERATIONS = ["post /system/api/v1/haxiamAddUserAccess"];
+const PHP_ONLY_SYSTEM_OPERATIONS = [
+  "post /system/api/v1/haxiamAddUserAccess",
+  "post /system/api/v1/haxiamListUserAccess",
+];
 
 const systemSpecRaw = fs.readFileSync(SYSTEM_SPEC_PATH, "utf8");
 const systemSpec = yaml.load(systemSpecRaw);

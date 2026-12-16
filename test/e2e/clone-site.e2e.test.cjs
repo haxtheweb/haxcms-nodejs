@@ -538,12 +538,9 @@ test(
       );
 
       // 11. The clone appears in the sites list after reload.
-      // NOTE: cloneSite.js does NOT update manifest.title (only metadata.site.name
-      // + id), so the clone card's visible heading is the same as the original.
-      // findSiteCard searches by textContent which matches the title, so it
-      // cannot distinguish the clone from the original. Instead, assert the
-      // clone is present in the GET /sites API response (the authoritative list
-      // source) by searching for the clone name in the response body.
+      // The clone's title is "<title> (copy)" (haxtheweb/issues#3540). Its
+      // presence is asserted from the GET /sites API response (the
+      // authoritative list source) by the clone's machine name.
       await t.test(
         "clone appears in sites list",
         { timeout: 120000 },

@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 const JWT = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
+const { stripTags } = require("./phpStrings.js");
 const { bootImportsMarkup } = require("./bootImports.js");
 const { viewTransitionsMarkup } = require("./viewTransitions.js");
 const GitPlus = require("./GitPlus.js");
@@ -860,6 +861,8 @@ class HAXCMSSite {
                 metadata: build.items[i]["metadata"]
                   ? build.items[i]["metadata"]
                   : null,
+                // a Kit's pages can start with their description
+                description: build.items[i]["description"],
               });
             }
           }
@@ -2040,7 +2043,7 @@ class HAXCMSSite {
     try {
       for (let i = 0; i < pageSchema.length; i++) {
         if (pageSchema[i]["template"] == "html") {
-          await this.addPage(
+          const addedPage = await this.addPage(
             pageSchema[i]["parent"],
             pageSchema[i]["title"],
             pageSchema[i]["template"],
@@ -2052,6 +2055,21 @@ class HAXCMSSite {
             pageSchema[i]["metadata"],
             bulk,
           );
+          // a starting page's description, as plain text (the same rule as
+          // the setDescription page operation); haxcms-php does the same
+          const description = pageSchema[i]["description"];
+          if (addedPage && typeof description === "string") {
+            // the outline holds its own copy of the page (validateItem)
+            const stored = this.manifest.items.find(
+              (item) => item && item.id === addedPage.id,
+            );
+            if (stored) {
+              stored.description = stripTags(description)
+                .replace(/\s+/g, " ")
+                .trim()
+                .substring(0, 500);
+            }
+          }
         } else {
           // undefined keeps addPage's own defaults, as the four-argument
           // call this replaces did

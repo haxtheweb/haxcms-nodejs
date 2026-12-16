@@ -233,6 +233,10 @@ function itemSnapshot(manifest, itemId) {
     parent: parentId === "" ? "" : displayValue(titles[parentId] || parentId),
     parentId: parentId,
     order: displayValue(item.order),
+    // for telling a real move from an order number shifted by a page
+    // added or removed beside it; not reported themselves
+    id: String(item.id),
+    siblings: siblingOrder(manifest, parentId),
   };
   for (let m = 0; m < METADATA_FIELDS.length; m++) {
     const field = METADATA_FIELDS[m];
@@ -250,6 +254,42 @@ function itemSnapshot(manifest, itemId) {
     }
   }
   return snapshot;
+}
+
+/**
+ * The ids under one parent ("" for the top level), in outline order.
+ */
+function siblingOrder(manifest, parentId) {
+  return manifest.items
+    .map((entry, index) => ({ entry, index }))
+    .filter(
+      ({ entry }) =>
+        entry &&
+        typeof entry === "object" &&
+        entry.id !== undefined &&
+        entry.id !== null &&
+        (entry.parent ? String(entry.parent) : "") === parentId,
+    )
+    .sort(
+      (a, b) =>
+        (parseInt(a.entry.order, 10) || 0) -
+          (parseInt(b.entry.order, 10) || 0) || a.index - b.index,
+    )
+    .map(({ entry }) => String(entry.id));
+}
+
+/**
+ * Whether a page kept its place among the siblings it had before and after
+ * (an order number that only shifted because a page was added or removed
+ * around it is not a move).
+ */
+function keptPlace(before, after, itemId) {
+  if (!Array.isArray(before) || !Array.isArray(after)) {
+    return false;
+  }
+  const shared = new Set(before.filter((id) => after.indexOf(id) !== -1));
+  const rank = (list) => list.filter((id) => shared.has(id)).indexOf(itemId);
+  return rank(before) !== -1 && rank(before) === rank(after);
 }
 
 /**
@@ -274,6 +314,14 @@ function diffSnapshots(before, after) {
           toId: after.parentId,
         });
       }
+      continue;
+    }
+    if (
+      field === "order" &&
+      before.parentId === after.parentId &&
+      before.id !== undefined &&
+      keptPlace(before.siblings, after.siblings, before.id)
+    ) {
       continue;
     }
     if (before[field] !== after[field]) {

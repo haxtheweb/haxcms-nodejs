@@ -468,9 +468,7 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   await site.manifest.save(false);
   await site.updateAlternateFormats();
-  await site.gitCommit(
-    `Node operation: ${operation} on ${page.title} (${page.id})`,
-  );
+  await site.gitCommit(nodeOperationMessage(operation, page));
 
   const updatedNode = site.loadNode(page.id);
   return {
@@ -479,7 +477,49 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
   };
 }
 
+/**
+ * The commit message for a page details change, in words a person reads in
+ * Page history ("Page locked: Syllabus"), not the operation's code name.
+ * haxcms-php saveNodeDetails writes the same messages.
+ * @param {string} operation
+ * @param {object} page the page after the change
+ * @returns {string}
+ */
+function nodeOperationMessage(operation, page) {
+  const md = (page && page.metadata) || {};
+  const on = (flag) => md[flag] === true || md[flag] === "true";
+  const phrases = {
+    setTitle: "Page renamed",
+    setDescription: "Page description changed",
+    setTags: "Page tags changed",
+    setIcon: "Page icon changed",
+    setMedia: "Page image changed",
+    setImage: "Page image changed",
+    setRelatedItems: "Related pages changed",
+    setLocked: on("locked") ? "Page locked" : "Page unlocked",
+    setPublished:
+      md.published === false || md.published === "false"
+        ? "Page unpublished"
+        : "Page published",
+    setHideInMenu: on("hideInMenu")
+      ? "Page hidden from the menu"
+      : "Page shown in the menu",
+    setSlug: "Page address changed",
+    setOverridePathauto: "Page address setting changed",
+    moveUp: "Page moved up",
+    moveDown: "Page moved down",
+    indent: "Page moved in a level",
+    outdent: "Page moved out a level",
+    setParent: "Page moved",
+  };
+  const phrase = Object.prototype.hasOwnProperty.call(phrases, operation)
+    ? phrases[operation]
+    : "Page details updated";
+  return `${phrase}: ${page && page.title ? page.title : ""}`;
+}
+
 module.exports = {
+  nodeOperationMessage,
   applyNodeDetailOperation,
   PAGE_DETAIL_OPERATIONS,
   createStatusError,

@@ -538,9 +538,7 @@ describe("items routes — updateItem", () => {
     assert.equal(site.manifest.items[0].title, "Renamed Page");
     assert.deepEqual(site.calls.saveCalls, [false]);
     assert.equal(site.calls.updateAlternateFormats, 1);
-    assert.deepEqual(site.calls.gitCommits, [
-      "Node operation: setTitle on Renamed Page (item-1)",
-    ]);
+    assert.deepEqual(site.calls.gitCommits, ["Page renamed: Renamed Page"]);
   });
 
   test("an unloaded node during the operation answers its status error", async (t) => {

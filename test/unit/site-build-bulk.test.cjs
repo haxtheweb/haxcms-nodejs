@@ -204,6 +204,32 @@ test("a page that fails part way keeps the pages added before it", async (t) => 
   );
 });
 
+// haxtheweb/issues#3540: a Kit's pages start with their descriptions, kept as
+// plain text (same in haxcms-php)
+test("a starting page keeps its description, as plain text", async () => {
+  const name = "bulk-description";
+  assert.ok(await HAXCMS.createSite(name));
+  const loaded = await HAXCMS.loadSite(name);
+  await loaded.addPagesFromSchema([
+    {
+      id: "item-described",
+      parent: null,
+      title: "Described",
+      slug: "described",
+      indent: 0,
+      order: 9,
+      contents: "<p>Body</p>",
+      template: "html",
+      description: "  A <b>short</b>\n summary  ",
+    },
+  ]);
+  const saved = JSON.parse(
+    fs.readFileSync(path.join(loaded.siteDirectory, "site.json"), "utf8"),
+  );
+  const page = saved.items.find((i) => i.id === "item-described");
+  assert.equal(page.description, "A short summary");
+});
+
 // haxtheweb/issues#3293: with autoPush on, the branch checkout stays inside
 // the save and the push to the remote runs once the site write lock is free
 test("an auto-push runs after the site write lock is released", async (t) => {
