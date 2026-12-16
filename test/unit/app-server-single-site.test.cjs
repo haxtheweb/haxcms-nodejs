@@ -540,17 +540,20 @@ test("single-site build modules get a browser cache lifetime; registry and site 
     {},
   );
   assert.equal(module.status, 200);
-  assert.equal(module.headers["cache-control"], "public, max-age=3600");
+  assert.equal(module.headers["cache-control"], "public, max-age=2592000");
   const uncached = ["/wc-registry.json", "/build.js", "/site.json"];
   for (let i = 0; i < uncached.length; i++) {
     const result = await request("GET", baseUrl + uncached[i], {});
     assert.equal(result.status, 200, uncached[i]);
     assert.notEqual(
       result.headers["cache-control"],
-      "public, max-age=3600",
+      "public, max-age=2592000",
       uncached[i],
     );
   }
+  // the magic script carries the build ID, so it must revalidate every load
+  const magic = await request("GET", baseUrl + "/build.js", {});
+  assert.match(magic.headers["cache-control"] || "", /max-age=0\b|no-cache/);
 });
 
 test("site API paths pass through to the site routes", async () => {

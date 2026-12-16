@@ -708,7 +708,7 @@ test("build modules get a browser cache lifetime; registry and site data do not"
   assert.equal(dashboardModule.status, 200);
   assert.equal(
     dashboardModule.headers["cache-control"],
-    "public, max-age=3600",
+    "public, max-age=2592000",
   );
   assert.ok(dashboardModule.headers["etag"]);
   // site path: served by the build-asset fallback
@@ -718,7 +718,7 @@ test("build modules get a browser cache lifetime; registry and site data do not"
     {},
   );
   assert.equal(siteModule.status, 200);
-  assert.equal(siteModule.headers["cache-control"], "public, max-age=3600");
+  assert.equal(siteModule.headers["cache-control"], "public, max-age=2592000");
   const registries = [
     "/wc-registry.json",
     "/wc-registry-graph.json",
@@ -731,8 +731,17 @@ test("build modules get a browser cache lifetime; registry and site data do not"
     assert.equal(result.status, 200, registries[i]);
     assert.notEqual(
       result.headers["cache-control"],
-      "public, max-age=3600",
+      "public, max-age=2592000",
       registries[i],
+    );
+  }
+  // the magic script carries the build ID, so it must revalidate every load
+  for (const magicPath of ["/build.js", "/_sites/" + SITE_NAME + "/build.js"]) {
+    const magic = await request("GET", runtime.baseUrl + magicPath, {});
+    assert.match(
+      magic.headers["cache-control"] || "",
+      /max-age=0\b|no-cache/,
+      magicPath,
     );
   }
 });
