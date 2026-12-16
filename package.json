@@ -27,6 +27,7 @@
     "tutorials:record": "node test/tutorials/record.cjs",
     "test:mutation": "stryker run",
     "test:e2e:update": "HAXCMS_E2E_UPDATE_SCREENSHOTS=1 node --test test/e2e/*.e2e.test.cjs",
+    "test:e2e:narrow": "HAXCMS_E2E_VIEWPORT=820x900 node --test --test-concurrency=1 test/e2e/outline-ops.e2e.test.cjs test/e2e/page-management.e2e.test.cjs test/e2e/restore-site.e2e.test.cjs test/e2e/dashboard-search.e2e.test.cjs",
     "perf": "node test/perf/run.cjs",
     "perf:site": "node test/perf/run.cjs site",
     "perf:memory": "node test/perf/run.cjs memory",
