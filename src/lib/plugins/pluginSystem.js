@@ -29,6 +29,7 @@ const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
 const records = require("./pluginRecords.js");
+const sitePluginList = require("./sitePluginList.js");
 const coreLog = require("../coreLog.js");
 const { AsyncLocalStorage } = require("async_hooks");
 // the core operation this async context is inside (operation() below): its site and its engine view
@@ -380,14 +381,23 @@ async function rootHost(site, root) {
     h.providedModules = state.provided;
     const { dirs, dev } = pluginDirsFor(site, haxRoot);
     const on = enabledFor(site, config, dev);
+    // a single-site deployment also runs what the site's own list names
+    // (spec/03, "A site's own plugin list"); a shared one never reads it
+    const carried = site
+      ? sitePluginList.carried(site, dirs, on.blocked)
+      : { enabled: [], warnings: [] };
     await h.load(dirs, {
-      enabled: on.enabled,
+      enabled: [...new Set([...on.enabled, ...carried.enabled])],
       blocked: on.blocked,
       required: on.locked,
       settings: pluginSettings(dirs, site, config),
     });
     if (site) {
       siteListWarnings(h, site, on.own);
+      for (const text of carried.warnings) {
+        // a log entry, not an API message: it is never sent to a client
+        h.log.push({ level: "warn", plugin: "core", message: text });
+      }
     }
     state.hosts.set(key, h);
   }
@@ -1080,6 +1090,11 @@ async function enable(site, id, opts = {}) {
     by: opts.user && opts.user.name ? opts.user.name : "",
     options,
   });
+  if (site) {
+    // a static-capable plugin goes on the site's own list, so the site runs
+    // it when it is built from its folder alone (spec/03)
+    await sitePluginList.record(site, p.manifest, true);
+  }
   if (!site) {
     // every site's engine has to see the new system list
     reset();
@@ -1117,6 +1132,9 @@ async function disable(site, id, opts = {}) {
     return r;
   }
   await records.markDisabled(configDirOf(opts.root), site, id);
+  if (site) {
+    await sitePluginList.record(site, p.manifest, false);
+  }
   reset();
   const entry = await entryOf(site, id, opts);
   return {
