@@ -284,6 +284,40 @@ function isUploadFormatAccepted(settings, extension) {
   return `${accepted}`.split(",").indexOf(format) !== -1;
 }
 
+/**
+ * The largest upload accepted, in MB: the Media setting (its default when
+ * unset), never above what the server accepts. HAXCMSFile.save refuses a
+ * larger file with this number, and the files list reports it, so the two
+ * can never disagree (haxtheweb/issues#3542 A13). Same as haxcms-php
+ * HAXCMSMediaSettingsService::effectiveUploadLimitMb.
+ * @param {object} settings readMediaSettings() result
+ * @returns {number}
+ */
+function effectiveUploadLimitMb(settings) {
+  const configured = getEffectiveMediaSettings(settings).maxUploadSizeMb;
+  const value =
+    typeof configured === "number" && Number.isFinite(configured)
+      ? configured
+      : DEFAULT_MAX_UPLOAD_SIZE_MB;
+  return Math.min(Math.max(value, MIN_UPLOAD_SIZE_MB), serverUploadLimitMb());
+}
+
+/**
+ * The upload limits a client can check before sending a file: the size
+ * limit in MB and the lower-case extensions (no dot) an upload is accepted
+ * with, from the same checks the upload runs.
+ * @param {object} settings readMediaSettings() result
+ * @returns {{maxUploadSizeMb: number, acceptedExtensions: string[]}}
+ */
+function uploadLimits(settings) {
+  return {
+    maxUploadSizeMb: effectiveUploadLimitMb(settings),
+    acceptedExtensions: SAFE_UPLOAD_FORMATS.filter((format) =>
+      isUploadFormatAccepted(settings, format),
+    ),
+  };
+}
+
 function hasSupportedMediaSettingsPayload(input = {}) {
   const source =
     input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -358,6 +392,8 @@ module.exports = {
   sizeToMb,
   capToServerLimit,
   isUploadFormatAccepted,
+  effectiveUploadLimitMb,
+  uploadLimits,
   isUnchosenImagesOnlyList,
   unsupportedAcceptedFormats,
   SAFE_UPLOAD_FORMATS,

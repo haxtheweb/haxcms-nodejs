@@ -127,14 +127,63 @@ async function saveNode(req, res) {
             },
           });
         }
+        // haxtheweb/issues#3542 A4: the POSTed page is written once, from
+        // its own page-break: the one naming its id, else the first one with
+        // no id. Any other page-break with no id is a new page after it (when
+        // pages can be added), never another write over the POSTed page, so
+        // a page-break appended to the content can't replace the page's
+        // content, title or tags. Same rule in haxcms-php.
+        const postedId = String(page.id);
+        const postedPage = page;
+        let postedClaimed = pageData.some(
+          (data) =>
+            data["attributes"]["item-id"] &&
+            String(data["attributes"]["item-id"]) === postedId,
+        );
+        for (const data of pageData) {
+          if (!data["attributes"]["item-id"]) {
+            if (!postedClaimed) {
+              data["attributes"]["item-id"] = postedId;
+              postedClaimed = true;
+            } else {
+              delete data["attributes"]["item-id"];
+            }
+          }
+        }
+        // refused before anything is written: a page-break naming another
+        // page that is locked, or a new page when pages can't be added
+        for (const data of pageData) {
+          const target = data["attributes"]["item-id"]
+            ? site.loadNode(data["attributes"]["item-id"])
+            : null;
+          if (target && isLocked(target)) {
+            return res.status(423).json({
+              status: 423,
+              data: { message: "Page is locked", reason: "locked" },
+            });
+          }
+          if (
+            !target &&
+            !assertSiteFeature(
+              site,
+              res,
+              "addPage",
+              "Adding pages is disabled for this site",
+            )
+          ) {
+            return;
+          }
+        }
+        // new pages go right after the POSTed page, under the same parent
+        let addedAfter = 0;
+        // whether this save wrote the POSTed page (a body can name only others)
+        const postedWritten = pageData.some(
+          (data) =>
+            data["attributes"]["item-id"] &&
+            String(data["attributes"]["item-id"]) === postedId,
+        );
         for (var i in pageData) {
           let data = pageData[i];
-          // to avoid critical error in parsing, we defer to the POST's ID always
-          // this also blocks multiple page breaks if it doesn't exist as we don't allow
-          // the front end to dictate what gets created here
-          if (!data["attributes"]["item-id"]) {
-            data["attributes"]["item-id"] = bodyParams["node"]["id"];
-          }
           // a page-break with no title attribute at all says nothing about
           // the title: an existing page keeps its own (agents, imports and
           // the API can send one). A blank title, or the text "null", is a
@@ -143,7 +192,9 @@ async function saveNode(req, res) {
           if (
             !Object.prototype.hasOwnProperty.call(data["attributes"], "title")
           ) {
-            const existing = site.loadNode(data["attributes"]["item-id"]);
+            const existing = data["attributes"]["item-id"]
+              ? site.loadNode(data["attributes"]["item-id"])
+              : null;
             if (existing && !isBlankPageTitle(existing.title)) {
               data["attributes"]["title"] = existing.title;
             }
@@ -159,7 +210,9 @@ async function saveNode(req, res) {
           }
           // verify this pages does not exist; this is only possible if we parse multiple page-break
           // a capability that is not supported currently beyond experiments
-          page = site.loadNode(data["attributes"]["item-id"]);
+          page = data["attributes"]["item-id"]
+            ? site.loadNode(data["attributes"]["item-id"])
+            : null;
           if (!page) {
             if (
               !assertSiteFeature(
@@ -179,6 +232,19 @@ async function saveNode(req, res) {
                 location: data["attributes"]["path"],
               },
             };
+            if (!data["attributes"]["item-id"]) {
+              // split from the POSTed page: placed right after it
+              addedAfter++;
+              if (
+                typeof postedPage.parent === "string" &&
+                postedPage.parent !== ""
+              ) {
+                nodeParams.parent = postedPage.parent;
+                nodeParams.indent = postedPage.indent;
+              }
+              nodeParams.order =
+                (parseInt(postedPage.order, 10) || 0) + addedAfter;
+            }
             // strict-mode fix: `item` was an undeclared (implicit global)
             // assignment — a ReferenceError in the babel-built dist/ and a
             // shared global across concurrent requests in src/
@@ -630,9 +696,11 @@ async function saveNode(req, res) {
             }
           }
         }
+        // the answer is the POSTed page, never a page split from it; a body
+        // that only names other pages answers the last one written, as before
         return res.send({
           status: 200,
-          data: page,
+          data: postedWritten ? site.loadNode(postedId) || postedPage : page,
         });
       } else {
         // Mirror PHP behavior: if body is missing, treat as failed write instead of hanging

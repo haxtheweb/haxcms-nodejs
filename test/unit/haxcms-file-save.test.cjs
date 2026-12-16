@@ -350,8 +350,11 @@ test("save enforces the configured max upload size", async () => {
       { path: file, originalname: "oversize.png", size: 2 * 1024 * 1024 },
       site,
     );
-    assert.equal(rejected.status, 500);
-    assert.ok(rejected.data.message.indexOf("maximum upload size") !== -1);
+    assert.equal(rejected.status, 413);
+    assert.equal(
+      rejected.data.message,
+      "File exceeds the maximum upload size of 1MB",
+    );
   } finally {
     fs.removeSync(mediaSettingsPath);
   }

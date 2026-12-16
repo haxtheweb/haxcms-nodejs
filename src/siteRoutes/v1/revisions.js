@@ -114,6 +114,89 @@ async function gitOutput(siteDirectory, args, trim = true) {
   return stdout;
 }
 
+// true when the commit (or commit-ish) has a file at location
+async function revisionHasFile(siteDirectory, ref, location) {
+  try {
+    await gitOutput(siteDirectory, ["cat-file", "-e", ref + ":" + location]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// the page's location in the site.json of a commit, or "" when that commit's
+// outline does not list the page (or has no readable site.json)
+async function itemLocationAtRevision(siteDirectory, ref, itemId) {
+  let manifest = null;
+  try {
+    manifest = JSON.parse(
+      await gitOutput(siteDirectory, ["show", ref + ":" + SITE_FILE], false),
+    );
+  } catch {
+    return "";
+  }
+  const items = manifest && Array.isArray(manifest.items) ? manifest.items : [];
+  for (let i = 0; i < items.length; i++) {
+    const entry = items[i];
+    if (
+      entry &&
+      typeof entry === "object" &&
+      String(entry.id) === String(itemId) &&
+      typeof entry.location === "string"
+    ) {
+      const safe = sanitizePageLocation(siteDirectory, entry.location);
+      return safe ? safe.location : "";
+    }
+  }
+  return "";
+}
+
+/**
+ * Where a page's content is for one revision row (haxtheweb/issues#3542 A11).
+ * A page's history can hold commits whose tree has no file at the page's
+ * current location: the commit that moved it to the trash, and every commit
+ * from before a trash restore that had to put it in a new folder. The page
+ * is read, in order, from: the commit at its current location; the commit at
+ * the location that commit's site.json gives it; the commit's first parent
+ * the same two ways (a delete row shows the page as it was deleted). When
+ * none has it, the current location at the commit is returned, so the read
+ * fails as a missing revision (404) as before.
+ * Security (SEC-PATH, SEC-EXEC): ref is a sanitized hash plus at most "^1";
+ * every location is the current one or one from a committed site.json that
+ * passed sanitizePageLocation (relative, inside the site, no "..").
+ * @returns {Promise<{ref: string, location: string}>}
+ */
+async function resolveRevisionFile(
+  siteDirectory,
+  itemId,
+  currentLocation,
+  revisionHash,
+) {
+  const refs = [revisionHash, revisionHash + "^1"];
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i];
+    if (await revisionHasFile(siteDirectory, ref, currentLocation)) {
+      return { ref, location: currentLocation };
+    }
+    const committed = await itemLocationAtRevision(siteDirectory, ref, itemId);
+    if (
+      committed !== "" &&
+      committed !== currentLocation &&
+      (await revisionHasFile(siteDirectory, ref, committed))
+    ) {
+      return { ref, location: committed };
+    }
+  }
+  return { ref: revisionHash, location: currentLocation };
+}
+
+// the .json variant beside a resolved page location
+function jsonVariantFor(site, location) {
+  return typeof site.getPageAlternateLocation === "function"
+    ? site.getPageAlternateLocation(location, "json")
+    : "";
+}
+
 function toPositiveInteger(value, fallbackValue, minValue = 0, maxValue = 0) {
   let parsed = parseInt(value, 10);
   if (Number.isNaN(parsed)) {
@@ -416,12 +499,8 @@ function diffRevisionItemMetadata(fromMetadata, toMetadata) {
  * One side of a compare: the commit's metadata, the page file at that
  * commit, and its item metadata (.json variant) when present.
  */
-async function loadRevisionSide(
-  siteDirectory,
-  location,
-  jsonVariantLocation,
-  revisionHash,
-) {
+async function loadRevisionSide(site, itemId, currentLocation, revisionHash) {
+  const siteDirectory = site.siteDirectory;
   const revisionMetadataRaw = await gitOutput(
     siteDirectory,
     [
@@ -437,17 +516,24 @@ async function loadRevisionSide(
     return null;
   }
   const revision = parseRevisionMetadata(revisionMetadataRaw, revisionHash);
+  const source = await resolveRevisionFile(
+    siteDirectory,
+    itemId,
+    currentLocation,
+    revisionHash,
+  );
   const content = await gitOutput(
     siteDirectory,
-    ["show", revisionHash + ":" + location],
+    ["show", source.ref + ":" + source.location],
     false,
   );
+  const jsonVariantLocation = jsonVariantFor(site, source.location);
   let itemMetadata = null;
   if (jsonVariantLocation) {
     try {
       const itemMetadataRaw = await gitOutput(
         siteDirectory,
-        ["show", revisionHash + ":" + jsonVariantLocation],
+        ["show", source.ref + ":" + jsonVariantLocation],
         false,
       );
       itemMetadata = getItemMetadataFromPayload(
@@ -723,21 +809,25 @@ async function itemRevisionDetail(req, res) {
       revisionMetadataRaw,
       revisionHash,
     );
+    const source = await resolveRevisionFile(
+      site.siteDirectory,
+      item.id,
+      fileData.location,
+      revisionHash,
+    );
     const revisionContent = await gitOutput(
       site.siteDirectory,
-      ["show", revisionHash + ":" + fileData.location],
+      ["show", source.ref + ":" + source.location],
       false,
     );
-    const jsonVariantLocation =
-      typeof site.getPageAlternateLocation === "function"
-        ? site.getPageAlternateLocation(page.location, "json")
-        : "";
+    const jsonVariantLocation = jsonVariantFor(site, page.location);
+    const sourceJsonLocation = jsonVariantFor(site, source.location);
     let itemMetadata = null;
-    if (jsonVariantLocation) {
+    if (sourceJsonLocation) {
       try {
         const itemMetadataRaw = await gitOutput(
           site.siteDirectory,
-          ["show", revisionHash + ":" + jsonVariantLocation],
+          ["show", source.ref + ":" + sourceJsonLocation],
           false,
         );
         const parsedPayload = parseRevisionJSONPayload(itemMetadataRaw);
@@ -847,17 +937,12 @@ async function compareItemRevisions(req, res) {
         ? site.getPageAlternateLocation(page.location, "json")
         : "";
     const from = await loadRevisionSide(
-      site.siteDirectory,
+      site,
+      item.id,
       fileData.location,
-      jsonVariantLocation,
       fromHash,
     );
-    const to = await loadRevisionSide(
-      site.siteDirectory,
-      fileData.location,
-      jsonVariantLocation,
-      toHash,
-    );
+    const to = await loadRevisionSide(site, item.id, fileData.location, toHash);
     if (!from || !to) {
       return res.status(404).json({
         status: 404,
@@ -962,11 +1047,17 @@ async function restoreItemRevision(req, res) {
     // Security (SEC-SANITIZE): old revisions may predate the current
     // sanitizer policy; restore goes through the same storage sanitizer as
     // saveNode before it is written back
+    const source = await resolveRevisionFile(
+      site.siteDirectory,
+      item.id,
+      fileData.location,
+      revisionHash,
+    );
     const revisionContent = sanitizeHTMLForStorage(
       String(
         await gitOutput(
           site.siteDirectory,
-          ["show", revisionHash + ":" + fileData.location],
+          ["show", source.ref + ":" + source.location],
           false,
         ),
       ),
@@ -992,17 +1083,15 @@ async function restoreItemRevision(req, res) {
         data: { message: "Failed writing restored revision" },
       });
     }
-    const jsonVariantLocation =
-      typeof site.getPageAlternateLocation === "function"
-        ? site.getPageAlternateLocation(page.location, "json")
-        : "";
+    const jsonVariantLocation = jsonVariantFor(site, page.location);
+    const sourceJsonLocation = jsonVariantFor(site, source.location);
     let itemMetadata = null;
     let itemMetadataRestored = false;
-    if (jsonVariantLocation) {
+    if (sourceJsonLocation) {
       try {
         const itemMetadataRaw = await gitOutput(
           site.siteDirectory,
-          ["show", revisionHash + ":" + jsonVariantLocation],
+          ["show", source.ref + ":" + sourceJsonLocation],
           false,
         );
         const parsedPayload = parseRevisionJSONPayload(itemMetadataRaw);
