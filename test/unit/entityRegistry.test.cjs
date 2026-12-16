@@ -25,7 +25,7 @@ const KNOWN_TYPES = [
 ];
 
 describe("EntityRegistry — Phase 1 (#3043)", () => {
-  test("getDefinitions returns all thirteen types merged", () => {
+  test("getDefinitions returns all fourteen types merged", () => {
     const registry = new EntityRegistry();
     const definitions = registry.getDefinitions();
     const types = definitions.map((d) => d.getType());
@@ -35,7 +35,7 @@ describe("EntityRegistry — Phase 1 (#3043)", () => {
         `Expected type "${expected}" in definitions`,
       );
     }
-    assert.equal(definitions.length, 13);
+    assert.equal(definitions.length, 14);
   });
 
   for (const type of KNOWN_TYPES) {
@@ -154,6 +154,7 @@ describe("EntityRegistry — Phase 1 (#3043)", () => {
       "item",
       "lineage",
       "region",
+      "site-plugins",
       "template",
       "theme-settings",
     ]);
