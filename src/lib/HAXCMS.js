@@ -70,7 +70,17 @@ const {
   matchAttributes,
 } = require("./linearText.js");
 // may need to change as we get into CLI integration
-const HAXCMS_ROOT = process.env.HAXCMS_ROOT || path.join(process.cwd(), "/");
+// The root always ends with a separator: much of this file builds paths as
+// HAXCMS_ROOT + "<name>", so a HAXCMS_ROOT set without one ("/srv/hax") would
+// put the sites folder beside the root ("/srv/hax_sites"), where the static
+// routes never look.
+function withTrailingSeparator(value) {
+  const root = String(value);
+  return /[\\/]$/.test(root) ? root : root + path.sep;
+}
+const HAXCMS_ROOT = withTrailingSeparator(
+  process.env.HAXCMS_ROOT || path.join(process.cwd(), "/"),
+);
 const HAXCMS_DEFAULT_THEME = "clean-two";
 const HAXCMS_FALLBACK_HEX = "#3f51b5";
 // Scoped .htaccess written into every site's .well-known/agent-skills/ dir.

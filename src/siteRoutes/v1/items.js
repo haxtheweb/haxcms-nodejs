@@ -126,6 +126,17 @@ function buildItemNavigationMap(orderedItems = [], apiBasePath = "/x/api") {
   return navigationMap;
 }
 
+// Security (SEC-UNPUBLISHED): the pages an item's previous/next links may
+// name. A visitor's links skip unpublished pages, so a neighbour's link never
+// gives away the slug of a page the same request would answer 404 for.
+function getNavigationItems(site, req) {
+  const orderedItems = getOrderedItems(site);
+  if (!isAnonymousSiteApiRequest(req)) {
+    return orderedItems;
+  }
+  return orderedItems.filter((item) => isItemVisibleToAnonymous(item));
+}
+
 function appendItemNavigationLinks(records = [], navigationMap = {}) {
   return records.map((record) => {
     if (!record || !record.id) {
@@ -401,7 +412,10 @@ async function listItems(req, res) {
   const includes = getCsvQuery(req, "include");
   const fields = getCsvQuery(req, "fields");
   const orderedItems = getOrderedItems(site);
-  const navigationMap = buildItemNavigationMap(orderedItems, apiBasePath);
+  const navigationMap = buildItemNavigationMap(
+    getNavigationItems(site, req),
+    apiBasePath,
+  );
   const filteredItems = applyItemFilters(orderedItems, req, site, {
     enforceAnonymousVisibility: true,
   });
@@ -472,7 +486,7 @@ async function itemDetail(req, res) {
   }
   const fields = getCsvQuery(req, "fields");
   const navigationMap = buildItemNavigationMap(
-    getOrderedItems(site),
+    getNavigationItems(site, req),
     apiBasePath,
   );
   let record = itemToSummary(item, apiBasePath);

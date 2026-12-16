@@ -255,6 +255,28 @@ describe("items routes — listItems", () => {
     assert.equal(res.body.data.items[0].id, "item-1");
   });
 
+  test("anonymous navigation links never name an unpublished or hidden page", async (t) => {
+    const site = makeFakeSite();
+    mockSite(t, site);
+    const res = stubRes();
+    await listItems(makeReq({ haxcmsSiteApiAuth: null }), res);
+    const body = JSON.stringify(res.body.data);
+    assert.equal(body.includes("second-page"), false);
+    assert.equal(body.includes("third-page"), false);
+    assert.equal(res.body.data.items[0].links.next, undefined);
+    // the same page read on its own
+    const detail = stubRes();
+    await itemDetail(
+      makeReq({ haxcmsSiteApiAuth: null, params: { idOrSlug: "first-page" } }),
+      detail,
+    );
+    assert.equal(detail.statusCode, 200);
+    assert.equal(
+      JSON.stringify(detail.body.data).includes("second-page"),
+      false,
+    );
+  });
+
   test("filters apply for parent, tags, published and pageType; filter.region is gone", async (t) => {
     const site = makeFakeSite();
     mockSite(t, site);
