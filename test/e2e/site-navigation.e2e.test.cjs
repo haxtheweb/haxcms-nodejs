@@ -48,10 +48,12 @@ const {
   reloadDashboard,
   findSiteCard,
   safeCompareBaseline,
+  SITE_URL_DIR,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
-const SITES_SEGMENT = "_sites";
+// the folder in a site's address on this backend (helpers/flows.cjs)
+const SITES_SEGMENT = SITE_URL_DIR;
 
 // --- shared state ---
 let runtime = null;

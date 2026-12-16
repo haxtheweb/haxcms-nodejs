@@ -13,6 +13,7 @@ const {
   teardownE2ERuntime,
 } = require("./helpers/harness.cjs");
 const { launchBrowser } = require("./helpers/browser.cjs");
+const { SITE_URL_DIR } = require("./helpers/flows.cjs");
 const { createFixtureSite } = require("../perf/fixture.cjs");
 const { runOutlineFuzz } = require("../fuzz/outline-designer.cjs");
 
@@ -37,6 +38,7 @@ async function session(siteName, extra) {
     runtime.credentials,
     "perf40",
     siteName,
+    SITE_URL_DIR,
   );
   return runOutlineFuzz(
     browser,
@@ -45,6 +47,7 @@ async function session(siteName, extra) {
         baseUrl: runtime.baseUrl,
         site: siteName,
         credentials: runtime.credentials,
+        sitesDir: SITE_URL_DIR,
         siteDirectory: path.join(runtime.runtimeRoot, "_sites", siteName),
         seed: 7,
         ops: 60,

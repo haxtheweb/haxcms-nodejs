@@ -37,18 +37,13 @@ const {
   loginViaUI,
   clickByRole,
   byRole,
+  PLUGIN_SPEC_DIR,
 } = require("./helpers");
 
 const ASTRO = "importer-astro";
 const REQUIRED = ["import-frontmatter", "import-source"];
 const CASES = path.join(
-  __dirname,
-  "..",
-  "..",
-  "src",
-  "lib",
-  "plugins",
-  "spec",
+  PLUGIN_SPEC_DIR,
   "optional-plugins",
   ASTRO,
   "tests",
@@ -188,7 +183,17 @@ test(
   { timeout: 360000 },
   async (t) => {
     await loginViaUI(page, collector, runtime.baseUrl);
+    // start with Astro and what it requires off: a fresh install has them
+    // off; a shared one (haxcms-php's suite) may keep them from a run that
+    // stopped part way
     let states = await pluginStates();
+    for (const id of [ASTRO].concat(REQUIRED)) {
+      if (states[id]) {
+        const off = await systemApi("POST", "plugins/" + id + "/disable", {});
+        assert.strictEqual(off.status, 200, id + " turned off before the run");
+      }
+    }
+    states = await pluginStates();
     [ASTRO].concat(REQUIRED).forEach((id) => {
       assert.strictEqual(states[id], false, id + " starts off");
     });

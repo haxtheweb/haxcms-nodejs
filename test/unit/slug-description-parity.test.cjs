@@ -258,6 +258,17 @@ describe("auto page description (shared vectors with haxcms-php)", () => {
     assert.equal(renamed.slug, "renamed-page");
   });
 
+  test("saveNode: an empty slug attribute keeps the slug", async (t) => {
+    // an empty slug attribute is no slug (haxcms-php used to store "blank";
+    // haxtheweb/issues#3520)
+    const kept = await saveAgainstStubPage(
+      t,
+      '<page-break title="Page" slug="" item-id="item-1"></page-break><p>x</p>',
+      { pathauto: true, page: { slug: "kept-slug" } },
+    );
+    assert.equal(kept.slug, "kept-slug");
+  });
+
   test("saveNode: an explicit description attribute is kept as sent (decoded, tag-free)", async (t) => {
     const page = await saveAgainstStubPage(
       t,

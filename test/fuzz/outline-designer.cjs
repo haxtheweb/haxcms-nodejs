@@ -28,7 +28,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { seededRandom } = require("../perf/fixture.cjs");
+const { seededRandom, siteBaseUrl } = require("../perf/fixture.cjs");
 const { INSTALL_DEEP_QUERY } = require("../perf/outline.cjs");
 
 const OPS = [
@@ -454,6 +454,7 @@ function hashFile(file) {
  * @param {object} browser puppeteer browser
  * @param {object} opts {
  *   baseUrl, site, credentials, siteDirectory (optional, for file checks),
+ *   sitesDir (URL folder of sites: "_sites" here, "sites" on haxcms-php),
  *   seed, ops, saveEvery, steps (replay this exact list instead of choosing),
  *   tamperPayload (self-test only: rewrite the items before they are sent),
  *   beforeSave (diagnostics: async (page, { sent, shown }, saveNumber))
@@ -488,7 +489,7 @@ async function runOutlineFuzz(browser, opts) {
   };
   try {
     await page.setViewport({ width: 1400, height: 1000 });
-    const url = opts.baseUrl + "/_sites/" + opts.site + "/";
+    const url = siteBaseUrl(opts.baseUrl, opts.sitesDir, opts.site);
     await page.goto(url, { waitUntil: "networkidle0", timeout: 180000 });
     const status = await page.evaluate(
       async function (u, p, s) {

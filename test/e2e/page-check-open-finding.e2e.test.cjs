@@ -38,6 +38,8 @@ const {
   relocateCreatedSite,
   loginViaUI,
   createSiteViaUI,
+  SITE_URL_DIR,
+  fetchSiteToken,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -96,10 +98,13 @@ test.after(
   { timeout: 60000 },
 );
 
-function getSiteToken() {
-  const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-  const userName = HAXCMS.getActiveUserName();
-  return HAXCMS.getRequestToken(userName + ":" + EXPECTED_SITE_NAME);
+// the site token, from the API as the editor gets it (same on both backends)
+let cachedSiteToken = null;
+async function getSiteToken() {
+  if (!cachedSiteToken) {
+    cachedSiteToken = await fetchSiteToken(runtime, EXPECTED_SITE_NAME);
+  }
+  return cachedSiteToken;
 }
 
 async function siteApi(method, suffix, body) {
@@ -108,14 +113,14 @@ async function siteApi(method, suffix, body) {
     url:
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       EXPECTED_SITE_NAME +
       "/x/api/v1/" +
       suffix,
     headers: {
       Authorization: "Bearer " + runtime.jwt,
-      "X-HAXCMS-Site-Token": getSiteToken(),
+      "X-HAXCMS-Site-Token": await getSiteToken(),
       "Content-Type": "application/json",
     },
     data: body,
@@ -160,7 +165,7 @@ test(
     const url =
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       EXPECTED_SITE_NAME +
       "/" +

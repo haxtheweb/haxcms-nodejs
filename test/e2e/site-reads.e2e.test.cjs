@@ -47,6 +47,8 @@ const {
   relocateCreatedSite,
   loginViaUI,
   createSiteViaUI,
+  SITE_URL_DIR,
+  siteUrl,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -109,7 +111,7 @@ function siteApiUrl(suffix) {
   return (
     runtime.baseUrl +
     "/" +
-    SITES_DIR +
+    SITE_URL_DIR +
     "/" +
     EXPECTED_SITE_NAME +
     "/x/api/v1/" +
@@ -280,7 +282,7 @@ test(
     relocateCreatedSite(runtime, FIXED_SITE_NAME);
 
     // 2. Navigate into the site editor + save a page with known content.
-    const editorUrl = runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/";
+    const editorUrl = siteUrl(runtime, EXPECTED_SITE_NAME);
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });

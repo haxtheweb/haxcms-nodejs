@@ -37,6 +37,7 @@ const {
   relocateCreatedSite,
   loginViaUI,
   createSiteViaUI,
+  siteUrl,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -153,7 +154,7 @@ test(
     await createSiteViaUI(page, collector, FIXED_SITE_NAME);
     relocateCreatedSite(runtime, FIXED_SITE_NAME);
 
-    const editorUrl = runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/";
+    const editorUrl = siteUrl(runtime, EXPECTED_SITE_NAME);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });
     } catch {

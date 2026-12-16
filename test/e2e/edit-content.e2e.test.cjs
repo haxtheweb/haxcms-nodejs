@@ -51,6 +51,7 @@ const {
   findCreateSiteResponse,
   patchHaxcmsRootForHarness,
   relocateCreatedSite,
+  siteUrl,
 } = require("./helpers");
 
 // The create API normalises the site name to lowercase via
@@ -221,7 +222,7 @@ test(
     t.diagnostic("[e2e] relocated created site into _sites: " + relocated);
 
     // 4. Navigate into the site editor.
-    const editorUrl = runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/";
+    const editorUrl = siteUrl(runtime, EXPECTED_SITE_NAME);
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     // The task suggests networkidle2; the SPA's heavy dynamic-import waterfall
     // can exceed that, so fall back to domcontentloaded (proven by the discovery
