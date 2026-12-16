@@ -348,6 +348,12 @@ async function buildConnectionSettings(req, referer) {
   if (HAXCMS.isIAMEnabled()) {
     returnDataObj.sharedUserScope = true;
   }
+  // haxtheweb/issues#3535: the deployment lets site owners turn on the HAX
+  // network bar, so Details shows the switch. Same as haxcms-php
+  // HAXCMS::appJWTConnectionSettings.
+  if (HAXCMS.networkBarAllowed()) {
+    returnDataObj.networkBar = true;
+  }
   const returnData = JSON.stringify(returnDataObj);
   let after = "";
   // Security (SEC-DEPLOY), PHP parity: the superuser JWT is only handed

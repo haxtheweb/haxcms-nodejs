@@ -305,6 +305,7 @@ function loadConfigJson(configDirectory) {
       security: {},
       site: { settings: {}, git: {}, static: {}, publishers: {} },
       mcp: { enabled: false, readOnly: true },
+      networkBar: { enabled: false },
       deploymentProfile: "single-site",
     };
   }
@@ -5959,6 +5960,15 @@ class HAXCMSClass {
     if (typeof this.config.mcp.readOnly === "undefined") {
       this.config.mcp.readOnly = true;
     }
+    // the HAX network bar setting (haxtheweb/issues#3535) is for HAX network
+    // properties: an operator turns it on in config.json (networkBar.enabled)
+    // and only then do site owners see it in Details or can save it
+    if (!this.config.networkBar || typeof this.config.networkBar !== "object") {
+      this.config.networkBar = {};
+    }
+    if (typeof this.config.networkBar.enabled !== "boolean") {
+      this.config.networkBar.enabled = false;
+    }
     // update awareness: the status report checks GitHub for a newer release and
     // published security advisories. Never on a host-managed (HAXiam) install;
     // set updates.check to false in config.json to turn the check off.
@@ -6418,6 +6428,18 @@ class HAXCMSClass {
    */
   isIAMEnabled() {
     return !!(this.config && this.config.iam);
+  }
+  /**
+   * Whether this deployment lets site owners turn on the HAX network bar
+   * (config.json networkBar.enabled, off unless an operator turns it on;
+   * haxtheweb/issues#3535). Same as haxcms-php HAXCMS::networkBarAllowed.
+   */
+  networkBarAllowed() {
+    return !!(
+      this.config &&
+      this.config.networkBar &&
+      this.config.networkBar.enabled === true
+    );
   }
   /**
    * Resolve IAM path username from the request path (/<username>/system/api/...).

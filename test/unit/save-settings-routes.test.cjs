@@ -281,6 +281,86 @@ describe("saveManifest", () => {
     assert.equal(site.calls.updateAlternateFormats, 1);
   });
 
+  // haxtheweb/issues#3535: the HAX network bar is one site setting, which
+  // a deployment has to turn on (config.json networkBar.enabled)
+  function networkBarPayload(value) {
+    return siteReq({
+      site: { name: "demo" },
+      manifest: {
+        site: { "manifest-title": "Network site" },
+        seo: { "manifest-metadata-site-settings-networkBar": value },
+      },
+    });
+  }
+
+  test("network bar setting is refused, with nothing written, when the deployment hasn't turned it on", async (t) => {
+    const site = makeFakeSite();
+    mockManifestExtras(t, site);
+    mockSiteAuth(t, site);
+    t.mock.method(HAXCMS, "networkBarAllowed", () => false);
+    const res = stubRes();
+    await saveManifest(networkBarPayload(true), res);
+    assert.equal(res.statusCode, 403);
+    assert.equal(
+      res.body.data.message,
+      "The HAX network bar setting is disabled for this site",
+    );
+    assert.equal(site.manifest.title, "Old title");
+    assert.equal("networkBar" in site.manifest.metadata.site.settings, false);
+    assert.deepEqual(site.manifest.saveCalls, []);
+    assert.equal(site.calls.gitCommits.length, 0);
+  });
+
+  test("network bar setting is stored as metadata.site.settings.networkBar", async (t) => {
+    const site = makeFakeSite();
+    mockManifestExtras(t, site);
+    mockSiteAuth(t, site);
+    t.mock.method(HAXCMS, "networkBarAllowed", () => true);
+    const res = stubRes();
+    await saveManifest(networkBarPayload(true), res);
+    assert.equal(res.body.status, 200);
+    assert.equal(site.manifest.metadata.site.settings.networkBar, true);
+    assert.deepEqual(site.manifest.saveCalls, [false]);
+  });
+
+  test("turning the network bar off also removes the older theme variable", async (t) => {
+    const site = makeFakeSite();
+    site.manifest.metadata.theme = {
+      element: "ecosystem-theme",
+      variables: { network: "hax", networkCurrent: "cloud", palette: 2 },
+    };
+    mockManifestExtras(t, site);
+    mockSiteAuth(t, site);
+    t.mock.method(HAXCMS, "networkBarAllowed", () => true);
+    const res = stubRes();
+    await saveManifest(networkBarPayload(false), res);
+    assert.equal(res.body.status, 200);
+    assert.equal(site.manifest.metadata.site.settings.networkBar, false);
+    assert.deepEqual(site.manifest.metadata.theme.variables, {
+      networkCurrent: "cloud",
+      palette: 2,
+    });
+  });
+
+  test("a details save without the network bar field never needs the deployment switch", async (t) => {
+    const site = makeFakeSite();
+    site.manifest.metadata.theme = { variables: { network: "hax" } };
+    mockManifestExtras(t, site);
+    mockSiteAuth(t, site);
+    t.mock.method(HAXCMS, "networkBarAllowed", () => false);
+    const res = stubRes();
+    await saveManifest(
+      siteReq({
+        site: { name: "demo" },
+        manifest: { site: { "manifest-title": "Just a title" } },
+      }),
+      res,
+    );
+    assert.equal(res.body.status, 200);
+    assert.equal(site.manifest.title, "Just a title");
+    assert.equal(site.manifest.metadata.theme.variables.network, "hax");
+  });
+
   test("generated files finish rebuilding before the managed-files commit", async (t) => {
     const order = [];
     const site = makeFakeSite({

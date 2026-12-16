@@ -113,6 +113,20 @@ async function saveManifest(req, res) {
           ? site.manifest.metadata.platform
           : null;
       if (isScopedDetailsPayload) {
+        // the HAX network bar setting is refused, before anything is
+        // written, on a deployment that hasn't turned it on
+        if (
+          typeof scopedNetworkBarValue(req.body) !== "undefined" &&
+          !HAXCMS.networkBarAllowed()
+        ) {
+          return res.status(403).json({
+            status: 403,
+            // the deployment's config.json networkBar.enabled is off
+            data: {
+              message: "The HAX network bar setting is disabled for this site",
+            },
+          });
+        }
         await saveScopedDetailsPayload(site, req.body);
       } else {
         // PHP strip_tags, as haxcms-php does
@@ -572,6 +586,7 @@ function isScopedDetailsManifestPayload(body) {
     typeof body["sw"] !== "undefined" ||
     typeof body["forceUpgrade"] !== "undefined" ||
     typeof body["pageCache"] !== "undefined" ||
+    typeof body["networkBar"] !== "undefined" ||
     (hasSitePayload &&
       (typeof manifestSite["manifest-title"] !== "undefined" ||
         typeof manifestSite["manifest-metadata-site-homePageId"] !==
@@ -582,6 +597,8 @@ function isScopedDetailsManifestPayload(body) {
         typeof manifestSeo["manifest-metadata-site-settings-forceUpgrade"] !==
           "undefined" ||
         typeof manifestSeo["manifest-metadata-site-settings-pageCache"] !==
+          "undefined" ||
+        typeof manifestSeo["manifest-metadata-site-settings-networkBar"] !==
           "undefined"));
   if (!hasDetailsFields) {
     return false;
@@ -678,7 +695,57 @@ async function saveScopedDetailsPayload(site, body) {
       settingBoolean(pageCacheValue);
   }
 
+  // the HAX network bar (haxtheweb/issues#3535), one site setting for every
+  // theme; saveManifest checked the deployment allows it before this runs
+  const networkBarValue = scopedNetworkBarValue(body);
+  if (typeof networkBarValue !== "undefined") {
+    applyNetworkBarSetting(site.manifest, settingBoolean(networkBarValue));
+  }
+
   stripPublicVersion(site.manifest);
+}
+/**
+ * The network bar value a scoped details payload carries, or undefined.
+ * @param {Object} body
+ */
+function scopedNetworkBarValue(body) {
+  if (!body || typeof body !== "object") {
+    return undefined;
+  }
+  const manifestSeo =
+    body["manifest"] &&
+    body["manifest"]["seo"] &&
+    typeof body["manifest"]["seo"] === "object"
+      ? body["manifest"]["seo"]
+      : {};
+  if (
+    typeof manifestSeo["manifest-metadata-site-settings-networkBar"] !==
+    "undefined"
+  ) {
+    return manifestSeo["manifest-metadata-site-settings-networkBar"];
+  }
+  return body["networkBar"];
+}
+/**
+ * Store the HAX network bar setting as metadata.site.settings.networkBar.
+ * Older sites asked for the bar with the theme variable network: "hax"; it
+ * is still read when the setting is unset, so turning the bar off also
+ * removes that variable, and the bar is off whichever theme the site uses.
+ * Same as haxcms-php applyNetworkBarSetting.
+ * @param {Object} manifest site.json
+ * @param {boolean} enabled
+ */
+function applyNetworkBarSetting(manifest, enabled) {
+  manifest.metadata.site.settings.networkBar = enabled === true;
+  if (
+    enabled !== true &&
+    manifest.metadata.theme &&
+    manifest.metadata.theme.variables &&
+    typeof manifest.metadata.theme.variables === "object" &&
+    manifest.metadata.theme.variables.network === "hax"
+  ) {
+    delete manifest.metadata.theme.variables.network;
+  }
 }
 /**
  * Remove the running HAXcms version from a manifest. site.json is served
@@ -698,3 +765,4 @@ function stripPublicVersion(manifest) {
 }
 module.exports = saveManifest;
 module.exports.stripPublicVersion = stripPublicVersion;
+module.exports.applyNetworkBarSetting = applyNetworkBarSetting;

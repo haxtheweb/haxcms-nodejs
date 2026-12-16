@@ -677,6 +677,27 @@ describe("connection-settings", () => {
     );
   });
 
+  // haxtheweb/issues#3535: Details shows the HAX network bar switch only on a
+  // deployment that turned it on (config.json networkBar.enabled)
+  test("appSettings.networkBar is set only when the deployment allows the network bar", async (t) => {
+    isolateStore(t);
+    const original = HAXCMS.config.networkBar;
+    t.after(() => {
+      HAXCMS.config.networkBar = original;
+    });
+    HAXCMS.config.networkBar = { enabled: false };
+    let res = fakeRes();
+    await connectionSettings({ headers: {}, cookies: {} }, res);
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(parse(res), "networkBar"),
+      false,
+    );
+    HAXCMS.config.networkBar = { enabled: true };
+    res = fakeRes();
+    await connectionSettings({ headers: {}, cookies: {} }, res);
+    assert.equal(parse(res).networkBar, true);
+  });
+
   test("a valid bearer JWT receives the tokens and the token headers", async (t) => {
     isolateStore(t);
     const res = fakeRes();
