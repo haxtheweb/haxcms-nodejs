@@ -8,6 +8,7 @@ const { getDeterministicFileUuid } = require("./siteFileUuid.js");
 const {
   readMediaSettings,
   isUploadFormatAccepted,
+  effectiveUploadLimitMb,
   SAFE_UPLOAD_EXTENSION_REGEX,
 } = require("./mediaSettings.js");
 const FilesDataStore = require("./FilesDataStore.js");
@@ -1067,29 +1068,24 @@ class HAXCMSFile {
       // hard cap; this enforces the site's configured limit (if smaller) using
       // the multer-reported tmpFile.size. The remote-download path is checked
       // separately after the download completes.
+      // The limit is effectiveUploadLimitMb: the setting, or its default
+      // when unset, never above the server's own cap; the files list reports
+      // the same number (haxtheweb/issues#3542 A13).
       if (typeof tmpFile["size"] === "number" && tmpFile["size"] > 0) {
+        var limitMb = null;
         try {
-          var sizeSettings = await readMediaSettings(HAXCMS);
-          if (
-            sizeSettings &&
-            typeof sizeSettings.maxUploadSizeMb === "number" &&
-            sizeSettings.maxUploadSizeMb > 0
-          ) {
-            var maxBytes = sizeSettings.maxUploadSizeMb * 1024 * 1024;
-            if (tmpFile["size"] > maxBytes) {
-              return {
-                status: 500,
-                data: {
-                  message:
-                    "File exceeds the maximum upload size of " +
-                    sizeSettings.maxUploadSizeMb +
-                    "MB",
-                },
-              };
-            }
-          }
+          limitMb = effectiveUploadLimitMb(await readMediaSettings(HAXCMS));
         } catch {
           // intentionally ignored
+        }
+        if (limitMb !== null && tmpFile["size"] > limitMb * 1024 * 1024) {
+          return {
+            status: 413,
+            data: {
+              message:
+                "File exceeds the maximum upload size of " + limitMb + "MB",
+            },
+          };
         }
       }
       // Bulk import: preserve the directory tree encoded in the incoming name
@@ -1470,9 +1466,10 @@ HAXCMSFile.validateUrlNotSSRF = validateUrlNotSSRF;
 HAXCMSFile.downloadAndSaveFile = downloadAndSaveFile;
 HAXCMSFile.mimeMatchesAllowed = mimeMatchesAllowed;
 // The HTTP status for a save() failure, from its message. A file the caller
-// sent that is refused for what it is (its type, its content, its size, where
-// it was asked to go) is the caller's to fix: 400. Anything else (a write
-// that failed, a source that could not be checked) stays a 500.
+// sent that is refused for what it is (its type, its content, where it was
+// asked to go) is the caller's to fix: 400; one refused for its size is 413
+// (Content Too Large). Anything else (a write that failed, a source that
+// could not be checked) stays a 500.
 // Mirrors haxcms-php HAXCMSFile::uploadRejectionStatus.
 const UPLOAD_REJECTION_PATTERNS = [
   /^File type not allowed$/,
@@ -1484,8 +1481,12 @@ const UPLOAD_REJECTION_PATTERNS = [
   /^Invalid upload source$/,
   /^File exceeds the maximum upload size of .+$/,
 ];
+const UPLOAD_TOO_LARGE_PATTERN = /^File exceeds the maximum upload size of .+$/;
 function uploadRejectionStatus(message) {
   const text = typeof message === "string" ? message : "";
+  if (UPLOAD_TOO_LARGE_PATTERN.test(text)) {
+    return 413;
+  }
   for (let i = 0; i < UPLOAD_REJECTION_PATTERNS.length; i++) {
     if (UPLOAD_REJECTION_PATTERNS[i].test(text)) {
       return 400;

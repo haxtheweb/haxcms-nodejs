@@ -180,6 +180,53 @@ async function readImageSize(filePath) {
 // listFiles
 // ---------------------------------------------------------------------------
 describe("files routes — listFiles", () => {
+  // haxtheweb/issues#3542 A13: the list says what an upload will accept,
+  // from the same checks HAXCMSFile.save runs
+  test("uploadLimits: the Media settings, capped by the server, with the accepted extensions", async (t) => {
+    const site = await makeTempSite(t);
+    mockSite(t, site);
+    writeMediaSettings(t, {
+      maxUploadSizeMb: 5,
+      acceptedFormats: "png,JPG,pdf",
+      acceptedFormatsChosen: true,
+    });
+    const res = stubRes();
+    await listFiles(makeReq(), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.data.uploadLimits, {
+      maxUploadSizeMb: 5,
+      acceptedExtensions: ["jpg", "png", "pdf"],
+    });
+  });
+
+  test("uploadLimits: defaults when nothing is set, and never above the server limit", async (t) => {
+    const site = await makeTempSite(t);
+    mockSite(t, site);
+    useTempConfigDirectory(t);
+    const {
+      SAFE_UPLOAD_FORMATS,
+      DEFAULT_MEDIA_SETTINGS,
+    } = require("../../src/lib/mediaSettings.js");
+    let res = stubRes();
+    await listFiles(makeReq(), res);
+    assert.deepEqual(res.body.data.uploadLimits, {
+      maxUploadSizeMb: DEFAULT_MEDIA_SETTINGS.maxUploadSizeMb,
+      acceptedExtensions: SAFE_UPLOAD_FORMATS,
+    });
+    const previous = process.env.HAXCMS_UPLOAD_LIMIT;
+    process.env.HAXCMS_UPLOAD_LIMIT = "10m";
+    t.after(() => {
+      if (previous === undefined) {
+        delete process.env.HAXCMS_UPLOAD_LIMIT;
+      } else {
+        process.env.HAXCMS_UPLOAD_LIMIT = previous;
+      }
+    });
+    res = stubRes();
+    await listFiles(makeReq(), res);
+    assert.equal(res.body.data.uploadLimits.maxUploadSizeMb, 10);
+  });
+
   test("lists every indexed disk file with paging metadata and links", async (t) => {
     const site = await makeTempSite(t);
     await indexSiteFile(site, "photo.jpg", "jpg-bytes");

@@ -598,7 +598,7 @@ test("formatTurnedOffMessage names the format Media settings turned off", () => 
   );
 });
 
-test("uploadRejectionStatus: refused files are 400, failed writes stay 500", () => {
+test("uploadRejectionStatus: refused files are 400, too large is 413, failed writes stay 500", () => {
   const HAXCMSFile = require("../../src/lib/HAXCMSFile.js");
   const rule = HAXCMSFile.uploadRejectionStatus;
   assert.equal(rule("File type not allowed"), 400);
@@ -609,7 +609,8 @@ test("uploadRejectionStatus: refused files are 400, failed writes stay 500", () 
   );
   assert.equal(rule("Invalid image file content"), 400);
   assert.equal(rule("Invalid subfolder"), 400);
-  assert.equal(rule("File exceeds the maximum upload size of 20MB"), 400);
+  // haxtheweb/issues#3542 A13: over the limit is 413 Content Too Large
+  assert.equal(rule("File exceeds the maximum upload size of 20MB"), 413);
   assert.equal(rule("Unable to save file to target location"), 500);
   assert.equal(rule("Failed to download remote file source"), 500);
   assert.equal(rule("Unable to save file"), 500);

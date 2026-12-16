@@ -4,7 +4,10 @@ const mime = require("mime");
 const sharp = require("sharp");
 const { HAXCMS } = require("../../lib/HAXCMS.js");
 const HAXCMSFile = require("../../lib/HAXCMSFile.js");
-const { readMediaSettings } = require("../../lib/mediaSettings.js");
+const {
+  readMediaSettings,
+  uploadLimits,
+} = require("../../lib/mediaSettings.js");
 const {
   platformAllows,
   featureDisabledResponse,
@@ -30,6 +33,8 @@ const { buildFilePublicUrl } = require("../../lib/siteFileUrl.js");
 const { getDeterministicFileUuid } = require("../../lib/siteFileUuid.js");
 const fileOpsRateLimiter = require("../../lib/fileOpsRateLimiter.js");
 const FilesDataStore = require("../../lib/FilesDataStore.js");
+const FileContentScanner = require("../../lib/FileContentScanner.js");
+const fileReferenceRewrite = require("../../lib/fileReferenceRewrite.js");
 const FileStorage = require("../../lib/FileStorage.js");
 const EntityRegistry = require("../../lib/EntityRegistry.js");
 const { convertPptxToDeck } = require("../../lib/pptxDeckHelper.js");
@@ -1297,6 +1302,118 @@ async function pluginFileSubject(site, requestedPath, payload) {
     return null;
   }
 }
+function isPageLocked(page) {
+  return !!(
+    page &&
+    page.metadata &&
+    (page.metadata.locked === true || page.metadata.locked === "true")
+  );
+}
+
+/**
+ * haxtheweb/issues#3542 A3: the pages (and site metadata) that name a file
+ * about to be renamed, with what each becomes. Nothing is written here.
+ */
+async function planFileReferenceRename(site, fromPath, toPath) {
+  const pages = [];
+  const items =
+    site.manifest && Array.isArray(site.manifest.items)
+      ? site.manifest.items
+      : [];
+  for (const item of items) {
+    if (!item || !item.id) {
+      continue;
+    }
+    const page = site.loadNode(item.id);
+    if (!page) {
+      continue;
+    }
+    let html = "";
+    try {
+      html =
+        typeof site.getPageContent === "function"
+          ? String((await site.getPageContent(page)) || "")
+          : "";
+    } catch {
+      html = "";
+    }
+    const rewritten = fileReferenceRewrite.rewriteHtml(html, fromPath, toPath);
+    const metadata =
+      page.metadata && typeof page.metadata === "object"
+        ? JSON.parse(JSON.stringify(page.metadata))
+        : {};
+    const metadataCount = fileReferenceRewrite.rewriteMetadata(
+      metadata,
+      fromPath,
+      toPath,
+    );
+    if (rewritten.count > 0 || metadataCount > 0) {
+      pages.push({
+        page,
+        previous: html,
+        content: rewritten.count > 0 ? rewritten.content : html,
+        contentChanged: rewritten.count > 0,
+        metadata,
+      });
+    }
+  }
+  const siteMetadata =
+    site.manifest && site.manifest.metadata
+      ? JSON.parse(JSON.stringify(site.manifest.metadata))
+      : null;
+  const siteCount = siteMetadata
+    ? fileReferenceRewrite.rewriteMetadata(siteMetadata, fromPath, toPath)
+    : 0;
+  return { pages, siteMetadata: siteCount > 0 ? siteMetadata : null };
+}
+
+/**
+ * Write a rename plan through the content write path: each page's file, its
+ * files list ("used in"), its metadata and alternate formats, then site.json
+ * once. The caller commits.
+ */
+async function applyFileReferenceRename(site, plan) {
+  const now = Math.floor(Date.now() / 1000);
+  for (const entry of plan.pages) {
+    const page = entry.page;
+    if (entry.contentChanged) {
+      const written = await page.writeLocation(
+        entry.content,
+        site.siteDirectory,
+      );
+      if (written === false) {
+        throw createStatusError("failed to write", 500);
+      }
+    }
+    page.metadata = entry.metadata;
+    await FileContentScanner.rebuildPageFilesUuids(site, page, entry.content);
+    page.metadata.updated = now;
+    await site.updateNode(page, false);
+    if (typeof site.writePageAlternateFormats === "function") {
+      await site.writePageAlternateFormats(page, entry.content);
+    }
+  }
+  if (plan.siteMetadata) {
+    // Security (prototype pollution): only own keys of the plain JSON copy
+    // made by planFileReferenceRename are assigned back
+    Object.keys(plan.siteMetadata).forEach((key) => {
+      if (key !== "__proto__" && key !== "constructor" && key !== "prototype") {
+        site.manifest.metadata[key] = plan.siteMetadata[key];
+      }
+    });
+  }
+  if (plan.pages.length > 0 || plan.siteMetadata) {
+    if (
+      site.manifest.metadata &&
+      site.manifest.metadata.site &&
+      typeof site.manifest.metadata.site === "object"
+    ) {
+      site.manifest.metadata.site.updated = now;
+    }
+    await site.manifest.save(false);
+  }
+}
+
 async function performFileOperation(
   site,
   requestedPath,
@@ -1323,6 +1440,7 @@ async function performFileOperation(
     requestedPath,
     payload,
     jpegQuality,
+    actor,
   );
   if (subject) {
     try {
@@ -1337,7 +1455,13 @@ async function performFileOperation(
   return result;
 }
 
-async function runFileOperation(site, requestedPath, payload, jpegQuality) {
+async function runFileOperation(
+  site,
+  requestedPath,
+  payload,
+  jpegQuality,
+  actor = null,
+) {
   const operation = payload.operation;
   if (
     ![
@@ -1373,6 +1497,54 @@ async function runFileOperation(site, requestedPath, payload, jpegQuality) {
   }
   if (operation === "rename") {
     const renameInfo = getRenamedFileInfo(fileInfo, payload.newName);
+    // haxtheweb/issues#3542 A3: a rename is not an edit of the pages that
+    // use the file, but a locked page is never written. Like the other bulk
+    // content writes (block operations answer 423 for a locked page), the
+    // rename is refused before anything moves, naming the locked pages, so
+    // no page is left pointing at a file that is gone.
+    const plan = await planFileReferenceRename(
+      site,
+      fileInfo.normalizedPath,
+      renameInfo.normalizedOutputPath,
+    );
+    const lockedPages = plan.pages
+      .filter((entry) => isPageLocked(entry.page))
+      .map((entry) => ({
+        id: entry.page.id,
+        title: entry.page.title || "Untitled",
+      }));
+    if (lockedPages.length > 0) {
+      // the wording of the shared PAGE_LOCKED message code; lockedPages
+      // lists every page for a client that names them
+      const lockedError = createStatusError(
+        'Page "' + lockedPages.map((p) => p.title).join('", "') + '" is locked',
+        423,
+      );
+      lockedError.reason = "locked";
+      lockedError.lockedPages = lockedPages;
+      throw lockedError;
+    }
+    // DRAFT plugin platform: each page the rename rewrites is a page save; a
+    // veto refuses the rename before the file moves
+    const pluginSaves = [];
+    for (const entry of plan.pages) {
+      const pluginSave = await pluginSystem.pageSave(
+        site,
+        Object.assign({}, entry.page, {
+          content: entry.content,
+          metadata: entry.metadata,
+        }),
+        Object.assign({}, entry.page, { content: entry.previous }),
+        { user: actor },
+      );
+      if (pluginSave.veto) {
+        throw createStatusError(
+          pluginSave.veto.message,
+          pluginSave.veto.status || 409,
+        );
+      }
+      pluginSaves.push(pluginSave);
+    }
     fs.moveSync(fileInfo.resolvedPath, renameInfo.outputPath, {
       overwrite: false,
     });
@@ -1393,17 +1565,37 @@ async function runFileOperation(site, requestedPath, payload, jpegQuality) {
     if (upsertedRecord && upsertedRecord.uuid) {
       renamedFile.uuid = upsertedRecord.uuid;
     }
+    await applyFileReferenceRename(site, plan);
+    for (let i = 0; i < pluginSaves.length; i++) {
+      await pluginSaves[i].after(
+        Object.assign({}, plan.pages[i].page, {
+          content: plan.pages[i].content,
+        }),
+      );
+    }
+    const pagesUpdated = plan.pages.length;
     return {
       commitMessage:
         "File renamed: " +
         fileInfo.normalizedPath +
         " -> " +
-        renameInfo.normalizedOutputPath,
+        renameInfo.normalizedOutputPath +
+        (pagesUpdated > 0
+          ? " (" +
+            pagesUpdated +
+            (pagesUpdated === 1 ? " page" : " pages") +
+            " updated)"
+          : ""),
       data: {
         operation: operation,
         source: fileInfo.normalizedPath,
         path: renameInfo.normalizedOutputPath,
         file: renamedFile,
+        pagesUpdated: pagesUpdated,
+        updatedPages: plan.pages.map((entry) => ({
+          id: entry.page.id,
+          title: entry.page.title || "",
+        })),
       },
     };
   }
@@ -1679,6 +1871,14 @@ async function listFiles(req, res) {
   const paged = paginateRecords(filteredRecords, req, 25, 500);
   const outputRecords = projectCollection(paged.records, fields);
   const outputOrphans = projectCollection(orphans, fields);
+  // what an upload will accept, from the checks HAXCMSFile.save runs, so a
+  // client can refuse a file before sending it (haxtheweb/issues#3542 A13)
+  let mediaSettingsForLimits = {};
+  try {
+    mediaSettingsForLimits = await readMediaSettings(HAXCMS);
+  } catch {
+    // the defaults apply, as they do for the upload
+  }
   return sendFormattedResponse(
     req,
     res,
@@ -1688,6 +1888,7 @@ async function listFiles(req, res) {
       page: paged.page,
       files: outputRecords,
       orphans: outputOrphans,
+      uploadLimits: uploadLimits(mediaSettingsForLimits),
       links: {
         self: `${apiBasePath}/v1/files`,
       },
@@ -2014,14 +2215,19 @@ async function updateFile(req, res) {
       data: result.data,
     });
   } catch (e) {
+    const data = {
+      message: resolveClientFacingErrorMessage(
+        e,
+        "Unable to complete file operation",
+      ),
+    };
+    if (e && e.status === 423 && Array.isArray(e.lockedPages)) {
+      data.reason = "locked";
+      data.lockedPages = e.lockedPages;
+    }
     return res.status(e && e.status ? e.status : 500).json({
       status: e && e.status ? e.status : 500,
-      data: {
-        message: resolveClientFacingErrorMessage(
-          e,
-          "Unable to complete file operation",
-        ),
-      },
+      data: data,
     });
   }
 }

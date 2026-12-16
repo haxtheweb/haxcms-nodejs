@@ -114,6 +114,10 @@ const loginRateLimiter = require("./lib/loginRateLimiter.js");
 const { createRequestRateLimiter } = require("./lib/requestRateLimiter.js");
 const { haxcmsErrorHandler } = require("./lib/requestErrorHandler.js");
 const {
+  renderMissingSitePage,
+  isPageAddress,
+} = require("./lib/missingSitePage.js");
+const {
   sendRouteHandlerError,
   guardApiRouteHandler,
 } = require("./lib/routeHandlerError.js");
@@ -438,12 +442,35 @@ const multerUploadAnyParser = upload.any();
 // Security (SEC-UPLOAD): every multipart parse registers temp-file cleanup
 // first, so files multer writes to <config>/tmp are unlinked when the
 // response finishes or the connection closes, whatever the outcome.
+// a file over a parser's size cap names that cap, in MB, in the 413 the
+// error handler answers (haxtheweb/issues#3542 A13)
+function withUploadLimit(next, maxBytes) {
+  return (err) => {
+    if (err && err.code === "LIMIT_FILE_SIZE") {
+      err.limitMb = Math.floor(maxBytes / (1024 * 1024));
+    }
+    next(err);
+  };
+}
 function uploadAnyParser(req, res, next) {
-  uploadTempCleanup(req, res, () => multerUploadAnyParser(req, res, next));
+  uploadTempCleanup(req, res, () =>
+    multerUploadAnyParser(
+      req,
+      res,
+      withUploadLimit(next, MAX_UPLOAD_FILE_SIZE_BYTES),
+    ),
+  );
 }
 function conversionUploadParser(req, res, next) {
   uploadTempCleanup(req, res, () =>
-    getConversionUploadAnyParser()(req, res, next),
+    getConversionUploadAnyParser()(
+      req,
+      res,
+      withUploadLimit(
+        next,
+        uploadSecurity.getConversionUploadMaxBytes(HAXCMS.config),
+      ),
+    ),
   );
 }
 function parseSchemaFileOperationBody(req, res, next) {
@@ -2044,6 +2071,26 @@ const appReady = systemStructureContext().then((site) => {
           if (siteName) {
             siteContext = await HAXCMS.loadSite(siteName);
             siteSubPath = getMultisiteSiteSubPath(multisiteRequestPath);
+            // haxtheweb/issues#3542 A12: an address under a site that does
+            // not exist answers a real 404 page, never an empty body or the
+            // dashboard (same page as haxcms-php)
+            if (
+              !siteContext &&
+              (req.method === "GET" || req.method === "HEAD") &&
+              isPageAddress(siteSubPath)
+            ) {
+              setUncachedResponseHeaders(res, req);
+              res
+                .status(404)
+                .type("text/html; charset=utf-8")
+                .send(
+                  renderMissingSitePage({
+                    basePath: HAXCMS.basePath,
+                    siteName: siteName,
+                  }),
+                );
+              return;
+            }
             if (siteContext && siteSubPath.indexOf("/x/") !== 0) {
               variantResponse = await tryServePageVariantRequest(
                 req,
