@@ -305,6 +305,8 @@ describe("structureHistory helpers", () => {
       published: "true",
       hideInMenu: "true",
       locked: "false",
+      id: "b",
+      siblings: ["b"],
     });
     assert.equal(itemSnapshot(manifest, "missing"), null);
     assert.equal(itemSnapshot(null, "b"), null);
@@ -511,4 +513,35 @@ describe("structureHistory streaming", () => {
       [1, null],
     ]);
   });
+});
+
+test("a page whose order number only shifted because a sibling was added is not moved (haxtheweb/issues#3540)", () => {
+  const before = {
+    items: [
+      { id: "a", title: "A", order: 0 },
+      { id: "b", title: "B", order: 1 },
+    ],
+  };
+  const inserted = {
+    items: [
+      { id: "new", title: "New", order: 0 },
+      { id: "a", title: "A", order: 1 },
+      { id: "b", title: "B", order: 2 },
+    ],
+  };
+  assert.deepEqual(
+    diffSnapshots(itemSnapshot(before, "b"), itemSnapshot(inserted, "b")),
+    [],
+  );
+  // swapping A and B is still a move
+  const swapped = {
+    items: [
+      { id: "a", title: "A", order: 1 },
+      { id: "b", title: "B", order: 0 },
+    ],
+  };
+  assert.deepEqual(
+    diffSnapshots(itemSnapshot(before, "b"), itemSnapshot(swapped, "b")),
+    [{ field: "order", from: "1", to: "0" }],
+  );
 });

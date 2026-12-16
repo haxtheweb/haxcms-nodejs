@@ -126,6 +126,17 @@ async function cloneSite(req, res) {
   let newSite = await HAXCMS.loadSite(cloneName);
   newSite.manifest.metadata.site.name = cloneName;
   newSite.manifest.id = HAXCMS.generateUUID();
+  // the copy says it is one, so the two can be told apart on the workbench,
+  // and it was made now (haxtheweb/issues#3540); haxcms-php cloneSite does
+  // the same
+  const sourceTitle =
+    typeof newSite.manifest.title === "string" && newSite.manifest.title.trim()
+      ? newSite.manifest.title.trim()
+      : originalSiteName;
+  newSite.manifest.title = `${sourceTitle} (copy)`;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  newSite.manifest.metadata.site.created = nowSeconds;
+  newSite.manifest.metadata.site.updated = nowSeconds;
   const cleanSitesDirectory = String(HAXCMS.sitesDirectory || "sites").replace(
     /^\/+|\/+$/g,
     "",

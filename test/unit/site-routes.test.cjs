@@ -513,10 +513,7 @@ describe("site routes — legacy write delegates", () => {
     assert.deepEqual(res.body.data.items, site.manifest.items);
     // idMap is a null-prototype object, so compare its keys
     assert.deepEqual(Object.keys(res.body.data.idMap), []);
-    assert.deepEqual(site.calls.gitCommits, [
-      "Managed files updated",
-      "Outline updated in bulk",
-    ]);
+    assert.deepEqual(site.calls.gitCommits, ["Outline updated in bulk"]);
   });
 });
 

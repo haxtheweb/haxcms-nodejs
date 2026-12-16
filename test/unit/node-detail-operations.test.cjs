@@ -16,6 +16,7 @@ const {
   PAGE_DETAIL_OPERATIONS,
   createStatusError,
   isPathautoEnabled,
+  nodeOperationMessage,
 } = require("../../src/lib/nodeDetailOperations.js");
 
 // Build a minimal in-memory site collaborator that satisfies the contract
@@ -210,7 +211,7 @@ test("applyNodeDetailOperation setTitle updates the title, leaves the slug, and 
   assert.strictEqual(result.item.slug, "old-title");
   assert.strictEqual(savedReorder, false);
   assert.strictEqual(altUpdated, true);
-  assert.strictEqual(committed, "Node operation: setTitle on New Title (n1)");
+  assert.strictEqual(committed, "Page renamed: New Title");
   assert.ok(site.manifest.metadata.site.updated > 0);
 });
 
@@ -391,4 +392,30 @@ test("applyNodeDetailOperation echoes an unknown operation without mutating the 
   });
   assert.strictEqual(result.operation, "bogusOp");
   assert.strictEqual(result.item.title, "Keep Me");
+});
+
+test("commit messages are words, not operation names (same as haxcms-php)", () => {
+  const page = { title: "Syllabus", metadata: { locked: true } };
+  assert.strictEqual(
+    nodeOperationMessage("setLocked", page),
+    "Page locked: Syllabus",
+  );
+  page.metadata.locked = false;
+  assert.strictEqual(
+    nodeOperationMessage("setLocked", page),
+    "Page unlocked: Syllabus",
+  );
+  page.metadata.published = false;
+  assert.strictEqual(
+    nodeOperationMessage("setPublished", page),
+    "Page unpublished: Syllabus",
+  );
+  assert.strictEqual(
+    nodeOperationMessage("moveUp", page),
+    "Page moved up: Syllabus",
+  );
+  assert.strictEqual(
+    nodeOperationMessage("notARealOperation", page),
+    "Page details updated: Syllabus",
+  );
 });

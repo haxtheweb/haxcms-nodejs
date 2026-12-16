@@ -261,7 +261,8 @@ describe("cloneSite route", () => {
       },
       manifest: {
         id: "source-uuid",
-        metadata: { site: { name: "demosite" } },
+        title: "Demo site",
+        metadata: { site: { name: "demosite", created: 1000 } },
       },
     };
     let loadCall = 0;
@@ -288,6 +289,9 @@ describe("cloneSite route", () => {
     // the clone manifest was renamed and re-identified
     assert.equal(newSite.manifest.metadata.site.name, "clone-site");
     assert.equal(newSite.manifest.id, "fresh-clone-uuid");
+    // the copy is named as one and made now (haxtheweb/issues#3540)
+    assert.equal(newSite.manifest.title, "Demo site (copy)");
+    assert.ok(newSite.manifest.metadata.site.created > 1000);
     assert.deepEqual(newSite.saveCalls, [true]);
     // files.json rewritten: new prefix, uuid preserved
     const rewritten = JSON.parse(
