@@ -36,6 +36,14 @@ node --test test/e2e/export-site.e2e.test.cjs
 node --test test/e2e/page-management.e2e.test.cjs
 ```
 
+### Another window size
+
+`HAXCMS_E2E_VIEWPORT=<width>x<height>` runs any spec at that size instead of
+1280x800. Visual baselines are 1280x800 renders, so at any other size they are
+neither compared nor written. `npm run test:e2e:narrow` runs the menu, outline
+and card-action specs at 820x900, the width where menus used to open over the
+dialog header (haxtheweb/issues#3508); CI runs it after the full suite.
+
 ### Updating visual baselines
 
 Visual diffs **warn but do not fail** the test run. When a diff is intentional

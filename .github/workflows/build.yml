@@ -143,6 +143,10 @@ jobs:
         # the harness auto-detects (src/lib/convertUtils.js findChromeExecutable).
         # Override with PUPPETEER_EXECUTABLE_PATH if the default is unavailable.
         run: npm run test:e2e
+      - name: E2E at 820px (menus, outline, card actions)
+        # the window width where menus opened over the dialog header
+        # (haxtheweb/issues#3508); visual baselines are skipped at this size
+        run: npm run test:e2e:narrow
       - name: Upload e2e screenshots
         # The .current.png/.diff.png files this run rendered, so a visual
         # regression can be inspected (and CI-rendered baselines refreshed).

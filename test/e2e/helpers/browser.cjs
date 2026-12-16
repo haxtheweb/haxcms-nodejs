@@ -7,7 +7,17 @@
 const puppeteer = require("puppeteer-core");
 const fs = require("fs");
 
-const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
+// HAXCMS_E2E_VIEWPORT="820x900" runs the suite at another size, e.g. the
+// ~820px window where menus used to open over the dialog header
+// (haxtheweb/issues#3508). Visual baselines are 1280x800 renders, so
+// visual.cjs skips comparing (and writing) them at any other size.
+function viewportFromEnv(value) {
+  const m = /^\s*(\d{3,4})\s*x\s*(\d{3,4})\s*$/i.exec(String(value || ""));
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+}
+const BASE_VIEWPORT = { width: 1280, height: 800 };
+const DEFAULT_VIEWPORT =
+  viewportFromEnv(process.env.HAXCMS_E2E_VIEWPORT) || BASE_VIEWPORT;
 // HttpsFirstBalancedModeAutoEnable: recent Chrome turns on HTTPS-First
 // (balanced) by itself and then refuses a plain-HTTP page on port 80 with
 // net::ERR_BLOCKED_BY_CLIENT. Test servers such as the haxcms-php DDEV project
@@ -238,6 +248,7 @@ function createResponseCollector(page, opts) {
 }
 
 module.exports = {
+  viewportFromEnv,
   findChromeExecutable,
   launchBrowser,
   newPage,
