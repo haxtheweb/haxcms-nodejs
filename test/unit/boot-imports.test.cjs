@@ -147,8 +147,23 @@ describe("boot imports markup", () => {
       ),
       "utf8",
     );
+    // a release may put the CDN cache check first (it ends with
+    // /*hax-cache-check-end*/); it only reads storage and fetches, so it never
+    // imports anything, and process is still set before anything is
+    // imported: the first statement after it
+    const marker = "/*hax-cache-check-end*/";
+    const end = buildJs.indexOf(marker);
+    const cacheCheck = end === -1 ? "" : buildJs.slice(0, end);
+    assert.equal(
+      /\bimport\s*\(|createElement\(\s*["']script["']\)/.test(cacheCheck),
+      false,
+      "the cache check imports nothing",
+    );
+    const rest = (
+      end === -1 ? buildJs : buildJs.slice(end + marker.length)
+    ).replace(/^\s+/, "");
     assert.ok(
-      buildJs.indexOf('globalThis.process={env:{NODE_ENV:"production"}}') === 0,
+      rest.indexOf('globalThis.process={env:{NODE_ENV:"production"}}') === 0,
     );
   });
 
