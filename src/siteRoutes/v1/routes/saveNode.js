@@ -282,6 +282,9 @@ async function saveNode(req, res) {
             if (!page.metadata) {
               page.metadata = {};
             }
+            // the title as stored before this save: pathauto below only
+            // regenerates the slug when this save renames the page
+            const titleBeforeSave = page.title ? String(page.title) : "";
             // update attributes in the page
             if (data["attributes"]["title"]) {
               // Security (SEC-SANITIZE): decode entities THEN strip tags so
@@ -343,9 +346,20 @@ async function saveNode(req, res) {
             } else if (page.metadata.theme) {
               delete page.metadata.theme;
             }
-            // If pathauto is enabled and overridePathauto is not set, regenerate the slug from the title
+            // Canonical slug rule (praw KNOWLEDGE.md, haxtheweb/issues#3292):
+            // a slug is regenerated only when the page's title or parent
+            // changes, so shared URLs never move on a plain content save. A
+            // content save never changes the parent, so only a rename counts
+            // here (haxtheweb/issues#3520: a Kit page shipped as "home" was
+            // renamed on its first body save). Same as haxcms-php saveNode.
             const pathautoEnabled = isPathautoEnabled(site);
-            if (pathautoEnabled && !page.metadata.overridePathauto) {
+            const renamedThisSave =
+              String(page.title ?? "") !== titleBeforeSave;
+            if (
+              pathautoEnabled &&
+              !page.metadata.overridePathauto &&
+              renamedThisSave
+            ) {
               const cleanTitle = HAXCMS.cleanTitle(page.title);
               page.slug = site.getUniqueSlugName(cleanTitle, page, true);
               // descendants carry the parent's segment; re-slug the branch

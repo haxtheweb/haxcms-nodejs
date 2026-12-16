@@ -68,12 +68,13 @@ function saveNodeRequest(body) {
 }
 
 // saveNode against an in-memory page; returns the page after the save
-async function saveAgainstStubPage(t, body) {
+async function saveAgainstStubPage(t, body, options = {}) {
   const page = {
     id: "item-1",
     title: "Page",
     metadata: {},
     writeLocation: async () => 1,
+    ...(options.page || {}),
   };
   const site = {
     loadNode: () => page,
@@ -82,7 +83,13 @@ async function saveAgainstStubPage(t, body) {
     gitCommit: async () => {},
     updateAlternateFormats: async () => {},
     getUniqueSlugName: (s) => s,
-    manifest: { metadata: { site: {} }, save: async () => {} },
+    manifest: {
+      metadata: {
+        site: options.pathauto ? { settings: { pathauto: true } } : {},
+      },
+      items: [page],
+      save: async () => {},
+    },
   };
   t.mock.method(HAXCMS, "validateRequestToken", () => true);
   t.mock.method(HAXCMS, "getActiveUserName", () => "tester");
@@ -202,10 +209,10 @@ describe("auto page description (shared vectors with haxcms-php)", () => {
     assert.equal(astral, "😀".repeat(200));
   });
 
-  test("every newline is removed", () => {
+  test("every line break becomes one space", () => {
     assert.equal(
       pageDescriptionFromBody("<p>a</p>\n<p>b</p>\r\n<p>c\nd</p>"),
-      "abcd",
+      "a b c d",
     );
   });
 
@@ -218,7 +225,7 @@ describe("auto page description (shared vectors with haxcms-php)", () => {
     assert.equal(page.title, "a bold");
   });
 
-  test("saveNode: auto description is cut at 200 characters with newlines removed", async (t) => {
+  test("saveNode: auto description is cut at 200 characters with newlines as spaces", async (t) => {
     const page = await saveAgainstStubPage(
       t,
       '<page-break title="T" item-id="item-1"></page-break>' +
@@ -226,7 +233,29 @@ describe("auto page description (shared vectors with haxcms-php)", () => {
         "日本\n".repeat(150) +
         "</p>",
     );
-    assert.equal(page.description, "日本".repeat(100));
+    // a line break is one space, never a join (haxtheweb/issues#3520)
+    assert.equal(
+      page.description,
+      Array.from("日本 ".repeat(67)).slice(0, 200).join(""),
+    );
+  });
+
+  test("saveNode: pathauto keeps the slug when the page is not renamed", async (t) => {
+    // canonical slug rule: a content save that doesn't rename the page never
+    // moves its URL, even a hand-set slug (a Kit page shipped as "home";
+    // haxtheweb/issues#3520). Same as haxcms-php OperationsNodeOpsTest.
+    const sameTitle = await saveAgainstStubPage(
+      t,
+      '<page-break title="Page" item-id="item-1"></page-break><p>edited</p>',
+      { pathauto: true, page: { slug: "home" } },
+    );
+    assert.equal(sameTitle.slug, "home");
+    const renamed = await saveAgainstStubPage(
+      t,
+      '<page-break title="Renamed page" item-id="item-1"></page-break><p>edited</p>',
+      { pathauto: true, page: { slug: "home" } },
+    );
+    assert.equal(renamed.slug, "renamed-page");
   });
 
   test("saveNode: an explicit description attribute is kept as sent (decoded, tag-free)", async (t) => {
