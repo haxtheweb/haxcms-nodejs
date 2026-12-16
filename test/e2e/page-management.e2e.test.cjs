@@ -57,6 +57,7 @@ const {
   findCreateSiteResponse,
   patchHaxcmsRootForHarness,
   relocateCreatedSiteIfStale,
+  SITE_URL_DIR,
 } = require("./helpers");
 
 // The create API lowercases the site name (generateMachineName -> toLowerCase),
@@ -343,7 +344,7 @@ test(
     //    dashboard login is shared on the same origin, so the editor page is
     //    authenticated and its API client can mint the X-HAXCMS-Site-Token.
     const editorUrl =
-      runtime.baseUrl + "/" + SITES_DIR + "/" + SITE_NAME_LOWER + "/";
+      runtime.baseUrl + "/" + SITE_URL_DIR + "/" + SITE_NAME_LOWER + "/";
     t.diagnostic("[editor] navigating to " + editorUrl);
     await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 60000 });
     // Wait for the editor chrome host. Generous timeout — app-hax is a heavy SPA.
@@ -467,7 +468,7 @@ test(
     const itemsUrl =
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       SITE_NAME_LOWER +
       "/x/api/v1/items";

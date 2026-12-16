@@ -37,12 +37,13 @@ const {
   patchHaxcmsRootForHarness,
   relocateCreatedSite,
   loginViaUI,
+  fetchSiteToken,
+  siteUrl,
 } = require("./helpers");
 
 const KIT = "e2e-question-kit";
 const SITE_NAME = "e2ekitquestions";
 const ANSWER = "Hockey & <Friends>";
-const SITES_DIR = "_sites";
 
 const SKELETON = {
   meta: {
@@ -287,27 +288,16 @@ test(
     assert.strictEqual(created.status, 200, "the site was created");
     relocateCreatedSite(runtime, SITE_NAME);
 
-    const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-    const token = HAXCMS.getRequestToken(
-      HAXCMS.getActiveUserName() + ":" + SITE_NAME,
-    );
+    // the site token from the API, as the editor gets it (both backends)
+    const token = await fetchSiteToken(runtime, SITE_NAME);
     const api = (suffix) =>
-      axios.get(
-        runtime.baseUrl +
-          "/" +
-          SITES_DIR +
-          "/" +
-          SITE_NAME +
-          "/x/api/v1/" +
-          suffix,
-        {
-          headers: {
-            Authorization: "Bearer " + runtime.jwt,
-            "X-HAXCMS-Site-Token": token,
-          },
-          validateStatus: () => true,
+      axios.get(siteUrl(runtime, SITE_NAME) + "x/api/v1/" + suffix, {
+        headers: {
+          Authorization: "Bearer " + runtime.jwt,
+          "X-HAXCMS-Site-Token": token,
         },
-      );
+        validateStatus: () => true,
+      });
     const items = await api("items");
     assert.strictEqual(items.status, 200, "GET items on the new site");
     const list = items.data.data.items;

@@ -39,6 +39,7 @@ const {
   clickEditorButtonById,
   safeCompareBaseline,
   clickDashboardButton,
+  siteUrl,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -351,7 +352,7 @@ test(
     relocateCreatedSite(runtime, FIXED_SITE_NAME);
 
     // 2. Navigate into the site editor.
-    const editorUrl = runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/";
+    const editorUrl = siteUrl(runtime, EXPECTED_SITE_NAME);
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });
@@ -504,8 +505,7 @@ test(
     );
 
     // 11. API cross-check: GET /x/api/v1/themes/active should reflect the new theme.
-    const siteApiBase =
-      runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/x/api/v1";
+    const siteApiBase = siteUrl(runtime, EXPECTED_SITE_NAME) + "x/api/v1";
     let activeThemeResp = null;
     try {
       activeThemeResp = await axios({

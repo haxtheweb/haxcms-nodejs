@@ -43,6 +43,9 @@ const {
   relocateCreatedSite,
   loginViaUI,
   createSiteViaUI,
+  SITE_URL_DIR,
+  fetchSiteToken,
+  IN_PROCESS_SERVER,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -81,9 +84,11 @@ test.before(
 
 test.after(
   async () => {
-    const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-    if (HAXCMS.config && HAXCMS.config.security) {
-      delete HAXCMS.config.security.blockOperationsRateLimit;
+    if (IN_PROCESS_SERVER) {
+      const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+      if (HAXCMS.config && HAXCMS.config.security) {
+        delete HAXCMS.config.security.blockOperationsRateLimit;
+      }
     }
     if (collector) {
       try {
@@ -120,10 +125,13 @@ function siteDir() {
   return path.join(runtime.runtimeRoot, SITES_DIR, EXPECTED_SITE_NAME);
 }
 
-function getSiteToken() {
-  const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-  const userName = HAXCMS.getActiveUserName();
-  return HAXCMS.getRequestToken(userName + ":" + EXPECTED_SITE_NAME);
+// the site token, from the API as the editor gets it (same on both backends)
+let cachedSiteToken = null;
+async function getSiteToken() {
+  if (!cachedSiteToken) {
+    cachedSiteToken = await fetchSiteToken(runtime, EXPECTED_SITE_NAME);
+  }
+  return cachedSiteToken;
 }
 
 async function siteApi(method, suffix, body) {
@@ -132,14 +140,14 @@ async function siteApi(method, suffix, body) {
     url:
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       EXPECTED_SITE_NAME +
       "/x/api/v1/" +
       suffix,
     headers: {
       Authorization: "Bearer " + runtime.jwt,
-      "X-HAXCMS-Site-Token": getSiteToken(),
+      "X-HAXCMS-Site-Token": await getSiteToken(),
       "Content-Type": "application/json",
     },
     data: body,
@@ -233,7 +241,7 @@ async function openAccessibility(t) {
   const url =
     runtime.baseUrl +
     "/" +
-    SITES_DIR +
+    SITE_URL_DIR +
     "/" +
     EXPECTED_SITE_NAME +
     "/?admin=admin-reports-accessibility";
@@ -592,7 +600,13 @@ test(
 
     await t.test(
       "4. the block change limit stops the run, a later click finishes",
-      async () => {
+      async (st) => {
+        // the limit is set on the running server's config, which only an
+        // in-process server (haxcms-nodejs) lets a spec change
+        if (!IN_PROCESS_SERVER) {
+          st.skip("needs an in-process server to set the rate limit");
+          return;
+        }
         const { HAXCMS } = require("../../src/lib/HAXCMS.js");
         HAXCMS.config.security = HAXCMS.config.security || {};
         HAXCMS.config.security.blockOperationsRateLimit = {

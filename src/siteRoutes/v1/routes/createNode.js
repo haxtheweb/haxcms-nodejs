@@ -4,6 +4,7 @@ const {
   makeRoomFor,
   lastSiblingOrder,
   syncIndentToDepth,
+  bulkTooDeep,
   levelUnder,
   MAX_MENU_DEPTH,
 } = require("../../../lib/outlineUpkeep.js");
@@ -202,6 +203,18 @@ async function createNode(req, res) {
       return res.status(400).json({
         status: 400,
         data: { message: "Each new outline item requires its own id" },
+      });
+    }
+    // the outline is never deeper than MAX_MENU_DEPTH levels: a bulk create
+    // that would put a page deeper is refused before anything is written,
+    // the same as one page (haxtheweb/issues#3520)
+    if (hasItems && bulkTooDeep(site.manifest.items, nodeParams["items"])) {
+      return res.status(400).json({
+        status: 400,
+        data: {
+          message: "Pages can be nested at most 10 levels deep",
+          reason: "tooDeep",
+        },
       });
     }
     if (hasItems) {

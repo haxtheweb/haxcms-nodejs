@@ -38,10 +38,11 @@ const {
   clickEditorButtonById,
   acceptAdminConfirm,
   WALK_HAX_BODY_FN,
+  fetchSiteToken,
+  siteUrl,
 } = require("./helpers");
 
 const SITE = FIXED_SITE_NAME.toLowerCase();
-const SITES_DIR = "_sites";
 const EDIT_SAVE = '[data-testid="haxcms-site-editor-ui-edit-save"]';
 const PAGE = {
   title: "Draft page",
@@ -100,18 +101,24 @@ test.after(
   { timeout: 60000 },
 );
 
-function siteToken() {
-  const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-  return HAXCMS.getRequestToken(HAXCMS.getActiveUserName() + ":" + SITE);
+// the site token, from the API as the editor gets it (same on both backends)
+let cachedSiteToken = null;
+async function siteToken() {
+  if (!cachedSiteToken) {
+    cachedSiteToken = await fetchSiteToken(runtime, SITE);
+  }
+  return cachedSiteToken;
 }
 
 async function siteApi(method, suffix, body) {
+  // first: asking for the token can renew runtime.jwt
+  const token = await siteToken();
   return axios({
     method,
-    url: runtime.baseUrl + "/" + SITES_DIR + "/" + SITE + "/x/api/v1/" + suffix,
+    url: siteUrl(runtime, SITE) + "x/api/v1/" + suffix,
     headers: {
       Authorization: "Bearer " + runtime.jwt,
-      "X-HAXCMS-Site-Token": siteToken(),
+      "X-HAXCMS-Site-Token": token,
       "Content-Type": "application/json",
     },
     data: body,
@@ -124,8 +131,7 @@ async function savedText() {
   return res.status === 200 ? JSON.stringify(res.data) : "";
 }
 
-const PAGE_URL = () =>
-  runtime.baseUrl + "/" + SITES_DIR + "/" + SITE + "/" + PAGE.slug;
+const PAGE_URL = () => siteUrl(runtime, SITE) + PAGE.slug;
 
 async function openPage() {
   try {

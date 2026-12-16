@@ -50,10 +50,10 @@ const {
   safeCompareBaseline,
   openStructure,
   acceptAdminConfirm,
+  siteUrl,
 } = require("./helpers");
 
 const SITE_NAME_LOWER = FIXED_SITE_NAME.toLowerCase();
-const SITES_DIR = "_sites";
 const axeScript = axeCore.source || axeCore;
 
 // Shared state populated in test.before / cleaned in test.after.
@@ -169,8 +169,7 @@ async function doCreateSite(page, collector, siteName) {
 // --- helper: navigate to site editor ---------------------------------------
 
 async function navigateToEditor(page, runtime, t) {
-  const editorUrl =
-    runtime.baseUrl + "/" + SITES_DIR + "/" + SITE_NAME_LOWER + "/";
+  const editorUrl = siteUrl(runtime, SITE_NAME_LOWER);
   t.diagnostic("[editor] navigating to " + editorUrl);
   try {
     await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });
@@ -543,13 +542,7 @@ async function awaitSaveOutlineResponse(collector, timeoutMs, sinceCount) {
 // --- helper: GET /x/api/v1/items via axios (cross-check) -------------------
 
 async function getItemsViaAxios(runtime, t) {
-  var itemsUrl =
-    runtime.baseUrl +
-    "/" +
-    SITES_DIR +
-    "/" +
-    SITE_NAME_LOWER +
-    "/x/api/v1/items";
+  var itemsUrl = siteUrl(runtime, SITE_NAME_LOWER) + "x/api/v1/items";
   try {
     var resp = await axios({
       method: "GET",

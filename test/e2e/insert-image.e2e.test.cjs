@@ -55,6 +55,7 @@ const {
   markerInHaxBody,
   clickEditorButtonById,
   safeCompareBaseline,
+  SITE_URL_DIR,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -71,7 +72,7 @@ function parseConnectionSettingsScript(scriptSource) {
 }
 
 async function fetchSiteToken(rt, siteName) {
-  const referer = "/" + SITES_DIR + "/" + siteName + "/";
+  const referer = "/" + SITE_URL_DIR + "/" + siteName + "/";
   const resp = await axios({
     method: "GET",
     url: rt.baseUrl + "/system/api/v1/session/connection-settings",
@@ -175,7 +176,7 @@ test(
     const uploadUrl =
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       EXPECTED_SITE_NAME +
       "/x/api/v1/files";
@@ -238,7 +239,7 @@ test(
 
     // 5. Navigate into the site editor + enter edit mode.
     const editorUrl =
-      runtime.baseUrl + "/" + SITES_DIR + "/" + EXPECTED_SITE_NAME + "/";
+      runtime.baseUrl + "/" + SITE_URL_DIR + "/" + EXPECTED_SITE_NAME + "/";
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });

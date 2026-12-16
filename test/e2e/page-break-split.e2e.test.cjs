@@ -54,6 +54,7 @@ const {
   markerInHaxBody,
   clickEditorButtonById,
   safeCompareBaseline,
+  SITE_URL_DIR,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -124,7 +125,7 @@ test(
 
     // 2. Navigate into the site editor.
     const editorUrl =
-      runtime.baseUrl + "/" + SITES_DIR + "/" + EXPECTED_SITE_NAME + "/";
+      runtime.baseUrl + "/" + SITE_URL_DIR + "/" + EXPECTED_SITE_NAME + "/";
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });

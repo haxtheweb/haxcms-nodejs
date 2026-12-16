@@ -378,7 +378,38 @@ function moveTooDeep(items, page, newParentId) {
   return after > MAX_MENU_DEPTH && after > now;
 }
 
+/**
+ * True when a bulk create would put one of its new pages deeper than
+ * MAX_MENU_DEPTH. Pages earlier in the list count as parents of later ones;
+ * entries marked delete are skipped (createNode does not add them). Same as
+ * haxcms-php OutlineUpkeep::bulkTooDeep.
+ */
+function bulkTooDeep(items = [], entries = []) {
+  const sim = Array.isArray(items) ? items.slice() : [];
+  let n = 0;
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || typeof entry !== "object" || entry.delete == true) {
+      continue;
+    }
+    const parent =
+      typeof entry.parent === "string" && entry.parent !== ""
+        ? entry.parent
+        : null;
+    if (parent !== null && levelUnder(sim, parent) > MAX_MENU_DEPTH) {
+      return true;
+    }
+    const id =
+      (typeof entry.id === "string" || typeof entry.id === "number") &&
+      String(entry.id) !== ""
+        ? String(entry.id)
+        : "\u0000new-" + n++;
+    sim.push({ id, parent });
+  }
+  return false;
+}
+
 module.exports = {
+  bulkTooDeep,
   MAX_MENU_DEPTH,
   levelUnder,
   branchHeight,

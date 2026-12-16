@@ -24,6 +24,7 @@
 // shadowRoot for inputs/buttons. This matches the verified discovery pass.
 
 const assert = require("node:assert/strict");
+const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
 
@@ -37,6 +38,35 @@ const { E2E_USER_NAME, E2E_USER_PASSWORD } = require("./harness.cjs");
 const { compareBaseline } = require("./visual.cjs");
 
 const SITES_DIR = "_sites";
+// the folder in the editor's address: haxcms-nodejs serves sites at
+// /_sites/<name>/ (haxcms-php's copy of this file uses /sites/<name>/)
+const SITE_URL_DIR = "_sites";
+
+// whether specs can reach the server's own objects (config, singletons):
+// the server runs in this process
+const IN_PROCESS_SERVER = true;
+
+// this backend's copy of the plugin spec (haxcms-plugins), for specs that
+// use its sample files: src/lib/plugins/spec
+const PLUGIN_SPEC_DIR = path.join(
+  __dirname,
+  "..",
+  "..",
+  "..",
+  ...["src", "lib", "plugins", "spec"],
+);
+
+// the editor URL of a site on this backend
+function siteUrl(runtime, siteName) {
+  return (
+    String(runtime.baseUrl).replace(/\/$/, "") +
+    "/" +
+    SITE_URL_DIR +
+    "/" +
+    String(siteName).toLowerCase() +
+    "/"
+  );
+}
 
 // ---------------------------------------------------------------------------
 // small utils
@@ -1400,7 +1430,113 @@ async function acceptAdminConfirm(page, titleMatch, timeoutMs, opts) {
   return found || last;
 }
 
+// ---------------------------------------------------------------------------
+// site token from the API (both backends)
+// ---------------------------------------------------------------------------
+
+// The X-HAXCMS-Site-Token for a site, as the editor gets it: an
+// authenticated session call names the site (?siteName=) and the backend
+// mints the token for user:site. Works the same on haxcms-nodejs and
+// haxcms-php, so specs never compute it in-process. A JWT that expired
+// during a long run is renewed once.
+async function fetchSiteToken(runtime, siteName) {
+  const name = String(siteName).toLowerCase();
+  const ask = () =>
+    axios.post(
+      String(runtime.baseUrl).replace(/\/$/, "") +
+        "/system/api/v1/session/connection-test?siteName=" +
+        encodeURIComponent(name),
+      {},
+      {
+        headers: { Authorization: "Bearer " + runtime.jwt },
+        validateStatus: () => true,
+      },
+    );
+  let resp = await ask();
+  if (resp.status === 401 || resp.status === 403) {
+    const login = await axios.post(
+      String(runtime.baseUrl).replace(/\/$/, "") +
+        "/system/api/v1/session/login",
+      { username: E2E_USER_NAME, password: E2E_USER_PASSWORD },
+      { validateStatus: () => true },
+    );
+    const jwt =
+      login.data &&
+      (login.data.jwt || (login.data.data && login.data.data.jwt));
+    if (jwt) {
+      runtime.jwt = jwt;
+      resp = await ask();
+    }
+  }
+  const token = resp.data && resp.data.siteToken;
+  assert.ok(token, "the session call returned a site token for " + name);
+  return token;
+}
+
+// Create a site straight through the system API (no dashboard), for specs
+// that only need a site to work on. Same request the create dialog sends for
+// an empty site; returns the response.
+async function createSiteViaApi(runtime, siteName) {
+  const base = String(runtime.baseUrl).replace(/\/$/, "");
+  const auth = { Authorization: "Bearer " + runtime.jwt };
+  const ct = await axios.post(
+    base + "/system/api/v1/session/connection-test",
+    {},
+    {
+      headers: auth,
+      validateStatus: () => true,
+    },
+  );
+  const userToken = ct.data && ct.data.userToken ? ct.data.userToken : "";
+  return axios.post(
+    base + "/system/api/v1/sites",
+    {
+      site: {
+        name: String(siteName).toLowerCase(),
+        description: "e2e",
+        theme: "clean-one",
+      },
+      build: { type: "own", structure: "course", items: [] },
+      theme: { color: "blue", icon: "av:album" },
+    },
+    {
+      headers: Object.assign({ "X-HAXCMS-User-Token": userToken }, auth),
+      validateStatus: () => true,
+    },
+  );
+}
+
+// Wait until no View Transition is running. HAXcms re-renders pages with a
+// root view transition; while one plays, its overlay takes every click (a
+// hit test lands on <html>), so a click right after a change is lost.
+async function waitForViewTransitions(page, timeoutMs) {
+  return waitFor(
+    async () =>
+      page.evaluate(
+        () =>
+          !document
+            .getAnimations()
+            .some(
+              (a) =>
+                a.effect &&
+                a.effect.pseudoElement &&
+                a.effect.pseudoElement.indexOf("::view-transition") === 0 &&
+                a.playState === "running",
+            ),
+      ),
+    timeoutMs || 10000,
+  );
+}
+
 module.exports = {
+  PLUGIN_SPEC_DIR,
+  waitForViewTransitions,
+  createSiteViaApi,
+  IN_PROCESS_SERVER,
+  fetchSiteToken,
+  SITES_DIR,
+  SITE_URL_DIR,
+  siteUrl,
   byTestId,
   byRole,
   clickByTestId,

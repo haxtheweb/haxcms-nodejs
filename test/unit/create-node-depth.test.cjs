@@ -123,3 +123,54 @@ test("createNode: an eleventh level is refused and nothing is written", async (t
     false,
   );
 });
+
+// a bulk create (items: [...]) obeys the cap too: before, it went straight to
+// addPage and could put a page at level 11 (haxtheweb/issues#3520)
+function makeBulkReq(items) {
+  const req = makeReq(null);
+  delete req.body.node;
+  delete req.body.parent;
+  req.body.items = items;
+  return req;
+}
+
+test("createNode bulk: a page at the tenth level is created", async (t) => {
+  const { site } = await chainSite(t, 9);
+  const res = stubRes();
+  await createNode(
+    makeBulkReq([{ id: "b10", title: "Bulk ten", parent: "l9", indent: 9 }]),
+    res,
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(site.manifest.items.some((i) => i.id === "b10"));
+});
+
+test("createNode bulk: an eleventh level is refused and nothing is written", async (t) => {
+  const { site, siteDir } = await chainSite(t, 9);
+  const before = fs.readFileSync(path.join(siteDir, "site.json"), "utf8");
+  const pagesBefore = fs.readdirSync(path.join(siteDir, "pages")).sort();
+  const res = stubRes();
+  // the tenth level is fine on its own; the page under it, in the same
+  // request, is not, so the whole request is refused
+  await createNode(
+    makeBulkReq([
+      { id: "b10", title: "Bulk ten", parent: "l9", indent: 9 },
+      { id: "b11", title: "Bulk eleven", parent: "b10", indent: 10 },
+    ]),
+    res,
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.data.reason, "tooDeep");
+  assert.equal(
+    fs.readFileSync(path.join(siteDir, "site.json"), "utf8"),
+    before,
+  );
+  assert.deepEqual(
+    fs.readdirSync(path.join(siteDir, "pages")).sort(),
+    pagesBefore,
+  );
+  assert.equal(
+    site.manifest.items.some((i) => i.id === "b10" || i.id === "b11"),
+    false,
+  );
+});

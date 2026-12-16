@@ -18,8 +18,9 @@
 // NO optional chaining (explicit && guards everywhere), node:test +
 // node:assert/strict, visual diffs WARN but never fail, no edits to
 // src/build/node_modules. Revisions routes require Bearer JWT +
-// X-HAXCMS-Site-Token; the site token is computed server-side via the HAXCMS
-// singleton (same privateKey+salt the server validates against).
+// X-HAXCMS-Site-Token; the site token comes from the session API, as the
+// editor gets it (helpers/flows.cjs fetchSiteToken), so this runs on
+// haxcms-php too.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -50,6 +51,9 @@ const {
   relocateCreatedSite,
   loginViaUI,
   createSiteViaUI,
+  SITE_URL_DIR,
+  siteUrl,
+  fetchSiteToken,
 } = require("./helpers");
 
 const EXPECTED_SITE_NAME = FIXED_SITE_NAME.toLowerCase();
@@ -103,20 +107,21 @@ test.after(
 
 // --- helpers ---------------------------------------------------------------
 
-// Generate the X-HAXCMS-Site-Token for authenticated-site routes.
-// The token is HMAC(userName + ':' + siteName) computed server-side via the
-// HAXCMS singleton (same privateKey+salt the server validates against).
-function getSiteToken() {
-  const { HAXCMS } = require("../../src/lib/HAXCMS.js");
-  const userName = HAXCMS.getActiveUserName();
-  return HAXCMS.getRequestToken(userName + ":" + EXPECTED_SITE_NAME);
+// the X-HAXCMS-Site-Token for authenticated-site routes, from the API as the
+// editor gets it (same on both backends)
+let cachedSiteToken = null;
+async function getSiteToken() {
+  if (!cachedSiteToken) {
+    cachedSiteToken = await fetchSiteToken(runtime, EXPECTED_SITE_NAME);
+  }
+  return cachedSiteToken;
 }
 
 function siteApiUrl(suffix) {
   return (
     runtime.baseUrl +
     "/" +
-    SITES_DIR +
+    SITE_URL_DIR +
     "/" +
     EXPECTED_SITE_NAME +
     "/x/api/v1/" +
@@ -130,7 +135,7 @@ async function siteApiGet(suffix, params) {
     url: siteApiUrl(suffix),
     headers: {
       Authorization: "Bearer " + runtime.jwt,
-      "X-HAXCMS-Site-Token": getSiteToken(),
+      "X-HAXCMS-Site-Token": await getSiteToken(),
     },
     params: params,
     validateStatus: () => true,
@@ -145,7 +150,7 @@ async function siteApiPost(suffix, body) {
     url: siteApiUrl(suffix),
     headers: {
       Authorization: "Bearer " + runtime.jwt,
-      "X-HAXCMS-Site-Token": getSiteToken(),
+      "X-HAXCMS-Site-Token": await getSiteToken(),
       "Content-Type": "application/json",
     },
     data: body,
@@ -312,7 +317,7 @@ test(
     relocateCreatedSite(runtime, FIXED_SITE_NAME);
 
     // 2. Navigate into the site editor.
-    const editorUrl = runtime.baseUrl + "/_sites/" + EXPECTED_SITE_NAME + "/";
+    const editorUrl = siteUrl(runtime, EXPECTED_SITE_NAME);
     t.diagnostic("[e2e] navigating to editor: " + editorUrl);
     try {
       await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });

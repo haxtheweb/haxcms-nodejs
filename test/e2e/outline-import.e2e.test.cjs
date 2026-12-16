@@ -22,7 +22,7 @@
 //
 // PART B — Normalize Slugs:
 //   Use axios to call POST /x/api/v1/site/normalize-slugs?preview=true with a
-//   site token (minted via HAXCMS.getRequestToken). Assert the response returns
+//   site token (from the session API, helpers/flows.cjs fetchSiteToken). Assert the response returns
 //   a changes array (data.changes is an array, data.preview === true). Then
 //   call without preview (apply mode) and assert the slugs are updated in the
 //   manifest (GET /x/api/v1/items shows the new slugs).
@@ -62,6 +62,8 @@ const {
   ensureOutlineOpen,
   safeCompareBaseline,
   openStructure,
+  SITE_URL_DIR,
+  fetchSiteToken,
 } = require("./helpers");
 
 const SITE_NAME_LOWER = FIXED_SITE_NAME.toLowerCase();
@@ -182,7 +184,7 @@ async function doCreateSite(page, collector, siteName) {
 
 async function navigateToEditor(page, runtime, t) {
   const editorUrl =
-    runtime.baseUrl + "/" + SITES_DIR + "/" + SITE_NAME_LOWER + "/";
+    runtime.baseUrl + "/" + SITE_URL_DIR + "/" + SITE_NAME_LOWER + "/";
   t.diagnostic("[editor] navigating to " + editorUrl);
   try {
     await page.goto(editorUrl, { waitUntil: "networkidle2", timeout: 30000 });
@@ -448,7 +450,7 @@ async function getItemsViaAxios(runtime, t) {
   var itemsUrl =
     runtime.baseUrl +
     "/" +
-    SITES_DIR +
+    SITE_URL_DIR +
     "/" +
     SITE_NAME_LOWER +
     "/x/api/v1/items";
@@ -486,15 +488,12 @@ async function getItemsViaAxios(runtime, t) {
   return null;
 }
 
-// --- helper: mint a site token for axios calls -----------------------------
-// normalizeSiteSlugs requires an X-HAXCMS-Site-Token header validated against
-// HAXCMS.getActiveUserName() + ':' + siteName. We mint it via the HAXCMS
-// singleton's getRequestToken method (same as the browser client does).
+// --- helper: site token for axios calls -----------------------------------
+// normalizeSiteSlugs requires an X-HAXCMS-Site-Token header for
+// user:siteName; it comes from the API, as the editor gets it, so the same
+// spec runs on haxcms-nodejs and haxcms-php (helpers/flows.cjs).
 function mintSiteToken(siteName) {
-  var { HAXCMS } = require("../../src/lib/HAXCMS.js");
-  var userName = HAXCMS.getActiveUserName();
-  var tokenValue = userName + ":" + siteName;
-  return HAXCMS.getRequestToken(tokenValue);
+  return fetchSiteToken(runtime, siteName);
 }
 
 // --- the flow --------------------------------------------------------------
@@ -657,7 +656,7 @@ test(
     t.diagnostic("[outline] --- PART B: Normalize Slugs ---");
 
     // 11. Mint a site token for the normalize-slugs axios calls.
-    var siteToken = mintSiteToken(SITE_NAME_LOWER);
+    var siteToken = await mintSiteToken(SITE_NAME_LOWER);
     assert.ok(
       typeof siteToken === "string" && siteToken.length > 0,
       "site token minted for normalize-slugs",
@@ -669,7 +668,7 @@ test(
     var normalizeUrl =
       runtime.baseUrl +
       "/" +
-      SITES_DIR +
+      SITE_URL_DIR +
       "/" +
       SITE_NAME_LOWER +
       "/x/api/v1/site/normalize-slugs";
