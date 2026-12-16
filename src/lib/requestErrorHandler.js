@@ -56,6 +56,17 @@ function bodyParserErrorStatus(err) {
   return 0;
 }
 
+/**
+ * True for the error Express raises when a path or parameter cannot be
+ * percent-decoded.
+ */
+function isUndecodableAddressError(err) {
+  return (
+    err instanceof URIError &&
+    Number(err.status || err.statusCode) === 400
+  );
+}
+
 function haxcmsErrorHandler(err, req, res, _next) {
   if (err && err.code === 'ENOENT') {
     res.status(404).end();
@@ -65,6 +76,14 @@ function haxcmsErrorHandler(err, req, res, _next) {
   // so the client gets a meaningful status instead of a generic 500.
   if (err && (err.code === 'LIMIT_FILE_SIZE' || err.code === 'LIMIT_FILE_COUNT')) {
     res.status(413).json({ status: 413, message: 'File too large or too many files' });
+    return;
+  }
+  // An address that cannot be decoded (a stray "%", a cut-off UTF-8 sequence)
+  // is the client's mistake: Express raises a URIError with status 400 for it.
+  if (isUndecodableAddressError(err)) {
+    if (!res.headersSent) {
+      res.status(400).send('Bad request');
+    }
     return;
   }
   // Security (SEC-ROUTE): never log err.body (the raw request body).
@@ -99,6 +118,7 @@ function haxcmsErrorHandler(err, req, res, _next) {
 
 module.exports = {
   haxcmsErrorHandler,
+  isUndecodableAddressError,
   bodyParserErrorStatus,
   BODY_PARSER_ERROR_STATUS,
   BODY_ERROR_LOG_MESSAGE_MAX,

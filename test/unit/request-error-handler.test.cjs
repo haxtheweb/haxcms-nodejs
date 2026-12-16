@@ -134,3 +134,33 @@ test('real express.json parser errors route through the handler', async (t) => {
   assert.equal(all.indexOf('TOPSECRET-TOKEN'), -1)
   assert.equal(all.indexOf('TOPSECRET-BIG'), -1)
 })
+
+test('an address that cannot be decoded answers 400, not 500', async (t) => {
+  const lines = captureConsole(t)
+  const app = express()
+  app.get('/site/:slug', function (req, res) { res.send('ok') })
+  app.use(haxcmsErrorHandler)
+  const server = http.createServer(app)
+  await new Promise(function (resolve) { server.listen(0, '127.0.0.1', resolve) })
+  t.after(function () { server.close() })
+  const port = server.address().port
+  function get(path) {
+    return new Promise(function (resolve, reject) {
+      http.get({ host: '127.0.0.1', port: port, path: path }, function (r) {
+        let body = ''
+        r.on('data', function (c) { body += c })
+        r.on('end', function () { resolve({ status: r.statusCode, body: body }) })
+      }).on('error', reject)
+    })
+  }
+  const cut = await get('/site/%E0%A4%A')
+  assert.equal(cut.status, 400)
+  assert.equal(cut.body, 'Bad request')
+  const fine = await get('/site/page')
+  assert.equal(fine.status, 200)
+  // a URIError thrown by application code is still a server error
+  const res = stubRes()
+  haxcmsErrorHandler(new URIError('URI malformed'), {}, res, function () {})
+  assert.equal(res.statusCode, 500)
+  assert.equal(lines.length, 1)
+})
