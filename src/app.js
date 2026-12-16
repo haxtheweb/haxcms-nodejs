@@ -656,16 +656,17 @@ function resolveLinkedDevAssetPath(cleanFilePath = "") {
   return null;
 }
 
-// Browser cache policy for front-end build modules (build/es6/...). They are
-// only replaced by a HAXcms upgrade, so an hour of reuse removes the
-// per-page-load revalidation of hundreds of modules while keeping an upgrade
-// visible quickly. ETag/Last-Modified still go out, so a stale entry costs a
-// 304, not a full download. Excluded: development mode, the registry files
-// that name what to load, a site's own custom/build output, and anything
-// under files/ (user uploads). The paths carry no version, so the lifetime
-// must stay short: anything longer lets a page mix old and new modules after
-// an upgrade. haxcms-php sends the same header.
-const BUILD_ASSET_CACHE_CONTROL = "public, max-age=3600";
+// Browser cache policy for front-end build modules (build/es6/...): 30 days,
+// so a page load does not revalidate hundreds of modules. Their paths carry
+// no version, so a page must never run modules from two deploys: the magic
+// script (build.js, revalidated on every use) carries a build ID that changes
+// whenever any built file does, and a browser that sees a new ID fetches the
+// build files it has again before using them (haxtheweb/issues#2961).
+// ETag/Last-Modified still go out, so a revalidation costs a 304. Excluded:
+// development mode, the registry files that name what to load, a site's own
+// custom/build output, and anything under files/ (user uploads).
+// haxcms-php sends the same header.
+const BUILD_ASSET_CACHE_CONTROL = "public, max-age=2592000";
 function isCacheableBuildAssetPath(filePath = "") {
   if (process.env.NODE_ENV === "development") {
     return false;
