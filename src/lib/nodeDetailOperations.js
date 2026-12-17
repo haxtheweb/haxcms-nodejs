@@ -492,6 +492,19 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
  * @returns {string}
  */
 function nodeOperationMessage(operation, page) {
+  const phrase = nodeOperationPhrase(operation, page) || "Page details updated";
+  return `${phrase}: ${page && page.title ? page.title : ""}`;
+}
+
+/**
+ * What a page detail operation did, in plain words ("Page locked"), or null
+ * for an operation that has no phrase of its own. The commit message and the
+ * activity log both use it (haxtheweb/issues#3546).
+ * @param {string} operation
+ * @param {object} page the page after the change
+ * @returns {string|null}
+ */
+function nodeOperationPhrase(operation, page) {
   const md = (page && page.metadata) || {};
   const on = (flag) => md[flag] === true || md[flag] === "true";
   const phrases = {
@@ -518,14 +531,14 @@ function nodeOperationMessage(operation, page) {
     outdent: "Page moved out a level",
     setParent: "Page moved",
   };
-  const phrase = Object.prototype.hasOwnProperty.call(phrases, operation)
+  return Object.prototype.hasOwnProperty.call(phrases, operation)
     ? phrases[operation]
-    : "Page details updated";
-  return `${phrase}: ${page && page.title ? page.title : ""}`;
+    : null;
 }
 
 module.exports = {
   nodeOperationMessage,
+  nodeOperationPhrase,
   applyNodeDetailOperation,
   PAGE_DETAIL_OPERATIONS,
   createStatusError,

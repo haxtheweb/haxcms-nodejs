@@ -1666,7 +1666,50 @@ describe("the log reaches a log sink, from plugins and from core", () => {
         { id: "u1", name: "a.png", path: "files/a.png" },
         site,
       ),
-      "File saved: a.png (u1) on site blog",
+      "File resized: a.png (u1) on site blog",
+    );
+    // haxtheweb/issues#3546: an operation says what it did, not "saved"
+    for (const [operation, said] of [
+      ["rotate-90", "File rotated"],
+      ["duplicate", "File duplicated"],
+    ]) {
+      assert.equal(
+        pluginSystem.recordActivity(
+          "file",
+          "update",
+          { id: "u1", name: "a.png", path: "files/a.png", operation },
+          { id: "u1", name: "a.png", path: "files/a.png" },
+          site,
+        ),
+        `${said}: a.png (u1) on site blog`,
+      );
+    }
+    for (const [locked, said] of [
+      [true, "Page locked"],
+      [false, "Page unlocked"],
+    ]) {
+      assert.equal(
+        pluginSystem.recordActivity(
+          "page",
+          "update",
+          { id: "item-1", title: "Intro", metadata: { locked } },
+          { id: "item-1", title: "Intro", metadata: {} },
+          site,
+          "setLocked",
+        ),
+        `${said}: Intro (item-1) on site blog`,
+      );
+    }
+    // a save with no operation of its own is still a save
+    assert.equal(
+      pluginSystem.recordActivity(
+        "page",
+        "update",
+        { id: "item-1", title: "Intro" },
+        { id: "item-1", title: "Intro" },
+        site,
+      ),
+      "Page saved: Intro (item-1) on site blog",
     );
     assert.equal(
       pluginSystem.recordActivity(
@@ -1676,7 +1719,7 @@ describe("the log reaches a log sink, from plugins and from core", () => {
         {},
         site,
       ),
-      "Site settings saved: blog on site blog",
+      "Site settings saved: blog",
     );
     assert.equal(
       pluginSystem.bulkActivity(
