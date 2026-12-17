@@ -318,9 +318,11 @@ test("bulk delete: deleting a whole branch, as outline-designer does, moves noth
     items.map((i) => (gone.has(i.id) ? sent(i, { delete: true }) : sent(i))),
   );
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  // Quiz is Unit's only child left, so it is numbered 0: no gap where the
+  // deleted Lesson was (haxtheweb/issues#3542 D12)
   assert.deepEqual(shape(siteName), [
     ["Next unit", null, 1, 0, "next-unit"],
-    ["Quiz", "Unit", 1, 1, "unit/quiz"],
+    ["Quiz", "Unit", 0, 1, "unit/quiz"],
     ["Unit", null, 0, 0, "unit"],
   ]);
 });

@@ -1199,9 +1199,9 @@ describe("outline saves and new pages fire the page hooks", () => {
     // the activity line counts the page that changed, not every page the
     // outline sent (haxtheweb/issues#3508)
     const core = log.filter((l) => l.plugin === "core").map((l) => l.message);
-    const line = core.find((m) => /: pages /.test(m));
+    const line = core.find((m) => /^Outline saved on site /.test(m));
     assert.ok(line, JSON.stringify(core));
-    assert.match(line, /pages 1 created$/);
+    assert.match(line, /: 1 page created$/);
     const messages = log.map((l) => l.message);
     assert.ok(
       messages.lastIndexOf("fx-probe-a:page.after.save") <
@@ -1576,15 +1576,67 @@ describe("the log reaches a log sink, from plugins and from core", () => {
     const lines = await got();
     assert.ok(
       lines.includes(
-        "fx-log-sink got [info] core: site created: activity-site",
+        "fx-log-sink got [info] core: Site created: activity-site",
       ),
       lines.join("\n"),
     );
     assert.ok(
       lines.includes(
-        "fx-log-sink got [info] core: site archived: activity-site (as activity-site-2)",
+        "fx-log-sink got [info] core: Site archived: activity-site (as activity-site-2)",
       ),
       lines.join("\n"),
+    );
+    // haxtheweb/issues#3542 H4: plain words, never an operation's code name
+    const site = { manifest: { metadata: { site: { name: "blog" } } } };
+    assert.equal(
+      pluginSystem.recordActivity(
+        "file",
+        "update",
+        { id: "u2", name: "new.png", path: "files/new.png" },
+        { id: "u1", name: "old.png", path: "files/old.png" },
+        site,
+      ),
+      "File renamed: files/old.png → files/new.png on site blog",
+    );
+    assert.equal(
+      pluginSystem.recordActivity(
+        "file",
+        "update",
+        { id: "u1", name: "a.png", path: "files/a.png", operation: "scale" },
+        { id: "u1", name: "a.png", path: "files/a.png" },
+        site,
+      ),
+      "File saved: a.png (u1) on site blog",
+    );
+    assert.equal(
+      pluginSystem.recordActivity(
+        "site",
+        "update",
+        { id: "u", metadata: { site: { name: "blog" } } },
+        {},
+        site,
+      ),
+      "Site settings saved: blog on site blog",
+    );
+    assert.equal(
+      pluginSystem.bulkActivity(
+        "page",
+        "saveOutline",
+        [
+          ["update", 2],
+          ["delete", 1],
+        ],
+        site,
+      ),
+      "Outline saved on site blog: 2 pages saved, 1 deleted",
+    );
+    assert.equal(
+      pluginSystem.bulkActivity("page", "createNode", [["create", 1]], site),
+      "Pages added on site blog: 1 page created",
+    );
+    assert.equal(
+      pluginSystem.bulkActivity("page", "somethingElse", [], site),
+      "Bulk change on site blog: no pages changed",
     );
     // sign-ins are not activity: no user names in the log
     assert.ok(!lines.some((l) => l.indexOf("ada") !== -1));
@@ -2040,7 +2092,7 @@ describe("an outline save's trace", () => {
       const messages = list.body.items.map((e) => e.message);
       assert.ok(
         messages.some((m) =>
-          /^saveOutline on site plugin-trace: pages 1 created/.test(m),
+          /^Outline saved on site plugin-trace: 1 page created/.test(m),
         ),
         JSON.stringify(messages),
       );

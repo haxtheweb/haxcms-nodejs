@@ -260,7 +260,7 @@ test("a page save writes site.json once, then rebuilds the generated files from 
     "page sidecars",
     "site.json updated=1760000000",
     "generated files updated=1760000000",
-    "commit Page details updated",
+    "commit Page content and details updated",
   ]);
 });
 

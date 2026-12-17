@@ -167,9 +167,30 @@ describe("theme settings routes", () => {
     );
   });
 
-  test("a theme without a form, an unknown theme and a bad name are 404", async (t) => {
+  // haxtheweb/issues#3542 E6: a site on a theme with no settings read them
+  // on every load and logged a 404 each time
+  test("a theme without a form reads as an empty form; nothing can be saved for it", async (t) => {
     setup(t);
-    for (const name of ["plain-theme", "not-a-theme", "../clean-one"]) {
+    const res = stubRes();
+    await themeSettings(makeReq("plain-theme"), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.data, {
+      theme: "plain-theme",
+      fields: [],
+      values: {},
+      saved: false,
+    });
+    const saved = stubRes();
+    await saveThemeSettings(
+      makeReq("plain-theme", { values: { tagline: "x" } }),
+      saved,
+    );
+    assert.equal(saved.statusCode, 404);
+  });
+
+  test("an unknown theme and a bad name are 404", async (t) => {
+    setup(t);
+    for (const name of ["not-a-theme", "../clean-one", ""]) {
       const res = stubRes();
       await themeSettings(makeReq(name), res);
       assert.equal(res.statusCode, 404, name);
@@ -208,9 +229,12 @@ describe("theme settings routes", () => {
       path.join(siteDirectory, "custom", "theme-settings.json"),
       JSON.stringify(FORM),
     );
+    // the registry's entry (no form) is what counts: an empty form, not
+    // the one site.json names
     const res = stubRes();
     await themeSettings(makeReq("plain-theme"), res);
-    assert.equal(res.statusCode, 404);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.data.fields, []);
   });
 
   test("a form reached through a link out of the site folder is no form", async (t) => {
@@ -226,8 +250,16 @@ describe("theme settings routes", () => {
       JSON.stringify(FORM),
     );
     fs.symlinkSync(outside, path.join(siteDirectory, "custom"));
+    // the site's own theme with no readable form: an empty form
     const res = stubRes();
     await themeSettings(makeReq("custom-geo-theme"), res);
-    assert.equal(res.statusCode, 404);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body.data.fields, []);
+    const saved = stubRes();
+    await saveThemeSettings(
+      makeReq("custom-geo-theme", { values: { tagline: "x" } }),
+      saved,
+    );
+    assert.equal(saved.statusCode, 404);
   });
 });

@@ -574,7 +574,9 @@ describe("files routes — createFile", () => {
     assert.deepEqual(site.loadNodeCalls, ["page-7"]);
   });
 
-  test("a disallowed extension answers 400 File type not allowed", async (t) => {
+  // haxtheweb/issues#3542 F2: the refusal names the extension, says the
+  // site's accepted file types decide it and lists them
+  test("a disallowed extension answers 400 naming it and the accepted types", async (t) => {
     const site = await makeTempSite(t);
     mockSite(t, site);
     const res = stubRes();
@@ -585,7 +587,19 @@ describe("files routes — createFile", () => {
       res,
     );
     assert.equal(res.statusCode, 400);
-    assert.equal(res.body.data.message, "File type not allowed");
+    assert.equal(
+      res.body.data.message,
+      "File type not allowed: .exe files are not among this site's accepted file types",
+    );
+    assert.equal(res.body.data.code, "UPLOAD_TYPE_NOT_ALLOWED");
+    assert.equal(res.body.data.extension, "exe");
+    assert.deepEqual(res.body.data.params, {
+      extension: ".exe",
+      accepted: res.body.data.acceptedExtensions
+        .map((format) => "." + format)
+        .join(", "),
+    });
+    assert.ok(res.body.data.acceptedExtensions.includes("jpg"));
     assert.deepEqual(site.commits, []);
   });
 
@@ -989,6 +1003,35 @@ describe("files routes — updateFile", () => {
     ]);
   });
 
+  // haxtheweb/issues#3542 F3: scaling never enlarges, and says so
+  test("scale skips an image already smaller than the size: no change, no commit", async (t) => {
+    const site = await makeTempSite(t);
+    fs.ensureDirSync(path.join(site.siteDirectory, "files"));
+    const smallPath = path.join(site.siteDirectory, "files", "tiny.png");
+    await makePng(smallPath, 30, 30);
+    const before = fs.readFileSync(smallPath);
+    const dataStore = new FilesDataStore(site);
+    const record = await dataStore.buildFileRecordFromDisk("files/tiny.png");
+    dataStore.upsertRecord(record);
+    mockSite(t, site);
+    const res = stubRes();
+    await updateFile(
+      makeReq({
+        params: { fileUuid: record.uuid },
+        body: { operation: "scale", size: "xs" },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.data.scaled, 0);
+    assert.equal(res.body.data.skipped, 1);
+    assert.equal(res.body.data.skippedReason, "already-smaller");
+    assert.equal(res.body.data.size, "xs");
+    assert.equal(res.body.data.file.uuid, record.uuid);
+    assert.deepEqual(site.commits, [], "nothing changed, nothing committed");
+    assert.deepEqual(fs.readFileSync(smallPath), before, "not re-encoded");
+  });
+
   test("scale uses the requested preset or the md default", async (t) => {
     const site = await makeTempSite(t);
     fs.ensureDirSync(path.join(site.siteDirectory, "files"));
@@ -1016,6 +1059,8 @@ describe("files routes — updateFile", () => {
       resXs,
     );
     assert.equal(resXs.statusCode, 200);
+    assert.equal(resXs.body.data.scaled, 1);
+    assert.equal(resXs.body.data.skipped, 0);
     assert.deepEqual(site.commits, ["File scaled (xs): files/xs.png"]);
     const xsSize = await readImageSize(xsPath);
     assert.equal(xsSize.width, 150);

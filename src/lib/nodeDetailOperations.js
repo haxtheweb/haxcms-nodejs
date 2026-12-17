@@ -439,6 +439,12 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
 
   applyOutlineMutation(site, page, items, details, operation);
   applyMetadataMutation(page, details, operation, site, items);
+  // a page details change is a change to the page: its updated time moves,
+  // the same as a content save (a move in the outline is not)
+  if (PAGE_DETAIL_OPERATIONS.has(operation)) {
+    ensureMetadataObject(page);
+    page.metadata.updated = Math.floor(Date.now() / 1000);
+  }
 
   site.manifest.items = items;
   if (site.manifest.items.length !== originalItemCount) {

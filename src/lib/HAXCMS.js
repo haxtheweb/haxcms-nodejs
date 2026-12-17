@@ -349,6 +349,7 @@ const { materializeInlineImages } = require("./materializeInlineImages.js");
 const { cutPageImages, rebuildPageImages } = require("./pageImageCuts.js");
 const {
   applyPageMetadata,
+  applyNewPageFlags,
   pageTimestamps,
   toPlainText,
   isBlankPageTitle,
@@ -1936,6 +1937,8 @@ class HAXCMSSite {
     if (metadata) {
       applyPageMetadata(page, metadata, { themes: HAXCMS.getThemes() });
     }
+    // published, locked and hideInMenu are always written for a new page
+    applyNewPageFlags(page);
     // an imported page keeps its own created / updated times
     const times = pageTimestamps(metadata, Math.floor(Date.now() / 1000));
     page.metadata.created = times.created;
@@ -2068,6 +2071,10 @@ class HAXCMSSite {
                 .replace(/\s+/g, " ")
                 .trim()
                 .substring(0, 500);
+              // the page's generated files (.json, .md, .yaml) carry its
+              // details too, and page history compares against them: write
+              // them again so the site's first commit has the description
+              await this.writePageAlternateFormats(stored);
             }
           }
         } else {
@@ -3580,6 +3587,8 @@ class HAXCMSSite {
       cleanTitle = HAXCMS.cleanTitle(item.title);
       item.slug = this.getUniqueSlugName(cleanTitle, item, true);
     }
+    // published, locked and hideInMenu are always written for a new page
+    applyNewPageFlags(item);
     item.metadata.created = Math.floor(Date.now() / 1000);
     item.metadata.updated = Math.floor(Date.now() / 1000);
     return item;

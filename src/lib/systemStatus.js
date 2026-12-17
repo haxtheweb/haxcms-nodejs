@@ -28,17 +28,14 @@ function normalizeVersion(value = "") {
   return normalized;
 }
 
+/**
+ * The runtime as a person reads it: its name and full version
+ * ("Node.js 24.21.0"). haxcms-php answers "PHP 8.4.1" in the same shape.
+ */
 function getRuntimeVersionLabel() {
   const nodeVersion =
     process.versions && process.versions.node ? `${process.versions.node}` : "";
-  if (nodeVersion) {
-    const parts = nodeVersion.split(".");
-    if (parts.length >= 2) {
-      return `node${parts[0]}.${parts[1]}`;
-    }
-    return `node${nodeVersion}`;
-  }
-  return "node";
+  return nodeVersion ? `Node.js ${nodeVersion}` : "Node.js";
 }
 
 function getServerVersionLabel(req) {
@@ -321,7 +318,7 @@ function buildStatusRows(options = {}) {
     key: "runtime",
     tone: "info",
     title: "Programming language runtime",
-    value: options.programmingLanguage || "node",
+    value: options.programmingLanguage || "Node.js",
     description: "Detected runtime used by the active backend process.",
     valueLink: NODE_RELEASES_URL,
   });
@@ -585,6 +582,7 @@ async function buildNodeSystemStatusReport(haxcms, req) {
 }
 
 module.exports = {
+  getRuntimeVersionLabel,
   buildStatusRows,
   uploadLimitTone,
   buildVersionRow,

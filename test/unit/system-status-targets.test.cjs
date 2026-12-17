@@ -14,6 +14,7 @@ const path = require("path");
 const {
   buildStatusRows,
   buildVersionRow,
+  getRuntimeVersionLabel,
 } = require("../../src/lib/systemStatus.js");
 const { getUpdateCheckPolicy } = require("../../src/lib/platformUpdates.js");
 
@@ -115,4 +116,13 @@ test("upload limit row warns when Media settings exceed the server limit (haxthe
   assert.match(warn.description, /100 MB/);
   assert.equal(uploadLimitTone(50, 100).tone, "info");
   assert.equal(uploadLimitTone(null, 100).tone, "info");
+});
+
+// haxtheweb/issues#3542 H3: the runtime reads as its name and full version
+// ("Node.js 24.21.0"); haxcms-php answers "PHP 8.4.1" in the same shape
+test("the runtime is named with its full version", () => {
+  assert.equal(getRuntimeVersionLabel(), "Node.js " + process.versions.node);
+  assert.match(getRuntimeVersionLabel(), /^Node\.js \d+\.\d+\.\d+$/);
+  const rows = byKey(buildStatusRows({}));
+  assert.equal(rows.runtime.value, "Node.js");
 });

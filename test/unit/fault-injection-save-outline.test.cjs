@@ -328,7 +328,10 @@ test("FI-PAY-04 the same existing id sent twice: one page, the last entry wins",
   const saved = items.filter((i) => i.id === a.id);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].title, "A second");
-  assert.equal(saved[0].order, 3);
+  // the last entry's order 3 puts A after its siblings; orders under a
+  // parent are then numbered 0..n-1 (haxtheweb/issues#3542 D12)
+  const siblings = items.filter((i) => (i.parent || null) === null);
+  assert.equal(saved[0].order, siblings.length - 1);
   assert.deepEqual(orphanPageFolders("fi-pay-04"), []);
 });
 

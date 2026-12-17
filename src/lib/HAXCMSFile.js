@@ -8,6 +8,7 @@ const { getDeterministicFileUuid } = require("./siteFileUuid.js");
 const {
   readMediaSettings,
   isUploadFormatAccepted,
+  uploadLimits,
   effectiveUploadLimitMb,
   SAFE_UPLOAD_EXTENSION_REGEX,
 } = require("./mediaSettings.js");
@@ -498,6 +499,52 @@ function formatTurnedOffMessage(fileName) {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
   return `.${extension} uploads are turned off in Media settings`;
+}
+
+/**
+ * The refusal for a file whose type this site does not accept. The message
+ * names the file's extension and says the site's accepted file types decide
+ * it; the data carries the extension and the accepted extensions (from the
+ * same checks the upload runs), so the editor can list them. A type outside
+ * the safe list keeps the UPLOAD_TYPE_NOT_ALLOWED message code, with the
+ * extension and the accepted list as its params; a safe type the Media
+ * settings turned off keeps its own message, which names the setting. Same
+ * answer as haxcms-php HAXCMSFile::typeRefusalData.
+ * @param {string} fileName
+ * @param {object} settings readMediaSettings() result
+ * @param {string} message the English message (the turned-off message for a
+ *   safe format the Media settings turned off)
+ * @returns {object} the data of the refusal
+ */
+function typeRefusalData(fileName, settings, message = "") {
+  // the text after the name's last dot ("" for a name with none, or one
+  // that only starts with a dot), lower case, letters and digits only
+  const base = `${fileName || ""}`.split(/[\\/]/).pop();
+  const dot = base.lastIndexOf(".");
+  const extension = (dot > 0 ? base.substring(dot + 1) : "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const acceptedExtensions = uploadLimits(settings).acceptedExtensions;
+  if (message) {
+    return { message, extension, acceptedExtensions };
+  }
+  // matched by the UPLOAD_TYPE_NOT_ALLOWED patterns in haxcmsApiCodes.json
+  const refusal =
+    "File type not allowed: " +
+    (extension
+      ? "." + extension + " files are"
+      : "files with no extension are") +
+    " not among this site's accepted file types";
+  return {
+    message: refusal,
+    code: "UPLOAD_TYPE_NOT_ALLOWED",
+    params: {
+      extension: extension ? "." + extension : "",
+      accepted: acceptedExtensions.map((format) => "." + format).join(", "),
+    },
+    extension,
+    acceptedExtensions,
+  };
 }
 
 async function validateUploadMimeAndContent(filePath, fileName) {
@@ -1042,9 +1089,9 @@ class HAXCMSFile {
       ) {
         return {
           status: 500,
-          data: {
-            message: "File type not allowed",
-          },
+          // named by the name it was sent with: the extension the person
+          // chose, before executable parts are taken off
+          data: typeRefusalData(incomingName, await readMediaSettings(HAXCMS)),
         };
       }
       // haxtheweb/issues#3054: the media settings' accepted formats narrow
@@ -1058,9 +1105,11 @@ class HAXCMSFile {
       ) {
         return {
           status: 500,
-          data: {
-            message: formatTurnedOffMessage(sanitizedIncomingName),
-          },
+          data: typeRefusalData(
+            sanitizedIncomingName,
+            await readMediaSettings(HAXCMS),
+            formatTurnedOffMessage(sanitizedIncomingName),
+          ),
         };
       }
       // Security (SEC-UPLOAD, SEC-DOS): enforce the configured maxUploadSizeMb as an
@@ -1472,7 +1521,7 @@ HAXCMSFile.mimeMatchesAllowed = mimeMatchesAllowed;
 // could not be checked) stays a 500.
 // Mirrors haxcms-php HAXCMSFile::uploadRejectionStatus.
 const UPLOAD_REJECTION_PATTERNS = [
-  /^File type not allowed$/,
+  /^File type not allowed(?:: .+)?$/,
   /^\.[a-z0-9]+ uploads are turned off in Media settings$/,
   /^Detected MIME type .+ does not match allowed type for \..+$/,
   /^Unable to determine uploaded file MIME type$/,
@@ -1496,6 +1545,7 @@ function uploadRejectionStatus(message) {
 }
 HAXCMSFile.uploadRejectionStatus = uploadRejectionStatus;
 HAXCMSFile.formatTurnedOffMessage = formatTurnedOffMessage;
+HAXCMSFile.typeRefusalData = typeRefusalData;
 HAXCMSFile.detectMimeTypeFromContent = detectMimeTypeFromContent;
 HAXCMSFile.ALLOWED_MIME_BY_EXTENSION = ALLOWED_MIME_BY_EXTENSION;
 HAXCMSFile.IMAGE_EXTENSIONS = IMAGE_EXTENSIONS;

@@ -93,6 +93,20 @@ const AUTO_DESCRIPTION_MAX_CHARS = 200;
 
 // elements whose text is never page prose (raw text / inert content)
 const NON_TEXT_ELEMENTS = ["script", "style", "noscript", "template"];
+// media embeds: whatever text they hold (a fallback address, a transcript
+// link) is not the page's prose, so an automatic description skips them
+const MEDIA_EMBED_ELEMENTS = [
+  "iframe",
+  "video",
+  "audio",
+  "object",
+  "video-player",
+  "audio-player",
+];
+// a web address written out as text ("https://…", "www.…") is not readable
+// prose either: an automatic description leaves it out
+const DESCRIPTION_URL_TOKEN =
+  /(^| )(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|www\.)[^ ]*/g;
 
 function isTagNameEnd(ch) {
   return (
@@ -109,12 +123,12 @@ function isTagNameEnd(ch) {
 
 /**
  * Drop script / style / noscript / template elements with everything inside
- * them. A single linear scan (no regex) over an ASCII-lowercased copy, so
+ * them (or the elements named in names). A single linear scan (no regex) over an ASCII-lowercased copy, so
  * offsets line up with the original. An element that is never closed is
  * dropped to the end of the input. Mirrors
  * SanitizeContent::removeNonTextElements in haxcms-php.
  */
-function removeNonTextElements(html) {
+function removeNonTextElements(html, names = NON_TEXT_ELEMENTS) {
   const lower = html.replace(/[A-Z]/g, (c) => c.toLowerCase());
   let out = "";
   let i = 0;
@@ -126,7 +140,7 @@ function removeNonTextElements(html) {
     }
     out += html.substring(i, open);
     let name = null;
-    for (const candidate of NON_TEXT_ELEMENTS) {
+    for (const candidate of names) {
       if (
         lower.startsWith(candidate, open + 1) &&
         isTagNameEnd(lower[open + 1 + candidate.length])
@@ -207,7 +221,10 @@ const DESCRIPTION_BREAK = new RegExp(
  * content (never the <page-break> element or its attributes). The text of
  * script / style / noscript / template elements is dropped, tags are
  * stripped, entities decoded, then tags stripped again so decoded markup
- * cannot survive. Words never run together: every tag except an inline one
+ * cannot survive. Media embeds (iframe, video, audio, object, video-player,
+ * audio-player) are dropped with their text, and web addresses written out
+ * as text (a scheme followed by "://", or "www.") are left out, so the
+ * description is the page's readable text. Words never run together: every tag except an inline one
  * is a word break, and every run of ASCII white space (CR / LF included)
  * becomes one space, so the result is one line with no CR / LF; it is
  * trimmed and cut at 200 characters (code points, not UTF-16 units or
@@ -217,12 +234,14 @@ function pageDescriptionFromBody(body) {
   if (body === null || body === undefined) {
     return "";
   }
-  const spaced = removeNonTextElements(String(body)).replace(
-    DESCRIPTION_BREAK,
-    " <",
-  );
+  const spaced = removeNonTextElements(
+    String(body),
+    NON_TEXT_ELEMENTS.concat(MEDIA_EMBED_ELEMENTS),
+  ).replace(DESCRIPTION_BREAK, " <");
   const text = toPlainText(stripTags(spaced))
     .replace(/[ \t\r\n\f\v]+/g, " ")
+    .replace(DESCRIPTION_URL_TOKEN, "$1")
+    .replace(/ {2,}/g, " ")
     .replace(/^ | $/g, "");
   return Array.from(text).slice(0, AUTO_DESCRIPTION_MAX_CHARS).join("");
 }
@@ -426,7 +445,39 @@ function pageTimestamps(metadata, now) {
   };
 }
 
+/**
+ * A new page carries its publishing, lock and menu flags explicitly, with
+ * the values the editor shows when they are missing: published, not locked,
+ * shown in the menu. A flag the request set is kept. Every way a page is
+ * made (createNode, saveNode, saveOutline, addPage) gives a page the same
+ * keys a Kit page has. Same rule as SanitizeContent::applyNewPageFlags in
+ * haxcms-php.
+ */
+const NEW_PAGE_FLAGS = { published: true, locked: false, hideInMenu: false };
+function applyNewPageFlags(page) {
+  if (!page || typeof page !== "object") {
+    return page;
+  }
+  if (
+    !page.metadata ||
+    typeof page.metadata !== "object" ||
+    Array.isArray(page.metadata)
+  ) {
+    page.metadata = {};
+  }
+  for (const key of Object.keys(NEW_PAGE_FLAGS)) {
+    if (typeof page.metadata[key] !== "boolean") {
+      page.metadata[key] =
+        page.metadata[key] === undefined || page.metadata[key] === null
+          ? NEW_PAGE_FLAGS[key]
+          : page.metadata[key] === true || page.metadata[key] === "true";
+    }
+  }
+  return page;
+}
+
 module.exports = {
+  applyNewPageFlags,
   toPlainText,
   DEFAULT_PAGE_TITLE,
   isBlankPageTitle,

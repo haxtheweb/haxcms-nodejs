@@ -476,7 +476,7 @@ async function createNode(req, res) {
       if (createdPage) {
         site.writePageAlternateFormats(createdPage, alternateContent);
       }
-      await site.gitCommit("Page added:" + item.title + " (" + item.id + ")");
+      await site.gitCommit("Page added: " + item.title + " (" + item.id + ")");
       // update the alternate formats as a new page exists
       await site.updateAlternateFormats();
       if (pluginsOn()) {

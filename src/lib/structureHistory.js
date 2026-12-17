@@ -1,7 +1,8 @@
 /**
  * Page structure history (haxtheweb/issues#3191).
  *
- * Outline saves (moves, renames, publish toggles) only change site.json, so
+ * Outline saves (moves, renames, publish toggles) and page detail changes
+ * (description, tags) only change site.json, so
  * `git log -- <page file>` never shows them in a page's revision history.
  * This reads site.json at each recent commit that touched it and reports the
  * commits where one item's outline entry changed, with before/after values.
@@ -19,8 +20,8 @@ const STRUCTURE_SCAN_LIMIT = 300;
  * The outline fields reported as structure changes, in display order.
  * parent is reported by title (with ids alongside).
  */
-const TOP_LEVEL_FIELDS = ["title", "slug", "parent", "order"];
-const METADATA_FIELDS = ["published", "hideInMenu", "locked"];
+const TOP_LEVEL_FIELDS = ["title", "description", "slug", "parent", "order"];
+const METADATA_FIELDS = ["published", "hideInMenu", "locked", "tags"];
 
 /**
  * Read many blobs with one `git cat-file --batch` process.
@@ -191,6 +192,16 @@ function displayValue(value) {
   if (typeof value === "boolean") {
     return value ? "true" : "false";
   }
+  if (Array.isArray(value)) {
+    // a list (page tags) reads as its text entries, comma separated
+    return value
+      .filter((entry) => typeof entry === "string" || typeof entry === "number")
+      .map((entry) => String(entry))
+      .join(", ");
+  }
+  if (typeof value === "object") {
+    return "";
+  }
   return String(value);
 }
 
@@ -229,6 +240,7 @@ function itemSnapshot(manifest, itemId) {
   const parentId = item.parent ? String(item.parent) : "";
   const snapshot = {
     title: displayValue(item.title),
+    description: displayValue(item.description),
     slug: displayValue(item.slug),
     parent: parentId === "" ? "" : displayValue(titles[parentId] || parentId),
     parentId: parentId,
@@ -248,6 +260,8 @@ function itemSnapshot(manifest, itemId) {
         metadata[field] === false || metadata[field] === "false"
           ? "false"
           : "true";
+    } else if (field === "tags") {
+      snapshot[field] = displayValue(metadata[field]);
     } else {
       // hideInMenu and locked: unset and false read the same
       snapshot[field] = metadata[field] === true ? "true" : "false";

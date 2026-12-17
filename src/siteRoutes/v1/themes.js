@@ -290,9 +290,17 @@ async function themeSettingsRequest(req, res, saving) {
       : "";
   const form = themeSettingsForm.loadForm(HAXCMS, site, themeName);
   if (!form) {
+    // a theme this site can use that has no settings form has nothing to
+    // set: reading it answers an empty form, so a site on such a theme does
+    // not log a 404 on every load. An unknown theme is not found, and
+    // nothing can be saved for a theme without a form.
+    if (!saving && themeSettingsForm.isKnownTheme(HAXCMS, site, themeName)) {
+      return res
+        .status(200)
+        .json({ status: 200, data: themeSettingsForm.emptyView(themeName) });
+    }
     return res.status(404).json({
       status: 404,
-      // an unknown theme and a theme without a settings form answer alike
       data: { message: `Theme "${themeName}" not found` },
     });
   }

@@ -1,7 +1,7 @@
-const { parse } = require('node-html-parser');
-const { htmlFromEl } = require('../../lib/convertUtils.js');
-const JSONOutlineSchemaItem = require('../../lib/JSONOutlineSchemaItem.js');
-const { HAXCMS } = require('../../lib/HAXCMS.js');
+const { parse } = require("node-html-parser");
+const { htmlFromEl } = require("../../lib/convertUtils.js");
+const JSONOutlineSchemaItem = require("../../lib/JSONOutlineSchemaItem.js");
+const { HAXCMS } = require("../../lib/HAXCMS.js");
 
 function getHighestHeadingLevel(doc) {
   for (let level = 1; level <= 4; level++) {
@@ -13,17 +13,110 @@ function getHighestHeadingLevel(doc) {
   return null;
 }
 
+// elements that sit inside a line of text, so text beside them belongs to
+// the same paragraph. Same list as haxcms-php HAXCMS_IMPORT_INLINE_TAGS.
+const INLINE_TAGS = new Set([
+  "a",
+  "abbr",
+  "b",
+  "bdi",
+  "bdo",
+  "br",
+  "cite",
+  "code",
+  "data",
+  "del",
+  "dfn",
+  "em",
+  "font",
+  "i",
+  "img",
+  "ins",
+  "kbd",
+  "mark",
+  "q",
+  "s",
+  "samp",
+  "small",
+  "span",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "u",
+  "var",
+  "wbr",
+]);
+
+/**
+ * haxtheweb/issues#3542 A9: text written straight into the body ("<p>One</p>
+ * Two<br>Three") is page content too. Every run of text and inline elements
+ * between blocks that holds any text becomes one paragraph, so importing
+ * keeps it instead of keeping the blocks only. A run with no text (an image
+ * or a link on its own) stays as it was. Same rule as haxcms-php
+ * haxcmsImportSimpleHtmlToElements.
+ * @param {string} html the import's HTML
+ * @returns {string} the same HTML with loose text in paragraphs
+ */
+function wrapLooseText(html) {
+  const doc = parse(`<div id="import-wrapper">${html}</div>`);
+  const wrapper = doc.querySelector("#import-wrapper");
+  if (!wrapper) {
+    return html;
+  }
+  let out = "";
+  let run = [];
+  let runHasText = false;
+  const flush = () => {
+    if (runHasText) {
+      const inner = run
+        .map((node) => node.toString())
+        .join("")
+        .replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "");
+      out += `<p>${inner}</p>`;
+    } else {
+      run.forEach((node) => {
+        out += node.toString();
+      });
+    }
+    run = [];
+    runHasText = false;
+  };
+  let changed = false;
+  for (const child of wrapper.childNodes) {
+    if (child.nodeType === 3) {
+      run.push(child);
+      if (child.rawText.replace(/[ \t\n\r\f]+/g, "") !== "") {
+        runHasText = true;
+        changed = true;
+      }
+    } else if (
+      child.nodeType === 1 &&
+      INLINE_TAGS.has(String(child.rawTagName || "").toLowerCase())
+    ) {
+      run.push(child);
+    } else {
+      flush();
+      if (child.nodeType === 1) {
+        out += child.toString();
+      }
+    }
+  }
+  flush();
+  return changed ? out : html;
+}
+
 function processSinglePageContent(wrapperEl) {
   if (!wrapperEl) {
-    return '<p></p>';
+    return "<p></p>";
   }
-  let content = '';
+  let content = "";
   for (const child of wrapperEl.childNodes) {
     if (child && child.tagName) {
       content += htmlFromEl(child);
     }
   }
-  return content !== '' ? content : wrapperEl.innerHTML;
+  return content !== "" ? content : wrapperEl.innerHTML;
 }
 
 function importSinglePage(title, content, pValue) {
@@ -54,12 +147,12 @@ async function nextUntilElement(elem, tagMatches) {
 
 function getFallbackContent(type) {
   switch (type) {
-    case 'portfolio':
+    case "portfolio":
       return `<p>Enjoy my portfolio and let me know if you have questions.</p>
 <lesson-overview>
   <lesson-highlight smart="pages"></lesson-highlight>
 </lesson-overview>`;
-    case 'course':
+    case "course":
       return `<p>Welcome to the lesson.</p>
 <lesson-overview>
   <lesson-highlight smart="pages"></lesson-highlight>
@@ -70,27 +163,27 @@ function getFallbackContent(type) {
 </lesson-overview>
 <p>Let's begin!</p>`;
     default:
-      return '<p></p>';
+      return "<p></p>";
   }
 }
 
-const HEADING_TAGS = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'];
+const HEADING_TAGS = ["H1", "H2", "H3", "H4", "H5", "H6"];
 
 /**
  * The item id -> parent id map a site export carries in data-item-parents on
  * its container, or {} when it's missing or not a JSON object of strings.
  */
 function readItemParents(el) {
-  const raw = el ? el.getAttribute('data-item-parents') : null;
+  const raw = el ? el.getAttribute("data-item-parents") : null;
   if (!raw) {
     return {};
   }
   try {
     const value = JSON.parse(raw);
     const parents = {};
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
       for (const key of Object.keys(value)) {
-        if (typeof value[key] === 'string') {
+        if (typeof value[key] === "string") {
           parents[key] = value[key];
         }
       }
@@ -119,30 +212,39 @@ function readSiteExportBlocks(doc) {
   const blocks = [];
   const main = doc.querySelector('main[data-haxcms-export="site"]');
   const articles = main
-    ? main.childNodes.filter((n) => n && n.tagName === 'ARTICLE' && n.hasAttribute('data-item-id'))
+    ? main.childNodes.filter(
+        (n) => n && n.tagName === "ARTICLE" && n.hasAttribute("data-item-id"),
+      )
     : [];
   if (articles.length > 0) {
     const parents = readItemParents(main);
     for (const article of articles) {
-      let title = '';
-      let contents = '';
+      let title = "";
+      let contents = "";
       for (const child of article.childNodes) {
         if (!child || !child.tagName) {
           continue;
         }
-        if (title === '' && HEADING_TAGS.includes(child.tagName)) {
+        if (title === "" && HEADING_TAGS.includes(child.tagName)) {
           title = child.text.trim();
         } else {
           contents += htmlFromEl(child);
         }
       }
-      const id = article.getAttribute('data-item-id') || '';
-      blocks.push({ id: id, parent: parents[id] || '', title: title, contents: contents });
+      const id = article.getAttribute("data-item-id") || "";
+      blocks.push({
+        id: id,
+        parent: parents[id] || "",
+        title: title,
+        contents: contents,
+      });
     }
     return blocks;
   }
-  const container = doc.querySelector('[data-item-parents]');
-  const divs = container ? container.querySelectorAll('div[data-jos-item-id]') : [];
+  const container = doc.querySelector("[data-item-parents]");
+  const divs = container
+    ? container.querySelectorAll("div[data-jos-item-id]")
+    : [];
   if (divs.length === 0) {
     return null;
   }
@@ -152,14 +254,19 @@ function readSiteExportBlocks(doc) {
     if (!heading || !HEADING_TAGS.includes(heading.tagName)) {
       return null;
     }
-    let contents = '';
+    let contents = "";
     for (const child of div.childNodes) {
       if (child && child.tagName) {
         contents += htmlFromEl(child);
       }
     }
-    const id = div.getAttribute('data-jos-item-id') || '';
-    blocks.push({ id: id, parent: parents[id] || '', title: heading.text.trim(), contents: contents });
+    const id = div.getAttribute("data-jos-item-id") || "";
+    blocks.push({
+      id: id,
+      parent: parents[id] || "",
+      title: heading.text.trim(),
+      contents: contents,
+    });
   }
   return blocks;
 }
@@ -171,7 +278,7 @@ function importSiteExportBlocks(blocks, parentId, type) {
   const byExportId = {};
   for (const block of blocks) {
     const item = new JSONOutlineSchemaItem();
-    item.title = block.title.replace(/\s+/g, ' ') || 'Untitled';
+    item.title = block.title.replace(/\s+/g, " ") || "Untitled";
     item.contents = block.contents;
     if (block.id && !byExportId[block.id]) {
       byExportId[block.id] = item;
@@ -181,7 +288,10 @@ function importSiteExportBlocks(blocks, parentId, type) {
   const parentOf = new Map();
   blocks.forEach((block, i) => {
     const parentItem = block.parent ? byExportId[block.parent] : null;
-    parentOf.set(items[i], parentItem && parentItem !== items[i] ? parentItem : null);
+    parentOf.set(
+      items[i],
+      parentItem && parentItem !== items[i] ? parentItem : null,
+    );
   });
   // in a parent chain that loops back on itself the first page found becomes
   // top level (haxcms-php haxcmsImportSiteExportItems keeps the same rule)
@@ -196,7 +306,10 @@ function importSiteExportBlocks(blocks, parentId, type) {
   };
   const slugOf = (item) => {
     const parentItem = parentOf.get(item);
-    return (parentItem ? slugOf(parentItem) + '/' : '') + HAXCMS.cleanTitle(item.title);
+    return (
+      (parentItem ? slugOf(parentItem) + "/" : "") +
+      HAXCMS.cleanTitle(item.title)
+    );
   };
   const order = {};
   for (const item of items) {
@@ -209,11 +322,11 @@ function importSiteExportBlocks(blocks, parentId, type) {
     item.parent = parentItem ? parentItem.id : parentId;
     item.indent = depthOf(item);
     item.slug = slugOf(item);
-    const key = item.parent || '';
+    const key = item.parent || "";
     item.order = order[key] || 0;
     order[key] = item.order + 1;
-    if (item.contents === '') {
-      item.contents = parentItem ? '<p></p>' : getFallbackContent(type);
+    if (item.contents === "") {
+      item.contents = parentItem ? "<p></p>" : getFallbackContent(type);
     }
   }
   return items;
@@ -231,15 +344,15 @@ function importSiteExportBlocks(blocks, parentId, type) {
  * @returns {Promise<Array>} items array
  */
 async function importHtmlToItems(html, options) {
-  const doc = parse(`<div id="import-wrapper">${html}</div>`);
-  const method = options.method || 'site';
-  const type = options.type || '';
+  const doc = parse(`<div id="import-wrapper">${wrapLooseText(html)}</div>`);
+  const method = options.method || "site";
+  const type = options.type || "";
   const parentId = options.parentId || null;
-  const titleValue = options.titleValue || 'import';
+  const titleValue = options.titleValue || "import";
   let items = [];
 
   switch (method) {
-    case 'site': {
+    case "site": {
       const exportBlocks = readSiteExportBlocks(doc);
       if (exportBlocks && exportBlocks.length > 0) {
         items = importSiteExportBlocks(exportBlocks, parentId, type);
@@ -247,28 +360,40 @@ async function importHtmlToItems(html, options) {
       }
       const highestLevel = getHighestHeadingLevel(doc);
       const rootTag = highestLevel ? `h${highestLevel}` : null;
-      const childTag = highestLevel && highestLevel < 4 ? `h${highestLevel + 1}` : null;
+      const childTag =
+        highestLevel && highestLevel < 4 ? `h${highestLevel + 1}` : null;
       const rootTagName = rootTag ? rootTag.toUpperCase() : null;
       const childTagName = childTag ? childTag.toUpperCase() : null;
 
       if (!rootTag) {
-        items.push(importSinglePage(titleValue, processSinglePageContent(doc.querySelector('#import-wrapper')), parentId));
+        items.push(
+          importSinglePage(
+            titleValue,
+            processSinglePageContent(doc.querySelector("#import-wrapper")),
+            parentId,
+          ),
+        );
       } else {
         const rootHeadings = doc.querySelectorAll(rootTag);
         let rootOrder = 0;
         const rootStopTags = [rootTagName];
-        const childStopTags = childTagName ? [...rootStopTags, childTagName] : rootStopTags;
+        const childStopTags = childTagName
+          ? [...rootStopTags, childTagName]
+          : rootStopTags;
 
         for await (const rootHeading of rootHeadings) {
           let item = new JSONOutlineSchemaItem();
-          item.title = rootHeading.text.trim().replace('  ', ' ').replace('  ', ' ');
+          item.title = rootHeading.text
+            .trim()
+            .replace("  ", " ")
+            .replace("  ", " ");
           item.slug = HAXCMS.cleanTitle(item.title);
           item.order = rootOrder;
           item.parent = parentId;
           rootOrder += 1;
           let tmp = await nextUntilElement(rootHeading, rootStopTags);
           let rootChildren = tmp.siblings;
-          let contents = '';
+          let contents = "";
           let childHeading = null;
           for await (const rootChild of rootChildren) {
             if (childTagName && rootChild.tagName === childTagName) {
@@ -278,14 +403,20 @@ async function importHtmlToItems(html, options) {
               contents += htmlFromEl(rootChild);
             }
           }
-          item.contents = contents !== '' ? contents : getFallbackContent(type);
+          item.contents = contents !== "" ? contents : getFallbackContent(type);
           items.push(item);
           if (childHeading) {
             let childOrder = 0;
-            while (childHeading !== null && childHeading.tagName === childTagName) {
+            while (
+              childHeading !== null &&
+              childHeading.tagName === childTagName
+            ) {
               let item2 = new JSONOutlineSchemaItem();
-          item2.title = childHeading.text.trim().replace('  ', ' ').replace('  ', ' ');
-              item2.slug = item.slug + '/' + HAXCMS.cleanTitle(item2.title);
+              item2.title = childHeading.text
+                .trim()
+                .replace("  ", " ")
+                .replace("  ", " ");
+              item2.slug = item.slug + "/" + HAXCMS.cleanTitle(item2.title);
               item2.order = childOrder;
               childOrder += 1;
               item2.indent = 1;
@@ -293,11 +424,11 @@ async function importHtmlToItems(html, options) {
               let tmp = await nextUntilElement(childHeading, childStopTags);
               let childChildren = tmp.siblings;
               childHeading = tmp.lastEl;
-              let contents2 = '';
+              let contents2 = "";
               for await (const childChild of childChildren) {
                 contents2 += htmlFromEl(childChild);
               }
-              item2.contents = contents2 !== '' ? contents2 : '<p></p>';
+              item2.contents = contents2 !== "" ? contents2 : "<p></p>";
               items.push(item2);
             }
           }
@@ -305,13 +436,19 @@ async function importHtmlToItems(html, options) {
       }
       break;
     }
-    case 'branch': {
+    case "branch": {
       const highestLevel = getHighestHeadingLevel(doc);
       const rootTag = highestLevel ? `h${highestLevel}` : null;
       const rootTagName = rootTag ? rootTag.toUpperCase() : null;
 
       if (!rootTag) {
-        items.push(importSinglePage(titleValue, processSinglePageContent(doc.querySelector('#import-wrapper')), parentId));
+        items.push(
+          importSinglePage(
+            titleValue,
+            processSinglePageContent(doc.querySelector("#import-wrapper")),
+            parentId,
+          ),
+        );
       } else {
         const rootHeadings = doc.querySelectorAll(rootTag);
         let order = 0;
@@ -319,26 +456,35 @@ async function importHtmlToItems(html, options) {
 
         for await (const rootHeading of rootHeadings) {
           let item = new JSONOutlineSchemaItem();
-          item.title = rootHeading.text.trim().replace('  ', ' ').replace('  ', ' ');
+          item.title = rootHeading.text
+            .trim()
+            .replace("  ", " ")
+            .replace("  ", " ");
           item.slug = HAXCMS.cleanTitle(item.title);
           item.order = order;
           item.parent = parentId;
           order += 1;
           let tmp = await nextUntilElement(rootHeading, rootStopTags);
           let rootChildren = tmp.siblings;
-          let contents = '';
+          let contents = "";
           for await (const rootChild of rootChildren) {
             contents += htmlFromEl(rootChild);
           }
-          item.contents = contents !== '' ? contents : getFallbackContent(type);
+          item.contents = contents !== "" ? contents : getFallbackContent(type);
           items.push(item);
         }
       }
       break;
     }
-    case 'page':
+    case "page":
     default: {
-      items.push(importSinglePage(titleValue, processSinglePageContent(doc.querySelector('#import-wrapper')), parentId));
+      items.push(
+        importSinglePage(
+          titleValue,
+          processSinglePageContent(doc.querySelector("#import-wrapper")),
+          parentId,
+        ),
+      );
       break;
     }
   }
@@ -348,6 +494,7 @@ async function importHtmlToItems(html, options) {
 
 module.exports = {
   importHtmlToItems,
+  wrapLooseText,
   getHighestHeadingLevel,
   processSinglePageContent,
   importSinglePage,

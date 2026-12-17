@@ -15,6 +15,7 @@ const {
   MAX_MENU_DEPTH,
   parentOf,
   syncIndentToDepth,
+  compactSiblingOrders,
 } = require("../../../lib/outlineUpkeep.js");
 const siteTrash = require("../../../lib/siteTrash.js");
 const {
@@ -28,6 +29,7 @@ const { stripTags } = require("../../../lib/phpStrings.js");
 const {
   toPlainText,
   applyPageMetadata,
+  applyNewPageFlags,
   isBlankPageTitle,
   DEFAULT_PAGE_TITLE,
 } = require("../../../lib/sanitizePageMetadata.js");
@@ -425,6 +427,9 @@ async function saveOutline(req, res) {
               await site.updateNode(page, false);
               alternateFormatsDirty = true;
             } else {
+              // a new page: published, locked and hideInMenu are written
+              // explicitly, as createNode and a Kit write them
+              applyNewPageFlags(page);
               site.manifest.addItem(page);
             }
             manifestDirty = true;
@@ -804,6 +809,11 @@ async function saveOutline(req, res) {
         if (orphanFeedItems) {
           await withItems(orphanFeedItems, () => site.updateAlternateFormats());
         }
+        // the pages under each parent are numbered 0..n-1, in the sequence a
+        // reader sees them (by order, then position in site.json): an
+        // indent, outdent, delete or rescued orphan leaves no gap or repeat
+        // behind. Only order values change. Same in haxcms-php saveOutline.
+        compactSiblingOrders(site.manifest.items);
         site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
         await site.manifest.save();
         // rebuild managed files after manifest changes that may affect generated output

@@ -365,6 +365,34 @@ function loadForm(haxcms, site, element) {
 }
 
 /**
+ * Whether element names a theme this site can use: one in the registry, or
+ * the site's own theme. A known theme with no settings form reads as an
+ * empty form (emptyView), an unknown one is not found.
+ */
+function isKnownTheme(haxcms, site, element) {
+  if (
+    typeof element !== "string" ||
+    !ConfigStorage.MACHINE_NAME.test(element)
+  ) {
+    return false;
+  }
+  const themes = haxcms && haxcms.getThemes ? haxcms.getThemes() || {} : {};
+  if (isObject(themes[element])) {
+    return true;
+  }
+  const own = activeTheme(site);
+  return isObject(own) && own.element === element;
+}
+
+/**
+ * What GET answers for a known theme with no settings form: nothing to
+ * set, nothing saved
+ */
+function emptyView(element) {
+  return { theme: element, fields: [], values: {}, saved: false };
+}
+
+/**
  * The theme-settings storage for a site
  * @param {object} site
  * @param {object} context { systemDirectory, lockTimeoutMs }
@@ -412,6 +440,8 @@ module.exports = {
   nextDocument,
   formLocation,
   loadForm,
+  isKnownTheme,
+  emptyView,
   storageFor,
   view,
   readView,

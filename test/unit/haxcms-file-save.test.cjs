@@ -326,7 +326,16 @@ test("save rejects disallowed extensions and strips executable parts", async () 
     site,
   );
   assert.equal(rejected.status, 500);
-  assert.equal(rejected.data.message, "File type not allowed");
+  // names the extension and says the accepted file types decide it
+  assert.equal(
+    rejected.data.message,
+    "File type not allowed: .zzz files are not among this site's accepted file types",
+  );
+  assert.equal(rejected.data.code, "UPLOAD_TYPE_NOT_ALLOWED");
+  assert.equal(rejected.data.extension, "zzz");
+  assert.equal(rejected.data.params.extension, ".zzz");
+  assert.ok(rejected.data.acceptedExtensions.includes("png"));
+  assert.equal(rejected.data.acceptedExtensions.includes("zzz"), false);
   // a real jpeg keeps the detected mime aligned with the .jpg extension
   const phpFile = await makeJpeg("shell.php.jpg");
   const cleaned = await new HAXCMSFile().save(

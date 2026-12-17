@@ -664,7 +664,7 @@ describe("items routes — createItem", () => {
     assert.equal(site.calls.writePageAlternateFormats, 1);
     assert.equal(site.calls.updateAlternateFormats, 1);
     assert.ok(
-      site.calls.gitCommits[0].indexOf("Page added:Brand New Page") === 0,
+      site.calls.gitCommits[0].indexOf("Page added: Brand New Page") === 0,
     );
   });
 
