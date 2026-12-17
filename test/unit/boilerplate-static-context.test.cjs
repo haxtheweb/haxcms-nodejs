@@ -49,3 +49,19 @@ test("index.php prints the PHP backend's front-end context", () => {
   assert.ok(php.includes("->getFrontEndContext()"), "asks HAXCMS");
   assert.ok(php.includes(": 'php');?>"), "falls back to php");
 });
+
+// index.php is only ever rendered by a live PHP backend, so it always says
+// the site API is there. A "published" context from a host where nobody
+// edits must still read region records from the API, never from
+// _config files a live server does not serve.
+test("index.php always tells the front end a site API is there", () => {
+  const php = fs.readFileSync(path.join(SITE, "index.php"), "utf8");
+  assert.equal((php.match(/globalThis\.HAXCMSSiteApi=true;/g) || []).length, 1);
+});
+
+test("the static copies never claim a site API", () => {
+  for (const file of ["index.html", "ghpages.html"]) {
+    const html = fs.readFileSync(path.join(SITE, file), "utf8");
+    assert.ok(!html.includes("HAXCMSSiteApi"), file);
+  }
+});
