@@ -14,6 +14,10 @@ if (process.env.VERCEL_ENV) {
 let cwdPathAry = process.cwd().split('/');
 let foundConfig = null;
 var discoverConfigPath = null;
+// true only when this process made the home config folder just now (a fresh
+// CLI run, e.g. a static host's build): its config.json is the server-setup
+// boilerplate, which describes no real deployment
+let createdOnTheFly = false;
 while (!foundConfig && cwdPathAry.length > 0) {
     let configPathCheck = path.join(cwdPathAry.join('/'), '_config');
     // Security (haxtheweb/issues#3447): a _config beside a site.json is that
@@ -77,7 +81,8 @@ else {
             // put credentials inside the installed package (lost on every update)
             fs.copyFileSync(path.join(__dirname, '/../boilerplate/systemsetup/.user-files-htaccess'), path.join(homeConfig, 'user/files/.htaccess'));
             // now we can declare that we have a path
-            discoverConfigPath = path.join(baseConfigPath, '.haxcmsconfig');    
+            discoverConfigPath = path.join(baseConfigPath, '.haxcmsconfig');
+            createdOnTheFly = true;    
         }
         catch {
             // epic fail
@@ -98,4 +103,4 @@ if (!fs.pathExistsSync(path.join(discoverConfigPath, 'tmp/'))) {
 if (!fs.pathExistsSync(path.join(discoverConfigPath, 'settings/'))) {
     fs.mkdirSync(path.join(discoverConfigPath, 'settings/'));
 }
-module.exports = { discoverConfigPath };
+module.exports = { discoverConfigPath, createdOnTheFly };

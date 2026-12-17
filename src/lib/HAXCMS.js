@@ -14,7 +14,10 @@ const {
   applyLicenseOptions,
   isAllRightsReserved,
 } = require("./licenses.js");
-const { discoverConfigPath } = require("./discoverConfigPath.js");
+const {
+  discoverConfigPath,
+  createdOnTheFly: configCreatedOnTheFly,
+} = require("./discoverConfigPath.js");
 const {
   applyManagedPolicy,
   getManagedFilePolicy,
@@ -5982,11 +5985,15 @@ class HAXCMSClass {
     // (self-hosted-multi-site) describes a server being installed, not this
     // folder; keeping it would make the site's own plugin list
     // (_config/plugins/enabled.json, haxtheweb/issues#3535) unreadable in
-    // the build that publishes it. A config.json that names a profile wins,
-    // and a server (not the CLI) keeps the setup profile.
+    // the build that publishes it. The same holds when this CLI run made the
+    // config folder itself (a static host's fresh build, where
+    // discoverConfigPath copies that boilerplate config.json before this
+    // check runs). A config.json that was already there wins, and a server
+    // (not the CLI) keeps the setup profile.
     if (
       this.isCLI() &&
-      !fs.existsSync(path.join(this.configDirectory, "config.json"))
+      (configCreatedOnTheFly ||
+        !fs.existsSync(path.join(this.configDirectory, "config.json")))
     ) {
       this.config.deploymentProfile = "single-site";
     }
