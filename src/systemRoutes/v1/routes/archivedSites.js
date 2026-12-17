@@ -4,6 +4,8 @@ const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
 const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
 const downloadSite = require("./downloadSite.js");
+// plugin platform: site.before.restore / site.after.restore (spec/06)
+const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
 
 /**
  * Archived sites for the workbench (haxtheweb/issues#3455): list what
@@ -21,6 +23,9 @@ const downloadSite = require("./downloadSite.js");
  *   unguessable published name downloadSite gives a live site's export.
  * - A site is restored under its own machine name (metadata.site.name), so
  *   an archive renamed name-1 on a collision comes back as name.
+ * - A restore asks plugins first (site.before.restore): on a veto nothing
+ *   moves. Once the folder has moved they are told (site.after.restore). Both
+ *   go to the system engine, with the name the site has once restored.
  * - Under HAXiam the roots are the signed-in user's own (HAXCMS_ROOT is
  *   scoped to them); a root that is not answers 403.
  * Mirrors haxcms-php lib/systemRoutes/v1/archivedSites.php.
@@ -212,7 +217,37 @@ async function restoreArchivedSite(req, res) {
       data: { message: "Unable to restore site" },
     });
   }
+  const pluginOpts = {
+    user: pluginSystem.userRecord(HAXCMS.getActiveUserName()),
+  };
+  // the site as it will be once restored: its own name, and where it lands
+  const pluginSubject = pluginSystem.siteSummary({
+    manifest: manifest,
+    name: name,
+    siteDirectory: destination,
+  });
+  pluginSubject.name = name;
+  const pre = await pluginSystem.event(
+    null,
+    "site.before.restore",
+    pluginSubject,
+    pluginOpts,
+  );
+  if (pre.veto) {
+    const status = pre.veto.status || 409;
+    return res.status(status).json({
+      status: status,
+      data: { message: pre.veto.message, plugin: pre.veto.plugin },
+    });
+  }
   await fs.rename(source, destination);
+  // the folder has moved: the system engine hears that the site is back
+  await pluginSystem.event(
+    null,
+    "site.after.restore",
+    pluginSubject,
+    pluginOpts,
+  );
   return res.send({
     status: 200,
     data: {
