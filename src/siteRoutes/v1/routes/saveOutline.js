@@ -13,8 +13,10 @@ const {
   adoptChildren,
   isLocked,
   MAX_MENU_DEPTH,
+  orderOf,
   parentOf,
   syncIndentToDepth,
+  compactSiblingOrders,
 } = require("../../../lib/outlineUpkeep.js");
 const siteTrash = require("../../../lib/siteTrash.js");
 const {
@@ -28,6 +30,7 @@ const { stripTags } = require("../../../lib/phpStrings.js");
 const {
   toPlainText,
   applyPageMetadata,
+  applyNewPageFlags,
   isBlankPageTitle,
   DEFAULT_PAGE_TITLE,
 } = require("../../../lib/sanitizePageMetadata.js");
@@ -425,6 +428,9 @@ async function saveOutline(req, res) {
               await site.updateNode(page, false);
               alternateFormatsDirty = true;
             } else {
+              // a new page: published, locked and hideInMenu are written
+              // explicitly, as createNode and a Kit write them
+              applyNewPageFlags(page);
               site.manifest.addItem(page);
             }
             manifestDirty = true;
@@ -733,7 +739,12 @@ async function saveOutline(req, res) {
         // deleted page hands its children on, so they end up under the nearest
         // page that is kept.
         // innermost first: a deleted page's children reach its deleted parent
-        // before that parent hands all of its children on, once
+        // before that parent hands all of its children on, once. Among deleted
+        // pages at the same depth, the one furthest down goes first: taking
+        // a page's place moves the siblings after it down, and a deleted page
+        // is no longer in the outline to move with them, so handling the
+        // first one first left the next one's children in a place that was
+        // already taken (haxtheweb/issues#3542). Same in haxcms-php.
         const deletedIds = new Set(deleted.map((d) => String(d.id)));
         const deletedById = new Map(deleted.map((d) => [String(d.id), d]));
         const nesting = (d) => {
@@ -755,7 +766,12 @@ async function saveOutline(req, res) {
         let adopted = [];
         deleted
           .map((d, position) => ({ d, position, depth: nesting(d) }))
-          .sort((x, y) => y.depth - x.depth || x.position - y.position)
+          .sort(
+            (x, y) =>
+              y.depth - x.depth ||
+              orderOf(y.d) - orderOf(x.d) ||
+              x.position - y.position,
+          )
           .forEach((entry) => {
             adopted = adopted.concat(
               adoptChildren(site.manifest.items, entry.d),
@@ -804,6 +820,11 @@ async function saveOutline(req, res) {
         if (orphanFeedItems) {
           await withItems(orphanFeedItems, () => site.updateAlternateFormats());
         }
+        // the pages under each parent are numbered 0..n-1, in the sequence a
+        // reader sees them (by order, then position in site.json): an
+        // indent, outdent, delete or rescued orphan leaves no gap or repeat
+        // behind. Only order values change. Same in haxcms-php saveOutline.
+        compactSiblingOrders(site.manifest.items);
         site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
         await site.manifest.save();
         // rebuild managed files after manifest changes that may affect generated output

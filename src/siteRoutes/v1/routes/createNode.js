@@ -197,6 +197,19 @@ async function createNode(req, res) {
         data: { message: "Node payload is required" },
       });
     }
+    // every item of a bulk create is a page object: anything else is
+    // refused before anything is written (same in haxcms-php)
+    if (
+      hasItems &&
+      nodeParams["items"].some(
+        (entry) => !entry || typeof entry !== "object" || Array.isArray(entry),
+      )
+    ) {
+      return res.status(400).json({
+        status: 400,
+        data: { message: "Invalid items payload" },
+      });
+    }
     // a page id that is already taken is refused before anything is written
     // (the same answer saveOutline gives a new id sent twice)
     if (findRequestedPageIdConflict(site, nodeParams) !== "") {
@@ -476,7 +489,7 @@ async function createNode(req, res) {
       if (createdPage) {
         site.writePageAlternateFormats(createdPage, alternateContent);
       }
-      await site.gitCommit("Page added:" + item.title + " (" + item.id + ")");
+      await site.gitCommit("Page added: " + item.title + " (" + item.id + ")");
       // update the alternate formats as a new page exists
       await site.updateAlternateFormats();
       if (pluginsOn()) {

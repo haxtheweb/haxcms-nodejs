@@ -551,6 +551,15 @@ describe("localizationSettings.normalizeDefaultLanguage", () => {
     assert.equal(localization.normalizeDefaultLanguage("123"), null);
   });
 
+  test("returns null for an object or a list (haxcms-php refuses them too)", () => {
+    assert.equal(localization.normalizeDefaultLanguage({ code: "en" }), null);
+    assert.equal(localization.normalizeDefaultLanguage(["en"]), null);
+    assert.equal(
+      localization.isValidDefaultLanguagePayloadValue(["en"]),
+      false,
+    );
+  });
+
   test("normalizes primary to lowercase and region to uppercase", () => {
     assert.equal(localization.normalizeDefaultLanguage("EN-US"), "en-US");
     assert.equal(localization.normalizeDefaultLanguage("en-us"), "en-US");

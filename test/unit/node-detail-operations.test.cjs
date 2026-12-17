@@ -293,6 +293,43 @@ test("applyNodeDetailOperation setTags stores a sanitized string and deletes the
   );
 });
 
+// haxtheweb/issues#3542 B6: a page details change moves the page's updated
+// time, the same as a content save; a move in the outline does not
+test("page detail operations stamp metadata.updated; outline moves do not", async (t) => {
+  t.mock.method(Date, "now", () => 1760000000000);
+  for (const details of [
+    { operation: "setTags", tags: "news,events" },
+    { operation: "setDescription", description: "A summary" },
+    { operation: "setTitle", title: "Renamed" },
+    { operation: "setPublished", published: false },
+  ]) {
+    const site = mkSite([node("n1", 0, "", 0, { metadata: { updated: 5 } })]);
+    const r = await applyNodeDetailOperation(site, "n1", details);
+    assert.strictEqual(r.item.metadata.updated, 1760000000, details.operation);
+  }
+  const site = mkSite([
+    node("n1", 0, "", 0, { metadata: { updated: 5 } }),
+    node("n2", 1, "", 0, { metadata: { updated: 5 } }),
+  ]);
+  const moved = await applyNodeDetailOperation(site, "n2", {
+    operation: "moveUp",
+  });
+  assert.strictEqual(moved.item.metadata.updated, 5);
+});
+
+test("a tags save commits once with its own words", async () => {
+  const site = mkSite([node("n1", 0, "", 0)]);
+  const commits = [];
+  site.gitCommit = async (msg) => {
+    commits.push(msg);
+  };
+  await applyNodeDetailOperation(site, "n1", {
+    operation: "setTags",
+    tags: "news",
+  });
+  assert.deepEqual(commits, ["Page tags changed: T n1"]);
+});
+
 test("applyNodeDetailOperation setIcon stores a sanitized icon string on metadata", async () => {
   const site = mkSite([node("n1", 0, "", 0)]);
   const r = await applyNodeDetailOperation(site, "n1", {

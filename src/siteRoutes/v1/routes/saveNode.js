@@ -24,6 +24,10 @@ const {
   cascadeSlugUpdates,
 } = require("../../../lib/nodeDetailOperations.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
+const {
+  pageDetailsSnapshot,
+  pageSaveSummary,
+} = require("../../../lib/pageSaveSummary.js");
 const { cutPageImages } = require("../../../lib/pageImageCuts.js");
 // plugin platform: page.before.save / page.after.save around the write
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
@@ -271,7 +275,7 @@ async function saveNode(req, res) {
             site.manifest.addItem(item);
             await site.manifest.save();
             await site.gitCommit(
-              "Page added:" + item.title + " (" + item.id + ")",
+              "Page added: " + item.title + " (" + item.id + ")",
             );
             // possible the item-id had to be made by back end
             data["attributes"]["item-id"] = item.id;
@@ -279,6 +283,16 @@ async function saveNode(req, res) {
           // now this should exist if it didn't a minute ago
           page = site.loadNode(data["attributes"]["item-id"]);
           let sanitizedContent = sanitizeHTMLForStorage(data["content"]);
+          // what the page was before this save, for the commit summary
+          const sendsDescription = !!(
+            data["attributes"]["description"] &&
+            data["attributes"]["description"] != ""
+          );
+          const detailsBeforeSave = pageDetailsSnapshot(page, sendsDescription);
+          const contentBeforeSave =
+            (typeof site.getPageContent === "function"
+              ? await site.getPageContent(page)
+              : "") || "";
           // DRAFT plugin platform: page.before.save (entity.before.update on page) may change the content or the
           // plugin's own metadata.plugins.<id> fields, or veto the save before anything is written
           let pluginPrevious = null;
@@ -681,7 +695,12 @@ async function saveNode(req, res) {
             await site.manifest.save();
             await site.updateAlternateFormats();
             await site.gitCommit(
-              "Page details updated: " + page.title + " (" + page.id + ")",
+              pageSaveSummary(
+                page,
+                detailsBeforeSave,
+                pageDetailsSnapshot(page, sendsDescription),
+                contentBeforeSave !== sanitizedContent,
+              ),
             );
             if (pluginsOn()) {
               await pluginSystem.after(

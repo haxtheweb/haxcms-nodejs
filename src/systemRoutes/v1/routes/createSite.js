@@ -637,6 +637,23 @@ function hasValidCreateSiteUserToken(_req) {
  */
 async function createSite(req, res) {
   if (hasValidCreateSiteRequestToken(req) && hasValidCreateSiteUserToken(req)) {
+    // the site to make is an object, and build, when sent, is one too: any
+    // other shape is answered 400 before anything is made (same in
+    // haxcms-php createSite)
+    if (!req.body || !isObjectLike(req.body["site"])) {
+      return res
+        .status(400)
+        .json({ status: 400, data: { message: "Invalid site payload" } });
+    }
+    if (
+      req.body["build"] !== undefined &&
+      req.body["build"] !== null &&
+      !isObjectLike(req.body["build"])
+    ) {
+      return res
+        .status(400)
+        .json({ status: 400, data: { message: "Invalid build payload" } });
+    }
     let domain = null;
     // woohoo we can edit this thing!
     if (

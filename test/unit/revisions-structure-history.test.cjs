@@ -297,6 +297,7 @@ describe("structureHistory helpers", () => {
     };
     assert.deepEqual(itemSnapshot(manifest, "b"), {
       title: "Beta",
+      description: "",
       slug: "",
       parent: "Alpha",
       parentId: "a",
@@ -305,11 +306,59 @@ describe("structureHistory helpers", () => {
       published: "true",
       hideInMenu: "true",
       locked: "false",
+      tags: "",
       id: "b",
       siblings: ["b"],
     });
     assert.equal(itemSnapshot(manifest, "missing"), null);
     assert.equal(itemSnapshot(null, "b"), null);
+  });
+
+  // haxtheweb/issues#3542 B6: saving page tags (or the description) in
+  // place only changes site.json; it is a row in the page's history too
+  test("a tags or description change is reported; a list of tags reads as text", () => {
+    const before = {
+      items: [
+        {
+          id: "n",
+          title: "Page",
+          description: "Old",
+          parent: null,
+          order: 0,
+          metadata: { tags: "a" },
+        },
+      ],
+    };
+    const after = {
+      items: [
+        {
+          id: "n",
+          title: "Page",
+          description: "New summary",
+          parent: null,
+          order: 0,
+          metadata: { tags: ["a", "b", 3, { x: 1 }] },
+        },
+      ],
+    };
+    assert.deepEqual(
+      diffSnapshots(itemSnapshot(before, "n"), itemSnapshot(after, "n")),
+      [
+        { field: "description", from: "Old", to: "New summary" },
+        { field: "tags", from: "a", to: "a, b, 3" },
+      ],
+    );
+    // unset and an empty list read the same
+    const none = { items: [{ id: "n", title: "P", parent: null, order: 0 }] };
+    const empty = {
+      items: [
+        { id: "n", title: "P", parent: null, order: 0, metadata: { tags: [] } },
+      ],
+    };
+    assert.deepEqual(
+      diffSnapshots(itemSnapshot(none, "n"), itemSnapshot(empty, "n")),
+      [],
+    );
   });
 
   test("a new page with no published flag is not reported as being published", () => {

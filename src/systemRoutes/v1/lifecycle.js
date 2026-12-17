@@ -134,16 +134,18 @@ function applySiteNameFromParams(req) {
   }
   let siteName =
     typeof req.params.siteName === "string" ? req.params.siteName.trim() : "";
+  // a path that names no site (only spaces) names none: it never falls back
+  // to the site in the body, so the request acts on no site (haxcms-php
+  // answers it 403 too). An unfilled "{siteName}" template still does.
+  if (siteName === "") {
+    req.__haxcmsBlankSiteName = true;
+    return;
+  }
   if (
     payloadSiteName !== "" &&
-    (siteName === "" ||
-      siteName.indexOf("{") !== -1 ||
-      siteName.indexOf("}") !== -1)
+    (siteName.indexOf("{") !== -1 || siteName.indexOf("}") !== -1)
   ) {
     siteName = payloadSiteName;
-  }
-  if (siteName === "") {
-    return;
   }
   const body = ensureRequestBody(req);
   if (!body.site || typeof body.site !== "object") {
@@ -154,12 +156,22 @@ function applySiteNameFromParams(req) {
 
 // Security (SEC-ROUTE), PHP parity: object-level authorization
 // on the named site before clone / archive / download / download-skeleton /
-// save-as-template. Port of PHP lifecycle.php userCanAccessSite gating. Only
-// enforced in HAXiam (config.iam) mode: in self-hosted / single-site mode any
-// authenticated user may act on any site (PHP userCanAccessSite returns true
-// there too), so default behaviour (including existing 404s for unknown
-// sites) is unchanged.
+// save-as-template. Port of PHP lifecycle.php userCanAccessSite gating. A
+// path that names no site (only spaces) is refused 403 in every mode, as PHP
+// does. Otherwise only enforced in HAXiam (config.iam) mode: in self-hosted /
+// single-site mode any authenticated user may act on any site (PHP
+// userCanAccessSite returns true there too).
 async function enforceSiteAccess(req, res) {
+  const deny = () => {
+    res.status(403).json({
+      status: 403,
+      data: { message: "Access denied to site" },
+    });
+    return false;
+  };
+  if (req && req.__haxcmsBlankSiteName) {
+    return deny();
+  }
   if (typeof HAXCMS.isIAMEnabled !== "function" || !HAXCMS.isIAMEnabled()) {
     return true;
   }

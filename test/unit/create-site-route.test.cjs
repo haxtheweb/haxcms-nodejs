@@ -246,6 +246,32 @@ describe("createSite route handler", () => {
     );
   });
 
+  test("a site or build that is not an object answers 400 and creates nothing", async (t) => {
+    useTempConfigDirectory(t);
+    const before = fs.existsSync(path.join(testRoot, HAXCMS.sitesDirectory))
+      ? fs.readdirSync(path.join(testRoot, HAXCMS.sitesDirectory)).sort()
+      : [];
+    const cases = [
+      [{}, "Invalid site payload"],
+      [{ site: null }, "Invalid site payload"],
+      [{ site: "a-site" }, "Invalid site payload"],
+      [{ site: ["a", 1] }, "Invalid site payload"],
+      [{ site: { name: "Shape" }, build: "course" }, "Invalid build payload"],
+      [{ site: { name: "Shape" }, build: 5 }, "Invalid build payload"],
+      [{ site: { name: "Shape" }, build: ["x"] }, "Invalid build payload"],
+    ];
+    for (const [body, message] of cases) {
+      const res = stubRes();
+      await createSiteRoute(makeReq(body), res);
+      assert.equal(res.statusCode, 400, JSON.stringify(body));
+      assert.equal(res.body.data.message, message, JSON.stringify(body));
+    }
+    const after = fs.existsSync(path.join(testRoot, HAXCMS.sitesDirectory))
+      ? fs.readdirSync(path.join(testRoot, HAXCMS.sitesDirectory)).sort()
+      : [];
+    assert.deepEqual(after, before, "no site folder was made");
+  });
+
   test("licenses normalize from codes and creativecommons URLs", async (t) => {
     useTempConfigDirectory(t);
     const res1 = stubRes();
@@ -351,6 +377,50 @@ describe("createSite route handler", () => {
     );
     // build provenance is not retained for trusted skeletons
     assert.equal(res.sent.data.metadata.build, undefined);
+  });
+
+  // haxtheweb/issues#3542 B3: page history compares the page's .json file,
+  // so the site's first commit must carry a Kit page's description there
+  // too, or the first edit shows it as newly added. D11: a Kit page has the
+  // published, locked and hideInMenu keys.
+  test("a Kit page's description is in its .json file from the start", async (t) => {
+    const configDir = useTempConfigDirectory(t);
+    const skeleton = JSON.parse(JSON.stringify(COURSE_START_SKELETON));
+    skeleton.meta.machineName = "described-start";
+    skeleton.build.items[0].description =
+      "Who writes this <b>blog</b> and why.";
+    writeSkeletonFixture(configDir, "described-start.json", skeleton);
+    mockThemes(t);
+    const res = stubRes();
+    await createSiteRoute(
+      makeReq({
+        site: { name: "Described Site" },
+        build: {
+          structure: "from-skeleton",
+          skeletonMachineName: "described-start",
+        },
+      }),
+      res,
+    );
+    assert.equal(res.sent.status, 200);
+    const manifest = readSiteJson("described-site");
+    const item = manifest.items.find((i) => i.id === "item-a");
+    assert.equal(item.description, "Who writes this blog and why.");
+    assert.equal(item.metadata.published, true);
+    assert.equal(item.metadata.locked, false);
+    assert.equal(item.metadata.hideInMenu, false);
+    const sidecar = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          siteDirectoryFor("described-site"),
+          "pages",
+          "item-a",
+          "index.json",
+        ),
+        "utf8",
+      ),
+    );
+    assert.equal(sidecar.description, "Who writes this blog and why.");
   });
 
   test("a from-skeleton build falls back to matching a theme machine name", async (t) => {

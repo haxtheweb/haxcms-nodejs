@@ -280,16 +280,57 @@ function pluginSettings(dirs, site, config) {
 const ACTIVITY_PAST = { create: "created", update: "saved", delete: "deleted" };
 const ACTIVITY_LABEL_MAX = 80;
 const ACTIVITY_EVENTS = {
-  "site.after.create": (s) => `site created: ${activityName(s.name)}`,
+  "site.after.create": (s) => `Site created: ${activityName(s.name)}`,
   "site.after.duplicate": (s) =>
-    `site duplicated: ${activityName(s.source)} to ${activityName(s.name)}`,
+    `Site duplicated: ${activityName(s.source)} to ${activityName(s.name)}`,
   "site.after.archive": (s) =>
-    `site archived: ${activityName(s.name)}` +
+    `Site archived: ${activityName(s.name)}` +
     (s.archivedName && s.archivedName !== s.name
       ? ` (as ${activityName(s.archivedName)})`
       : ""),
-  "site.after.export": (s) => `site exported: ${activityName(s.name)}`,
+  "site.after.export": (s) => `Site exported: ${activityName(s.name)}`,
 };
+// what a bulk change is called in the log, in plain words (never the
+// operation's code name); anything else is a "Bulk change"
+const ACTIVITY_ORIGINS = {
+  saveOutline: "Outline saved",
+  createNode: "Pages added",
+  normalizeSlugs: "Page addresses normalized",
+};
+// the entry for one record saved, created or deleted. A file whose path
+// changed was renamed, and says so with both names.
+function recordActivity(type, op, record, previous, site) {
+  if (
+    type === "file" &&
+    op === "update" &&
+    record &&
+    previous &&
+    typeof record === "object" &&
+    typeof previous === "object" &&
+    (record.path || record.name) &&
+    (record.path || record.name) !== (previous.path || previous.name)
+  ) {
+    return `File renamed: ${activityName(previous.path || previous.name)} → ${activityName(record.path || record.name)}${onSite(site)}`;
+  }
+  const noun =
+    type === "site"
+      ? "Site settings"
+      : type.charAt(0).toUpperCase() + type.slice(1);
+  return `${noun} ${ACTIVITY_PAST[op]}: ${activityLabel(type, record || previous)}${onSite(site)}`;
+}
+// the entry for a bulk change: what it was, where, and how many of each
+// ("Outline saved on site blog: 2 pages saved, 1 deleted")
+function bulkActivity(type, origin, counts, site) {
+  const label = Object.prototype.hasOwnProperty.call(ACTIVITY_ORIGINS, origin)
+    ? ACTIVITY_ORIGINS[origin]
+    : "Bulk change";
+  const parts = counts.map(([op, n], i) =>
+    i === 0
+      ? `${n} ${type}${n === 1 ? "" : "s"} ${ACTIVITY_PAST[op]}`
+      : `${n} ${ACTIVITY_PAST[op]}`,
+  );
+  return `${label}${onSite(site)}: ${parts.length ? parts.join(", ") : `no ${type}s changed`}`;
+}
 function activityName(value) {
   const text = String(value === undefined || value === null ? "" : value)
     .replace(/[\x00-\x1f\x7f]+/g, " ")
@@ -596,10 +637,7 @@ async function after(site, type, record, previous, opts = {}) {
     entity: type,
     previous,
   });
-  activity(
-    h,
-    `${type === "site" ? "site settings" : type} ${ACTIVITY_PAST[op]}: ${activityLabel(type, record || previous)}${onSite(site)}`,
-  );
+  activity(h, recordActivity(type, op, record, previous, site));
   await settle(h);
   return { warnings: r.warnings || [] };
 }
@@ -832,12 +870,8 @@ async function afterMany(site, type, changes, opts = {}) {
   );
   const counts = ["create", "update", "delete"]
     .map((op) => [op, counted.filter((c) => c.op === op).length])
-    .filter(([, n]) => n > 0)
-    .map(([op, n]) => `${n} ${ACTIVITY_PAST[op]}`);
-  activity(
-    h,
-    `${opts.origin || "bulk change"}${onSite(site)}: ${type}s ${counts.length ? counts.join(", ") : "none changed"}`,
-  );
+    .filter(([, n]) => n > 0);
+  activity(h, bulkActivity(type, opts.origin, counts, site));
   await settle(h);
   return { warnings };
 }
@@ -1277,6 +1311,8 @@ module.exports = {
   settle,
   siteListWarnings,
   activityLabel,
+  recordActivity,
+  bulkActivity,
   engineAvailable,
   // for tests: `loadEngine` replaces how the engine is loaded, `engine` and `engineMissing` are what was found
   _state: state,

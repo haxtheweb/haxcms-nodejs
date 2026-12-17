@@ -825,6 +825,22 @@ async function scaleImageInPlace(
   ) {
     throw createStatusError("Only raster images can be scaled", 400);
   }
+  if (["jpeg", "png", "webp", "gif"].indexOf(String(metadata.format)) === -1) {
+    throw createStatusError(
+      "Image format does not support in-place scaling",
+      400,
+    );
+  }
+  // scaling never enlarges: an image that already fits inside the size is
+  // left as it is (not re-encoded) and reported as skipped
+  if (
+    Number(metadata.width) > 0 &&
+    Number(metadata.height) > 0 &&
+    Number(metadata.width) <= targetWidth &&
+    Number(metadata.height) <= targetHeight
+  ) {
+    return { scaled: false };
+  }
   const normalizedQuality = normalizeJpegQualityValue(jpegQuality);
   const outputQuality =
     normalizedQuality !== null ? normalizedQuality : DEFAULT_JPEG_QUALITY;
@@ -860,6 +876,7 @@ async function scaleImageInPlace(
     } catch {
       // intentionally ignored
     }
+    return { scaled: true };
   } catch (e) {
     if (fs.pathExistsSync(temporaryPath)) {
       fs.removeSync(temporaryPath);
@@ -1443,8 +1460,20 @@ async function performFileOperation(
     actor,
   );
   if (subject) {
+    // a rename's record is the file under its new name, so the hooks and the
+    // log see what it became ("File renamed: old → new")
+    let record = subject;
+    if (
+      payload.operation === "rename" &&
+      result &&
+      result.data &&
+      result.data.file &&
+      typeof result.data.file === "object"
+    ) {
+      record = pluginFileRecord(result.data.file, { operation: "rename" });
+    }
     try {
-      await pluginSystem.after(site, "file", subject, gone ? null : subject, {
+      await pluginSystem.after(site, "file", record, gone ? null : subject, {
         delete: gone,
         user: actor,
       });
@@ -1776,12 +1805,41 @@ async function runFileOperation(
     };
   }
   const presetData = getScalePreset(payload.size);
-  await scaleImageInPlace(
+  const scaleResult = await scaleImageInPlace(
     fileInfo.resolvedPath,
     presetData.preset.width,
     presetData.preset.height,
     jpegQuality,
   );
+  // already no larger than the size: nothing changed, nothing to commit.
+  // scaled / skipped count the files (one here), skippedReason says why, so
+  // the editor can say the file was already smaller (same in haxcms-php)
+  if (!scaleResult || scaleResult.scaled !== true) {
+    const unchangedFile = buildFileRecord(
+      site,
+      fileInfo.resolvedPath,
+      fileInfo.normalizedPath,
+    );
+    // the uuid files.json already holds for it (read only: nothing is written)
+    const storedRecord = new FilesDataStore(site).getByPath(
+      fileInfo.normalizedPath,
+    );
+    if (storedRecord && storedRecord.uuid) {
+      unchangedFile.uuid = storedRecord.uuid;
+    }
+    return {
+      commitMessage: "",
+      data: {
+        operation: operation,
+        path: fileInfo.normalizedPath,
+        file: unchangedFile,
+        size: presetData.key,
+        scaled: 0,
+        skipped: 1,
+        skippedReason: "already-smaller",
+      },
+    };
+  }
   const scaledFile = buildFileRecord(
     site,
     fileInfo.resolvedPath,
@@ -1803,6 +1861,9 @@ async function runFileOperation(
       operation: operation,
       path: fileInfo.normalizedPath,
       file: scaledFile,
+      size: presetData.key,
+      scaled: 1,
+      skipped: 0,
     },
   };
 }
@@ -2045,9 +2106,19 @@ async function createFile(req, res) {
         : "Unable to save file";
     // a file refused for what it is answers 400; a failed write stays 500
     const failureStatus = HAXCMSFile.uploadRejectionStatus(failureMessage);
+    const failureData = { message: failureMessage };
+    // a refused file type also says which extension was refused and which
+    // ones this site accepts (and its message code)
+    if (fileResult && fileResult.data) {
+      ["code", "params", "extension", "acceptedExtensions"].forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(fileResult.data, key)) {
+          failureData[key] = fileResult.data[key];
+        }
+      });
+    }
     return res.status(failureStatus).json({
       status: failureStatus,
-      data: { message: failureMessage },
+      data: failureData,
     });
   }
   try {
@@ -2209,7 +2280,11 @@ async function updateFile(req, res) {
       jpegQuality,
       pluginActor(req),
     );
-    await site.gitCommit(result.commitMessage);
+    // an operation that changed nothing (a scale skipped because the image
+    // is already smaller) makes no commit
+    if (result.commitMessage) {
+      await site.gitCommit(result.commitMessage);
+    }
     return res.status(200).json({
       status: 200,
       data: result.data,

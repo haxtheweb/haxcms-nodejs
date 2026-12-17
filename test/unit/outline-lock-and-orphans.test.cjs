@@ -306,6 +306,104 @@ test("bulk delete: a deleted page inside a deleted page hands its children on", 
   ]);
 });
 
+// P > A (A1, A2), B, C (C1, C2), D. site.json lists the sub-pages before
+// their parents and B (as an import writes them), so where two pages end up
+// sharing an order, position in site.json does not hide it
+async function buildSiblings(t, siteName) {
+  await buildSite(t, siteName);
+  const kid = (id, title, parent, order) =>
+    newPage(id, title, {
+      parent,
+      indent: 2,
+      order,
+      contents: "<p>" + id + "</p>",
+    });
+  const res = await save(siteName, [
+    newPage("p", "P", { contents: "<p>p</p>" }),
+    newPage("a", "A", {
+      parent: "p",
+      indent: 1,
+      order: 0,
+      contents: "<p>a</p>",
+    }),
+    newPage("b", "B", {
+      parent: "p",
+      indent: 1,
+      order: 1,
+      contents: "<p>b</p>",
+    }),
+    newPage("c", "C", {
+      parent: "p",
+      indent: 1,
+      order: 2,
+      contents: "<p>c</p>",
+    }),
+    newPage("d", "D", {
+      parent: "p",
+      indent: 1,
+      order: 3,
+      contents: "<p>d</p>",
+    }),
+    kid("a1", "A1", "a", 0),
+    kid("a2", "A2", "a", 1),
+    kid("c1", "C1", "c", 0),
+    kid("c2", "C2", "c", 1),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  // sub-pages first in site.json
+  const site = await HAXCMS.loadSite(siteName);
+  const depth2 = site.manifest.items.filter((i) => i.indent === 2);
+  site.manifest.items = depth2
+    .reverse()
+    .concat(site.manifest.items.filter((i) => i.indent !== 2));
+  await site.manifest.save();
+}
+
+function childrenOf(siteName, title) {
+  const items = readItems(siteName);
+  const parent = items.find((i) => i.title === title);
+  return items
+    .filter((i) => i.parent === parent.id)
+    .sort((x, y) => x.order - y.order)
+    .map((i) => i.title + ":" + i.order);
+}
+
+for (const reversed of [false, true]) {
+  test(
+    "bulk delete: two deleted siblings' children each take their own parent's place" +
+      (reversed ? " (listed last first)" : ""),
+    async (t) => {
+      const siteName = "orphans-bulk-siblings" + (reversed ? "-rev" : "");
+      await buildSiblings(t, siteName);
+      let items = readItems(siteName);
+      if (reversed) {
+        items = items.slice().reverse();
+      }
+      const gone = new Set(
+        ["A", "C"].map((title) => byTitle(siteName, title).id),
+      );
+      const res = await save(
+        siteName,
+        items.map((i) =>
+          gone.has(i.id) ? sent(i, { delete: true }) : sent(i),
+        ),
+      );
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+      // what outline-designer shows: each deleted page's children where it
+      // was. Handling A first used to put C's children on top of B's place
+      // (A1 A2 C1 B C2 D; haxtheweb/issues#3542)
+      assert.deepEqual(childrenOf(siteName, "P"), [
+        "A1:0",
+        "A2:1",
+        "B:2",
+        "C1:3",
+        "C2:4",
+        "D:5",
+      ]);
+    },
+  );
+}
+
 test("bulk delete: deleting a whole branch, as outline-designer does, moves nothing", async (t) => {
   const siteName = "orphans-bulk-branch";
   await buildCourse(t, siteName);
@@ -318,9 +416,11 @@ test("bulk delete: deleting a whole branch, as outline-designer does, moves noth
     items.map((i) => (gone.has(i.id) ? sent(i, { delete: true }) : sent(i))),
   );
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  // Quiz is Unit's only child left, so it is numbered 0: no gap where the
+  // deleted Lesson was (haxtheweb/issues#3542 D12)
   assert.deepEqual(shape(siteName), [
     ["Next unit", null, 1, 0, "next-unit"],
-    ["Quiz", "Unit", 1, 1, "unit/quiz"],
+    ["Quiz", "Unit", 0, 1, "unit/quiz"],
     ["Unit", null, 0, 0, "unit"],
   ]);
 });

@@ -51,10 +51,23 @@ async function convertNotionToSite(req, res) {
     // pull data out of the head matter into properties
     const reg3 = new RegExp(/(.*?)(:\s)(.*)/, "igm");
 
-    let url = body.repoUrl.trim();
-    let pieces = url.replace("https://github.com/", "").split("/");
-    const owner = pieces[0];
-    const repo = pieces[1];
+    // a github.com/<owner>/<repo> address, the same test as haxcms-php:
+    // anything else is refused before any request goes out
+    const url = typeof body.repoUrl === "string" ? body.repoUrl.trim() : "";
+    const match = url.match(/github\.com\/([^/]+)\/([^/]+)/);
+    if (!match) {
+      return res.status(400).json({
+        status: 400,
+        data: {
+          error: "Invalid GitHub repository URL: " + url,
+          items: [],
+          filename: null,
+          files: {},
+        },
+      });
+    }
+    const owner = match[1];
+    const repo = match[2];
     let basePath = `https://api.github.com/repos/${owner}/${repo}`;
     var branch = await safeFetch(`${basePath}`)
       .then((d) => (d.ok ? d.json() : {}))
