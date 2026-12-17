@@ -125,6 +125,16 @@ function makeReq(overrides) {
   return Object.assign(req, overrides || {});
 }
 
+// The lifecycle wrappers refuse a site that does not exist (403, as PHP does:
+// haxtheweb/issues#3542 V4). These suites test what the wrappers do once the
+// site is allowed, with fake site names, so they stand the access check in
+// for an existing site.
+function allowAnyNamedSite(t) {
+  t.mock.method(HAXCMS, "userCanAccessSite", async (name) => {
+    return typeof name === "string" && name.trim() !== "";
+  });
+}
+
 function assertDelegated(file, res) {
   assert.equal(res.statusCode, null);
   assert.equal(res.body.status, 200);
@@ -308,7 +318,8 @@ describe("lifecycle routes — wrappers and param injection", () => {
     assertDelegated("createSite.js", resCreate);
   });
 
-  test("param site names inject into the body site name", async () => {
+  test("param site names inject into the body site name", async (t) => {
+    allowAnyNamedSite(t);
     const res = stubRes();
     await lifecycle.cloneSite(
       makeReq({ params: { siteName: "demosite" }, body: {} }),
@@ -402,6 +413,7 @@ describe("lifecycle routes — archive collision resolution", () => {
   }
 
   test("an ENOTEMPTY collision archives under the next free -N name", async (t) => {
+    allowAnyNamedSite(t);
     const tmpRoot = useTempRoots(t);
     // source site plus one existing archived copy
     fs.ensureDirSync(path.join(tmpRoot, "_sites", "demosite"));
@@ -459,6 +471,7 @@ describe("lifecycle routes — archive collision resolution", () => {
   });
 
   test("an EEXIST collision archives to the free base name when none exists", async (t) => {
+    allowAnyNamedSite(t);
     const tmpRoot = useTempRoots(t);
     fs.ensureDirSync(path.join(tmpRoot, "_sites", "freshsite"));
     delegateBehavior["archiveSite.js"] = async () => {
@@ -480,7 +493,8 @@ describe("lifecycle routes — archive collision resolution", () => {
     assert.ok(fs.pathExistsSync(path.join(tmpRoot, "_archived", "freshsite")));
   });
 
-  test("non-collision errors and empty site names rethrow", async (t) => {
+  test("non-collision errors rethrow; a payload without a site name is refused", async (t) => {
+    allowAnyNamedSite(t);
     useTempRoots(t);
     delegateBehavior["archiveSite.js"] = async () => {
       throw new Error("archive exploded");
@@ -496,21 +510,27 @@ describe("lifecycle routes — archive collision resolution", () => {
       ),
       /archive exploded/,
     );
-    // a collision-shaped error without a site name in the payload rethrows
+    // a payload without a site name never reaches the delegate: 403, as
+    // haxcms-php answers (haxtheweb/issues#3542 V4)
+    let reached = false;
     delegateBehavior["archiveSite.js"] = async () => {
+      reached = true;
       const error = new Error("destination not empty");
       error.code = "ENOTEMPTY";
       throw error;
     };
-    await assert.rejects(
-      lifecycle.archiveSite(makeReq({ body: {} }), stubRes(), () => {}),
-      /destination not empty/,
-    );
+    const res = stubRes();
+    await lifecycle.archiveSite(makeReq({ body: {} }), res, () => {});
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.data.message, "Access denied to site");
+    assert.equal(reached, false);
   });
 
   // Security (SEC-PATH): the collision fallback must normalize
   // and contain the request-supplied name before it reaches fs.rename
   test("a collision fallback never moves anything outside the sites root", async (t) => {
+    // the access check is stood in so the hostile names reach the fallback
+    allowAnyNamedSite(t);
     const tmpRoot = useTempRoots(t);
     fs.ensureDirSync(path.join(tmpRoot, "_sites"));
     fs.ensureDirSync(path.join(tmpRoot, "outside"));
@@ -550,6 +570,7 @@ describe("lifecycle routes — archive collision resolution", () => {
   });
 
   test("a successful archive delegates untouched", async (t) => {
+    allowAnyNamedSite(t);
     delegateCalls["archiveSite.js"] = [];
     delegateBehavior["archiveSite.js"] = async (req, res) => {
       delegateCalls["archiveSite.js"].push(req.body.site.name);
@@ -568,4 +589,37 @@ describe("lifecycle routes — archive collision resolution", () => {
     assert.equal(res.body.status, 200);
     assert.deepEqual(delegateCalls["archiveSite.js"], ["param-site"]);
   });
+});
+
+// haxtheweb/issues#3542 V4: archive / clone / download / download-skeleton /
+// save-as-template of a site that does not exist answer 403 "Access denied
+// to site" outside HAXiam too, as haxcms-php and the OpenAPI spec do (node
+// answered 500), and the route behind them never runs.
+describe("lifecycle routes — a site that does not exist", () => {
+  const wrappers = [
+    ["archiveSite", "archiveSite.js"],
+    ["cloneSite", "cloneSite.js"],
+    ["downloadSite", "downloadSite.js"],
+    ["downloadSiteSkeleton", "downloadSiteSkeleton.js"],
+    ["saveSiteAsTemplate", "saveSiteAsTemplate.js"],
+  ];
+  for (const [name, file] of wrappers) {
+    test(name + " answers 403 and never reaches the route", async (t) => {
+      t.mock.method(HAXCMS, "isIAMEnabled", () => false);
+      t.mock.method(HAXCMS, "loadSite", async () => false);
+      delegateCalls[file].length = 0;
+      const res = stubRes();
+      await lifecycle[name](
+        makeReq({ params: { siteName: "no-such-site" }, body: {} }),
+        res,
+        () => {},
+      );
+      assert.equal(res.statusCode, 403);
+      assert.deepEqual(res.body, {
+        status: 403,
+        data: { message: "Access denied to site" },
+      });
+      assert.equal(delegateCalls[file].length, 0);
+    });
+  }
 });
