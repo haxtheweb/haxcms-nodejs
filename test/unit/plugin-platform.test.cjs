@@ -1444,6 +1444,57 @@ describe("files, site lifecycle, sign-in and git commits fire their hooks", () =
     );
   });
 
+  test("restore: a veto keeps the site archived; otherwise the system hears it is back", async () => {
+    const {
+      restoreArchivedSite,
+    } = require("../../src/systemRoutes/v1/routes/archivedSites.js");
+    const archived = path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.archivedDirectory);
+    const live = path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory);
+    // an archive a plugin refuses to bring back
+    fs.ensureDirSync(path.join(archived, "forbidden-restore"));
+    fs.writeFileSync(
+      path.join(archived, "forbidden-restore", "site.json"),
+      JSON.stringify({
+        id: "forbidden-restore-id",
+        title: "Old",
+        metadata: { site: { name: "forbidden-restore" } },
+        items: [],
+      }),
+    );
+    let sysFrom = (await systemLog()).length;
+    const no = stubRes();
+    await restoreArchivedSite(
+      { params: { archivedName: "forbidden-restore" } },
+      no,
+    );
+    assert.equal(no.statusCode, 409, JSON.stringify(no.body || no.sent));
+    assert.equal(no.body.data.plugin, "fx-core-events");
+    assert.ok(fs.existsSync(path.join(archived, "forbidden-restore")));
+    assert.ok(!fs.existsSync(path.join(live, "forbidden-restore")));
+    let log = (await systemLog()).slice(sysFrom);
+    assert.equal(heard(log, "site.before.restore"), 1);
+    assert.equal(heard(log, "site.after.restore"), 0);
+    // one that comes back: archive a live site, then restore it
+    assert.ok(await HAXCMS.loadSite("plain-restore", true));
+    const gone = stubRes();
+    await archiveSite({ body: { site: { name: "plain-restore" } } }, gone);
+    assert.equal(gone.sent && gone.sent.status, 200, JSON.stringify(gone.body));
+    assert.ok(!fs.existsSync(path.join(live, "plain-restore")));
+    sysFrom = (await systemLog()).length;
+    const ok = stubRes();
+    await restoreArchivedSite(
+      { params: { archivedName: "plain-restore" } },
+      ok,
+    );
+    assert.equal(ok.sent && ok.sent.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.sent.data.detail, "Site restored");
+    assert.ok(fs.existsSync(path.join(live, "plain-restore", "site.json")));
+    assert.ok(!fs.existsSync(path.join(archived, "plain-restore")));
+    log = (await systemLog()).slice(sysFrom);
+    assert.equal(heard(log, "site.before.restore"), 1);
+    assert.equal(heard(log, "site.after.restore"), 1);
+  });
+
   test("with plugins off nothing fires and nothing is refused", async () => {
     process.env.HAXCMS_PLUGINS = "off";
     try {
@@ -1572,8 +1623,17 @@ describe("the log reaches a log sink, from plugins and from core", () => {
       name: "activity-site",
       archivedName: "activity-site-2",
     });
+    await pluginSystem.event(null, "site.after.restore", {
+      name: "activity-site",
+    });
     await pluginSystem.event(null, "user.after.login", { name: "ada" });
     const lines = await got();
+    assert.ok(
+      lines.includes(
+        "fx-log-sink got [info] core: Site restored: activity-site",
+      ),
+      lines.join("\n"),
+    );
     assert.ok(
       lines.includes(
         "fx-log-sink got [info] core: Site created: activity-site",

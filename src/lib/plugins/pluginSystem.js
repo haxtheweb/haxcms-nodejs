@@ -274,7 +274,7 @@ function pluginSettings(dirs, site, config) {
 
 // ---- core's activity in the log (spec/13 section 7a) ----
 // What core did, at info level, next to the failures it logs: a page, file or site settings saved, created or
-// deleted, an outline or bulk change, a site created, duplicated, archived or exported. Written only where a plugin
+// deleted, an outline or bulk change, a site created, duplicated, archived, restored or exported. Written only where a plugin
 // is listening (the log plugin keeps it when its level is info), named by titles, ids and site names: never page
 // content, user names or absolute paths. haxcms-php writes the same words (HAXCMSPluginSystem::activity).
 const ACTIVITY_PAST = { create: "created", update: "saved", delete: "deleted" };
@@ -288,6 +288,7 @@ const ACTIVITY_EVENTS = {
     (s.archivedName && s.archivedName !== s.name
       ? ` (as ${activityName(s.archivedName)})`
       : ""),
+  "site.after.restore": (s) => `Site restored: ${activityName(s.name)}`,
   "site.after.export": (s) => `Site exported: ${activityName(s.name)}`,
 };
 // what a bulk change is called in the log, in plain words (never the
@@ -643,7 +644,7 @@ async function after(site, type, record, previous, opts = {}) {
 }
 
 /**
- * An event that is not a record save (spec/06): a site about to be created, duplicated, archived or exported, a
+ * An event that is not a record save (spec/06): a site about to be created, duplicated, archived, restored or exported, a
  * sign-in or sign-out, a git commit. With `site` the site's engine answers (system plugins and that site's own);
  * with null the system engine does. Returns { veto, warnings }: when `veto` is set on a before hook, core must not
  * go on. What a hook returns is not applied. With no active plugin nothing runs, and a failure in the engine never
