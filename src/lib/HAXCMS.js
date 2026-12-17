@@ -403,6 +403,7 @@ turndownService.keep(function (node) {
 // of the PHP JSON_* constants the templates reference; return null for anything
 // else so no env/global leaks (mirrors create CLI's ensureTwigConstantFunction).
 const Twig = require("twig");
+const managedFilesStamp = require("./managedFilesStamp.js");
 const TWIG_PHP_CONSTANTS = {
   JSON_PRETTY_PRINT: 128,
   JSON_HEX_TAG: 1,
@@ -499,6 +500,17 @@ function readJsonFileCached(filePath) {
  * upgraded. Only the "not legacy" answer is remembered.
  */
 const modernBootstrapIndexCache = new Map();
+/**
+ * Managed-files fingerprint of this install (managedFilesStamp.js), kept with
+ * the stat signature it was hashed at so the templates are hashed again only
+ * when one changes on disk.
+ */
+let managedFilesFingerprintMemo = null;
+/**
+ * Site folders already found current for a fingerprint in this process, so a
+ * loaded site reads its stamp once, not on every request.
+ */
+const managedFilesCurrentCache = new Map();
 /**
  * `git --version` output, looked up once per process instead of once per
  * commit. Failures are not cached, so git installed later is still found.
@@ -1280,6 +1292,91 @@ class HAXCMSSite {
     }
   }
   /**
+   * The managed-files fingerprint of this install: what the rebuild would
+   * render, as managedFilesStamp.js defines it. Null when it cannot be made.
+   */
+  async getManagedFilesFingerprint() {
+    try {
+      const templates = Object.values(this.getManagedTemplateFiles());
+      templates.push("index.php", "config.php");
+      const boilerplateSiteDir = path.join(HAXCMS.boilerplatePath, "site");
+      const codeFiles = [path.join(__dirname, "managedFiles.js")];
+      const version = await HAXCMS.getHAXCMSVersion();
+      const signature = managedFilesStamp.statSignature(
+        boilerplateSiteDir,
+        templates,
+        version,
+        codeFiles,
+      );
+      if (
+        managedFilesFingerprintMemo &&
+        managedFilesFingerprintMemo.signature === signature
+      ) {
+        return managedFilesFingerprintMemo.fingerprint;
+      }
+      const fingerprint = managedFilesStamp.computeFingerprint(
+        boilerplateSiteDir,
+        templates,
+        version,
+        codeFiles,
+      );
+      managedFilesFingerprintMemo = { signature, fingerprint };
+      return fingerprint;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Rebuild this site's managed files once when the stamp in the config
+   * cascade names another fingerprint than this install's (or there is no
+   * stamp yet). See managedFilesStamp.js for the invariants, including why
+   * a failed rebuild is not retried and why no stamp means no rebuild.
+   *
+   * @return {Promise<boolean>} true when a rebuild ran
+   */
+  async maybeRefreshManagedFiles() {
+    try {
+      const siteUuid = this.manifest && this.manifest.id;
+      const configDirectory = HAXCMS.configDirectory;
+      if (!managedFilesStamp.recordPath(configDirectory, siteUuid)) {
+        return false;
+      }
+      const fingerprint = await this.getManagedFilesFingerprint();
+      if (!fingerprint) {
+        return false;
+      }
+      const cacheKey = this.siteDirectory + "\n" + siteUuid;
+      if (managedFilesCurrentCache.get(cacheKey) === fingerprint) {
+        return false;
+      }
+      const record = managedFilesStamp.readRecord(configDirectory, siteUuid);
+      if (managedFilesStamp.isCurrent(record, fingerprint)) {
+        managedFilesCurrentCache.set(cacheKey, fingerprint);
+        return false;
+      }
+      // stamp first: a refresh that fails or is cut short is never retried
+      // for this fingerprint, and a stamp that cannot be written means no
+      // rebuild at all (otherwise every load would rebuild)
+      if (
+        !managedFilesStamp.writeRecord(
+          configDirectory,
+          siteUuid,
+          fingerprint,
+          "started",
+        )
+      ) {
+        return false;
+      }
+      managedFilesCurrentCache.set(cacheKey, fingerprint);
+      // rebuildManagedFiles() stamps "done" when it completes
+      await this.rebuildManagedFiles();
+      await this.gitCommit("Managed files refreshed", "upgradeManagedFiles");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /**
    * Reprocess the files that twig helps set in their static
    * form that the user is not in control of.
    */
@@ -1508,6 +1605,36 @@ class HAXCMSSite {
     }
     try {
       await this.updateAlternateFormats("llms");
+    } catch {
+      // intentionally ignored
+    }
+    // any full rebuild (site creation, a settings save, a refresh on load)
+    // leaves the site current, so the next load does not rebuild it again
+    await this.stampManagedFilesCurrent();
+  }
+  /**
+   * Record that this site's managed files match this install
+   * (managedFilesStamp.js). Best-effort: a stamp that cannot be written only
+   * means the next load tries once more.
+   */
+  async stampManagedFilesCurrent() {
+    try {
+      const siteUuid = this.manifest && this.manifest.id;
+      const fingerprint = await this.getManagedFilesFingerprint();
+      if (
+        fingerprint &&
+        managedFilesStamp.writeRecord(
+          HAXCMS.configDirectory,
+          siteUuid,
+          fingerprint,
+          "done",
+        )
+      ) {
+        managedFilesCurrentCache.set(
+          this.siteDirectory + "\n" + siteUuid,
+          fingerprint,
+        );
+      }
     } catch {
       // intentionally ignored
     }
@@ -6254,6 +6381,9 @@ class HAXCMSClass {
         }
         throw e;
       }
+      // haxtheweb/issues#3549: refresh managed files once per HAXcms change;
+      // runs first so a legacy bootstrap is usually replaced by it already
+      await site.maybeRefreshManagedFiles();
       await site.maybeUpgradeLegacyBootstrap();
       return site;
     } else if (create) {
@@ -8615,9 +8745,18 @@ async function systemStructureContext(dir = null) {
   return null;
 }
 
+/**
+ * Forget which sites this process found current, so the next load reads
+ * each stamp again (tests, and anything that edits stamps directly).
+ */
+function clearManagedFilesCurrentCache() {
+  managedFilesCurrentCache.clear();
+}
+
 module.exports = {
   HAXCMS,
   HAXCMSClass,
+  clearManagedFilesCurrentCache,
   HAXCMSSite,
   queueSitePush,
   systemStructureContext,

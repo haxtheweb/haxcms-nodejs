@@ -92,9 +92,11 @@ process.env.GIT_COMMITTER_EMAIL = GIT_AUTHOR_EMAIL;
 const {
   HAXCMS,
   HAXCMSSite,
+  clearManagedFilesCurrentCache,
   systemStructureContext,
 } = require("../../src/lib/HAXCMS.js");
 const JSONOutlineSchema = require("../../src/lib/JSONOutlineSchema.js");
+const managedFilesStamp = require("../../src/lib/managedFilesStamp.js");
 
 async function runGitCommand(siteName, args) {
   const result = await execFile("git", ["--no-pager"].concat(args), {
@@ -2320,6 +2322,142 @@ test("maybeUpgradeLegacyBootstrap still upgrades an index.html replaced after a 
   assert.ok(
     fs.readFileSync(indexPath, "utf8").indexOf("@lrnwebcomponents") === -1,
   );
+});
+
+test("a new site is stamped current, so its first load does not rebuild", async () => {
+  const site = await HAXCMS.createSite("unit-stamp-new");
+  const rec = managedFilesStamp.readRecord(
+    HAXCMS.configDirectory,
+    site.manifest.id,
+  );
+  assert.ok(rec);
+  assert.equal(rec.state, "done");
+  clearManagedFilesCurrentCache();
+  const loaded = await HAXCMS.loadSite("unit-stamp-new");
+  assert.equal(await loaded.maybeRefreshManagedFiles(), false);
+});
+
+test("maybeRefreshManagedFiles refreshes a site with no stamp once, then never again", async () => {
+  const site = await HAXCMS.createSite("unit-stamp-first");
+  fs.rmSync(
+    managedFilesStamp.recordPath(HAXCMS.configDirectory, site.manifest.id),
+    { force: true },
+  );
+  const buildPath = path.join(site.siteDirectory, "build.js");
+  fs.writeFileSync(buildPath, "// stale managed file\n");
+  clearManagedFilesCurrentCache();
+  const loaded = await HAXCMS.loadSite("unit-stamp-first");
+  assert.notEqual(
+    fs.readFileSync(buildPath, "utf8"),
+    "// stale managed file\n",
+  );
+  const rec = managedFilesStamp.readRecord(
+    HAXCMS.configDirectory,
+    site.manifest.id,
+  );
+  assert.equal(rec.state, "done");
+  assert.equal(rec.fingerprint, await loaded.getManagedFilesFingerprint());
+  fs.writeFileSync(buildPath, "// edited after refresh\n");
+  const again = await HAXCMS.loadSite("unit-stamp-first");
+  assert.equal(await again.maybeRefreshManagedFiles(), false);
+  assert.equal(fs.readFileSync(buildPath, "utf8"), "// edited after refresh\n");
+});
+
+test("loadSite refreshes a site whose stamp names another fingerprint", async () => {
+  const site = await HAXCMS.createSite("unit-stamp-old");
+  const buildPath = path.join(site.siteDirectory, "build.js");
+  assert.equal(
+    managedFilesStamp.writeRecord(
+      HAXCMS.configDirectory,
+      site.manifest.id,
+      "0".repeat(64),
+      "done",
+    ),
+    true,
+  );
+  fs.writeFileSync(buildPath, "// stale managed file\n");
+  clearManagedFilesCurrentCache();
+  const loaded = await HAXCMS.loadSite("unit-stamp-old");
+  assert.ok(loaded);
+  assert.notEqual(
+    fs.readFileSync(buildPath, "utf8"),
+    "// stale managed file\n",
+  );
+  assert.equal(
+    managedFilesStamp.readRecord(HAXCMS.configDirectory, site.manifest.id)
+      .fingerprint,
+    await loaded.getManagedFilesFingerprint(),
+  );
+});
+
+test("a failed refresh is stamped started and not retried for the same fingerprint", async () => {
+  const site = await HAXCMS.createSite("unit-stamp-fail");
+  managedFilesStamp.writeRecord(
+    HAXCMS.configDirectory,
+    site.manifest.id,
+    "0".repeat(64),
+    "done",
+  );
+  let calls = 0;
+  const broken = async () => {
+    calls++;
+    throw new Error("broken template");
+  };
+  // new objects each time, built from disk, so only the stamp can stop a retry
+  const first = await HAXCMS.loadSite("unit-stamp-fail");
+  // loadSite already refreshed it (real rebuild); make the stamp stale again
+  managedFilesStamp.writeRecord(
+    HAXCMS.configDirectory,
+    site.manifest.id,
+    "1".repeat(64),
+    "done",
+  );
+  clearManagedFilesCurrentCache();
+  const a = new HAXCMSSite();
+  await a.load(
+    first.directory,
+    first.basePath,
+    first.manifest.metadata.site.name,
+  );
+  a.rebuildManagedFiles = broken;
+  assert.equal(await a.maybeRefreshManagedFiles(), false);
+  assert.equal(calls, 1);
+  assert.equal(
+    managedFilesStamp.readRecord(HAXCMS.configDirectory, site.manifest.id)
+      .state,
+    "started",
+  );
+  clearManagedFilesCurrentCache();
+  const b = new HAXCMSSite();
+  await b.load(
+    first.directory,
+    first.basePath,
+    first.manifest.metadata.site.name,
+  );
+  b.rebuildManagedFiles = broken;
+  assert.equal(await b.maybeRefreshManagedFiles(), false);
+  assert.equal(calls, 1);
+});
+
+test("maybeRefreshManagedFiles never rebuilds when the stamp cannot be written", async () => {
+  const site = await HAXCMS.loadSite("unit-stamp-old");
+  let calls = 0;
+  site.rebuildManagedFiles = async () => {
+    calls++;
+  };
+  const saved = HAXCMS.configDirectory;
+  const blocker = path.join(tempRoot, "stamp-not-a-dir");
+  fs.writeFileSync(blocker, "x");
+  try {
+    HAXCMS.configDirectory = blocker;
+    clearManagedFilesCurrentCache();
+    assert.equal(await site.maybeRefreshManagedFiles(), false);
+    HAXCMS.configDirectory = "";
+    assert.equal(await site.maybeRefreshManagedFiles(), false);
+  } finally {
+    HAXCMS.configDirectory = saved;
+  }
+  assert.equal(calls, 0);
 });
 
 test("cleanSearchData matches the vectors shared with haxcms-php", async () => {
