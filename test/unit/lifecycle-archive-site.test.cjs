@@ -14,7 +14,8 @@
 //     archives untouched)
 //   - the route param wins over a body site name; a path that names no
 //     site (only spaces) is 403 and never falls back to the body's site
-//   - an unknown site is a 500 that moves nothing
+//   - an unknown site is a 403 that moves nothing (as haxcms-php answers,
+//     haxtheweb/issues#3542 V4)
 //   - a traversal name never moves anything outside _sites
 // and GET /system/api/v1/sites/{siteName} (siteInfo.js): 400 without a name,
 // 404 for an unknown site, and the 200 shape with its lifecycle links.
@@ -182,15 +183,15 @@ describe("lifecycle: archive site", () => {
     );
   });
 
-  test("an unknown site is a 500 that moves nothing", async () => {
+  test("an unknown site is a 403 that moves nothing", async () => {
     const before = fs.existsSync(archivedRoot)
       ? fs.readdirSync(archivedRoot).sort()
       : [];
     const res = await archive("no-such-site-here");
-    assert.equal(res.statusCode, 500);
+    assert.equal(res.statusCode, 403);
     assert.deepEqual(res.body, {
-      status: 500,
-      data: { message: "Site does not exist" },
+      status: 403,
+      data: { message: "Access denied to site" },
     });
     const after = fs.existsSync(archivedRoot)
       ? fs.readdirSync(archivedRoot).sort()

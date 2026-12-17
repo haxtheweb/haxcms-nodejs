@@ -157,10 +157,11 @@ function applySiteNameFromParams(req) {
 // Security (SEC-ROUTE), PHP parity: object-level authorization
 // on the named site before clone / archive / download / download-skeleton /
 // save-as-template. Port of PHP lifecycle.php userCanAccessSite gating. A
-// path that names no site (only spaces) is refused 403 in every mode, as PHP
-// does. Otherwise only enforced in HAXiam (config.iam) mode: in self-hosted /
-// single-site mode any authenticated user may act on any site (PHP
-// userCanAccessSite returns true there too).
+// path that names no site (only spaces), or a site that does not exist, is
+// refused 403 "Access denied to site" in every mode, as PHP and the OpenAPI
+// spec do (haxtheweb/issues#3542 V4). In self-hosted / single-site mode any
+// authenticated user may act on any existing site; HAXiam (config.iam) mode
+// also checks that the site is the user's (PHP userCanAccessSite does both).
 async function enforceSiteAccess(req, res) {
   const deny = () => {
     res.status(403).json({
@@ -172,9 +173,6 @@ async function enforceSiteAccess(req, res) {
   if (req && req.__haxcmsBlankSiteName) {
     return deny();
   }
-  if (typeof HAXCMS.isIAMEnabled !== "function" || !HAXCMS.isIAMEnabled()) {
-    return true;
-  }
   const siteName = getSiteNameFromPayload(req);
   let allowed = false;
   if (siteName !== "") {
@@ -185,11 +183,7 @@ async function enforceSiteAccess(req, res) {
     }
   }
   if (!allowed) {
-    res.status(403).json({
-      status: 403,
-      data: { message: "Access denied to site" },
-    });
-    return false;
+    return deny();
   }
   return true;
 }

@@ -1182,20 +1182,39 @@ describe("IAM authorization", () => {
     }
   });
 
-  test("lifecycle routes never consult userCanAccessSite outside IAM mode", async (t) => {
-    let calls = 0;
-    t.mock.method(HAXCMS, "userCanAccessSite", async () => {
-      calls += 1;
-      return false;
+  test("lifecycle routes refuse a missing or unknown site outside IAM mode too", async (t) => {
+    // haxtheweb/issues#3542 V4: as in haxcms-php, userCanAccessSite (which
+    // outside IAM only asks whether the site exists) gates every mode; a
+    // payload without a site name is 403 before any lookup
+    t.mock.method(HAXCMS, "isIAMEnabled", () => false);
+    const asked = [];
+    t.mock.method(HAXCMS, "userCanAccessSite", async (name) => {
+      asked.push(name);
+      return name === "real-site";
     });
-    const res = fakeRes();
-    // missing site.name -> the route's own 400, proving the gate let it through
+    const noName = fakeRes();
     await lifecycle.downloadSiteSkeleton(
       { body: {}, headers: {}, cookies: {} },
-      res,
+      noName,
     );
-    assert.equal(res.statusCode, 400);
-    assert.equal(calls, 0);
+    assert.equal(noName.statusCode, 403);
+    assert.deepEqual(noName.body, {
+      status: 403,
+      data: { message: "Access denied to site" },
+    });
+    assert.deepEqual(asked, []);
+    const unknown = fakeRes();
+    await lifecycle.downloadSiteSkeleton(
+      {
+        params: { siteName: "no-such-site" },
+        body: {},
+        headers: {},
+        cookies: {},
+      },
+      unknown,
+    );
+    assert.equal(unknown.statusCode, 403);
+    assert.deepEqual(asked, ["no-such-site"]);
   });
 });
 
