@@ -133,3 +133,50 @@ test('from inside a multi-site site folder, the HAXcms root _config is still fou
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+// haxtheweb/issues#3535: a fresh CLI run (a static host's build, where the
+// home config never exists yet) is a single-site deployment, so the site's
+// own plugin list (_config/plugins/enabled.json) is read. The config.json
+// discoverConfigPath copies in that run is the server-setup boilerplate and
+// must not turn it into self-hosted-multi-site. A config folder that was
+// already there keeps its profile, and a server keeps the setup profile.
+const HAXCMS_LIB = path.resolve(__dirname, '..', '..', 'src', 'lib', 'HAXCMS.js')
+
+function profileIn(home, cli) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, VERCEL_ENV: '' }
+  if (cli) {
+    env.haxcms_middleware = 'node-cli'
+  } else {
+    delete env.haxcms_middleware
+  }
+  const res = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      `const d=require(${JSON.stringify(DISCOVER)});const {HAXCMS}=require(${JSON.stringify(HAXCMS_LIB)});process.stdout.write(JSON.stringify({fresh:d.createdOnTheFly,profile:HAXCMS.config.deploymentProfile}));process.exit(0)`,
+    ],
+    { cwd: home, env, encoding: 'utf8', timeout: 60000 },
+  )
+  assert.equal(res.status, 0, res.stderr)
+  return JSON.parse(res.stdout.slice(res.stdout.lastIndexOf('{')))
+}
+
+test('a fresh CLI run is single-site; an existing config keeps its profile', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-cli-'))
+  try {
+    assert.deepEqual(profileIn(home, true), { fresh: true, profile: 'single-site' })
+    // the folder is there now: its config.json names the profile
+    assert.deepEqual(profileIn(home, true), { fresh: false, profile: 'self-hosted-multi-site' })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a fresh server run keeps the server-setup profile', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-srv-'))
+  try {
+    assert.deepEqual(profileIn(home, false), { fresh: true, profile: 'self-hosted-multi-site' })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
