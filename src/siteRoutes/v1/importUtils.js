@@ -58,6 +58,21 @@ const INLINE_TAGS = new Set([
  * @param {string} html the import's HTML
  * @returns {string} the same HTML with loose text in paragraphs
  */
+// the ASCII white space HTML trims (space, tab, LF, CR, FF) off both ends,
+// by index (PHP trim with the same list)
+const ASCII_SPACE = " \t\n\r\f";
+function trimAsciiSpace(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && ASCII_SPACE.indexOf(text.charAt(start)) !== -1) {
+    start++;
+  }
+  while (end > start && ASCII_SPACE.indexOf(text.charAt(end - 1)) !== -1) {
+    end--;
+  }
+  return text.substring(start, end);
+}
+
 function wrapLooseText(html) {
   const doc = parse(`<div id="import-wrapper">${html}</div>`);
   const wrapper = doc.querySelector("#import-wrapper");
@@ -69,10 +84,7 @@ function wrapLooseText(html) {
   let runHasText = false;
   const flush = () => {
     if (runHasText) {
-      const inner = run
-        .map((node) => node.toString())
-        .join("")
-        .replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, "");
+      const inner = trimAsciiSpace(run.map((node) => node.toString()).join(""));
       out += `<p>${inner}</p>`;
     } else {
       run.forEach((node) => {
