@@ -246,6 +246,32 @@ describe("createSite route handler", () => {
     );
   });
 
+  test("a site or build that is not an object answers 400 and creates nothing", async (t) => {
+    useTempConfigDirectory(t);
+    const before = fs.existsSync(path.join(testRoot, HAXCMS.sitesDirectory))
+      ? fs.readdirSync(path.join(testRoot, HAXCMS.sitesDirectory)).sort()
+      : [];
+    const cases = [
+      [{}, "Invalid site payload"],
+      [{ site: null }, "Invalid site payload"],
+      [{ site: "a-site" }, "Invalid site payload"],
+      [{ site: ["a", 1] }, "Invalid site payload"],
+      [{ site: { name: "Shape" }, build: "course" }, "Invalid build payload"],
+      [{ site: { name: "Shape" }, build: 5 }, "Invalid build payload"],
+      [{ site: { name: "Shape" }, build: ["x"] }, "Invalid build payload"],
+    ];
+    for (const [body, message] of cases) {
+      const res = stubRes();
+      await createSiteRoute(makeReq(body), res);
+      assert.equal(res.statusCode, 400, JSON.stringify(body));
+      assert.equal(res.body.data.message, message, JSON.stringify(body));
+    }
+    const after = fs.existsSync(path.join(testRoot, HAXCMS.sitesDirectory))
+      ? fs.readdirSync(path.join(testRoot, HAXCMS.sitesDirectory)).sort()
+      : [];
+    assert.deepEqual(after, before, "no site folder was made");
+  });
+
   test("licenses normalize from codes and creativecommons URLs", async (t) => {
     useTempConfigDirectory(t);
     const res1 = stubRes();

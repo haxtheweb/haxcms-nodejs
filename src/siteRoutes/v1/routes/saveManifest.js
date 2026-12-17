@@ -112,6 +112,23 @@ async function saveManifest(req, res) {
         site.manifest && site.manifest.metadata
           ? site.manifest.metadata.platform
           : null;
+      const isPlainObject = (value) =>
+        !!value && typeof value === "object" && !Array.isArray(value);
+      if (
+        !isScopedDetailsPayload &&
+        !(
+          isPlainObject(req.body["manifest"]) &&
+          isPlainObject(req.body["manifest"]["site"]) &&
+          isPlainObject(req.body["manifest"]["theme"])
+        )
+      ) {
+        // the full settings form sends manifest.site and manifest.theme;
+        // without them there is nothing to save (same in haxcms-php)
+        return res.status(400).json({
+          status: 400,
+          data: { message: "Invalid manifest payload" },
+        });
+      }
       if (isScopedDetailsPayload) {
         await saveScopedDetailsPayload(site, req.body);
       } else {

@@ -56,6 +56,17 @@ async function convertHaxcmsToSite(req, res) {
     });
   }
 
+  // a repoUrl that is not text is no address (haxcms-php answers it the same)
+  if (typeof body.repoUrl !== "string") {
+    return res.status(400).json({
+      status: 400,
+      data: {
+        error: "Invalid repoUrl",
+        items: [],
+        filename: null,
+      },
+    });
+  }
   let url = body.repoUrl.replace("/site.json", "");
   if (url.endsWith("/")) {
     url = url.slice(0, -1);

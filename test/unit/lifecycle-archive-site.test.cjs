@@ -12,7 +12,8 @@
 //     missing, and the site no longer loads
 //   - repeat archives of the same name land at name-1, name-2 (existing
 //     archives untouched)
-//   - the route param wins over a body site name
+//   - the route param wins over a body site name; a path that names no
+//     site (only spaces) is 403 and never falls back to the body's site
 //   - an unknown site is a 500 that moves nothing
 //   - a traversal name never moves anything outside _sites
 // and GET /system/api/v1/sites/{siteName} (siteInfo.js): 400 without a name,
@@ -167,6 +168,18 @@ describe("lifecycle: archive site", () => {
       "body name untouched",
     );
     assert.equal(fs.existsSync(path.join(sitesRoot, target)), false);
+  });
+
+  test("a path that names no site never archives the body's site", async () => {
+    const bystander = await makeSite("blankpath");
+    const res = await archive("   \t\n", bystander);
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.data.message, "Access denied to site");
+    assert.equal(
+      fs.existsSync(path.join(sitesRoot, bystander)),
+      true,
+      "the site named in the body is still there",
+    );
   });
 
   test("an unknown site is a 500 that moves nothing", async () => {
