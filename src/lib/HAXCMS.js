@@ -5967,6 +5967,20 @@ class HAXCMSClass {
     if (!this.config.themes) {
       this.config.themes = {};
     }
+    // A site run by the HAX CLI (site:build-static, haxcms_middleware=node-cli)
+    // with no config.json of its own is a single-site deployment. The
+    // in-memory fallback is the server-setup boilerplate, whose profile
+    // (self-hosted-multi-site) describes a server being installed, not this
+    // folder; keeping it would make the site's own plugin list
+    // (_config/plugins/enabled.json, haxtheweb/issues#3535) unreadable in
+    // the build that publishes it. A config.json that names a profile wins,
+    // and a server (not the CLI) keeps the setup profile.
+    if (
+      this.isCLI() &&
+      !fs.existsSync(path.join(this.configDirectory, "config.json"))
+    ) {
+      this.config.deploymentProfile = "single-site";
+    }
     if (!this.config.deploymentProfile) {
       if (this.config.iam) {
         this.config.deploymentProfile = "haxiam-managed";
