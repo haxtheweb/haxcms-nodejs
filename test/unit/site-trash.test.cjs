@@ -394,8 +394,9 @@ test("trash: restoring puts the page back under its parent with its content and 
   assert.equal(res.body.status, 200);
   const restored = c.byId("b");
   assert.equal(restored.parent, c.real("a"));
-  // after its siblings
-  assert.ok(parseInt(restored.order) > parseInt(c.byId("c").order));
+  // back in its previous place: first, with its sibling after it
+  assert.equal(parseInt(restored.order), 0);
+  assert.equal(parseInt(c.byId("c").order), 1);
   assert.match(
     fs.readFileSync(path.join(c.siteDir(), restored.location), "utf8"),
     /Child words/,
@@ -404,6 +405,44 @@ test("trash: restoring puts the page back under its parent with its content and 
     fs.existsSync(path.join(c.trashDir, deleted.body.trashId)),
     false,
   );
+});
+
+// haxtheweb/issues#3546: a restored page came back as the last sibling
+test("trash: a restored page takes its previous place among its siblings", async (t) => {
+  const c = context(t, "trash-restore-place");
+  await c.build({ pathauto: false });
+  await c.save([
+    c.newPage("a", "One", { order: 0 }),
+    c.newPage("b", "Two", { order: 1 }),
+    c.newPage("c", "Three", { order: 2 }),
+    c.newPage("d", "Four", { order: 3 }),
+  ]);
+  const deleted = await c.del("b");
+  const res = await c.trash("restoreTrashItem", deleted.body.trashId);
+  assert.equal(res.body.status, 200);
+  const sequence = ["a", "b", "c", "d"]
+    .map((id) => c.byId(id))
+    .sort((x, y) => parseInt(x.order) - parseInt(y.order))
+    .map((item) => item.title);
+  assert.deepEqual(sequence, ["One", "Two", "Three", "Four"]);
+  // no two siblings share an order
+  const orders = ["a", "b", "c", "d"].map((id) => parseInt(c.byId(id).order));
+  assert.equal(new Set(orders).size, 4);
+});
+
+test("trash: a restored page whose old place is past the end goes last", async (t) => {
+  const c = context(t, "trash-restore-end");
+  await c.build({ pathauto: false });
+  await c.save([
+    c.newPage("a", "One", { order: 0 }),
+    c.newPage("b", "Two", { order: 1 }),
+    c.newPage("c", "Three", { order: 2 }),
+  ]);
+  const deleted = await c.del("c");
+  await c.del("b");
+  const res = await c.trash("restoreTrashItem", deleted.body.trashId);
+  assert.equal(res.body.status, 200);
+  assert.ok(parseInt(c.byId("c").order) > parseInt(c.byId("a").order));
 });
 
 test("trash: a page whose parent is gone is restored at the top level", async (t) => {

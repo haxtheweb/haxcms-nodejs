@@ -30,6 +30,8 @@ const {
   MAX_MENU_DEPTH,
   lastSiblingOrder,
   levelUnder,
+  makeRoomFor,
+  parentOf,
   syncIndentToDepth,
 } = require("./outlineUpkeep.js");
 
@@ -364,9 +366,11 @@ function listEntries(site) {
 
 /**
  * Restore one entry: its folder goes back into pages/ and its item back into
- * site.json under its old parent when that page still exists (else the top
- * level), after its siblings, with a slug no other page uses. Returns
- * { page } or { status, message }.
+ * site.json in its previous place: under its old parent at the order it had,
+ * with the page now there and those after it moved down one. When that
+ * parent is gone (or too deep) it goes to the top level, after its siblings;
+ * so does a page whose old order is past the end. It gets a slug no other
+ * page uses. Returns { page } or { status, message }.
  */
 async function restore(site, entryId) {
   const entry = entryDirectory(site, entryId);
@@ -401,8 +405,22 @@ async function restore(site, entryId) {
   if (parent !== null && levelUnder(items, parent) > MAX_MENU_DEPTH) {
     parent = null;
   }
+  const oldParent = parentOf(page);
   page.parent = parent;
-  page.order = lastSiblingOrder(items, parent) + 1;
+  const end = lastSiblingOrder(items, parent) + 1;
+  const was = parseInt(record.item.order, 10);
+  const backInPlace =
+    (oldParent === null ? null : String(oldParent)) ===
+      (parent === null ? null : String(parent)) &&
+    Number.isFinite(was) &&
+    was >= 0 &&
+    was < end;
+  page.order = backInPlace ? was : end;
+  // sibling orders as they are, to put back if the outline cannot be saved
+  const ordersBefore = items.map((item) => [item, item.order]);
+  if (backInPlace) {
+    makeRoomFor(items, page);
+  }
   let location = typeof page.location === "string" ? page.location : "";
   let target = path.dirname(path.join(site.siteDirectory, location));
   if (
@@ -435,6 +453,9 @@ async function restore(site, entryId) {
     await site.manifest.save(false);
   } catch {
     site.manifest.items.pop();
+    ordersBefore.forEach(([item, order]) => {
+      item.order = order;
+    });
     moveFolder(target, kept);
     return { status: 500, message: "Could not save the site outline" };
   }
