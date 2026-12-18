@@ -54,7 +54,8 @@ for (const c of CASES) {
     assert.equal(skeleton.build.structure, "from-skeleton");
     assert.match(
       skeleton.meta.useCaseImage,
-      new RegExp(`theme-${c.theme}-thumb`),
+      // the card shows the Kit itself (haxtheweb/issues#3546 C11)
+      new RegExp(`kit-screenshots/kit-${c.name}-thumb\\.jpg$`),
     );
   });
 

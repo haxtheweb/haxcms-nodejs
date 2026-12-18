@@ -23,7 +23,10 @@ test("department skeleton uses the registered polaris-flex-sidebar", () => {
   assert.ok(themes["polaris-flex-sidebar"]);
   assert.equal(skeleton.build.structure, "from-skeleton");
   assert.ok(
-    skeleton.meta.useCaseImage.includes("theme-polaris-flex-sidebar-thumb"),
+    // the card shows the Kit itself (haxtheweb/issues#3546 C11)
+    skeleton.meta.useCaseImage.endsWith(
+      "kit-screenshots/kit-department-thumb.jpg",
+    ),
   );
 });
 

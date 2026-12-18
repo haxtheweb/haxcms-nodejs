@@ -914,7 +914,11 @@ function buildLinkedDevImportMapMarkup() {
   for (let i = 0; i < packages.length; i++) {
     const packageName = packages[i].packageName;
     const packageDirectory = packages[i].packageDirectory;
-    const packagePrefixPath = `/build/es6/node_modules/${packageName}/`;
+    // relative to the page's base: a site page (base /_sites/<site>/) loads
+    // its own modules from ./build/es6/..., so a root /build/es6/... here
+    // gave every module a second URL and a second instance, and the editor
+    // read a store the sign-in never set (haxtheweb/issues#3546)
+    const packagePrefixPath = `./build/es6/node_modules/${packageName}/`;
     imports[`${packageName}/`] = packagePrefixPath;
     const packageEntryPath = resolvePackageEntryPath(packageDirectory);
     if (packageEntryPath) {

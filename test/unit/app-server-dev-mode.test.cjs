@@ -210,6 +210,12 @@ test('the dev dashboard index injects the dev reload and linked import map', asy
   assert.ok(result.bodyText.indexOf('data-haxcms-linked-dev-deduping-fix') !== -1)
   assert.ok(result.bodyText.indexOf('data-haxcms-linked-dev-importmap') !== -1)
   assert.ok(result.bodyText.indexOf('@haxtheweb/some-el') !== -1)
+  // relative to the page's base, so a site page (base /_sites/<site>/) and
+  // its own ./build/es6/... scripts load each module from one URL
+  // (haxtheweb/issues#3546)
+  assert.ok(
+    result.bodyText.indexOf('"@haxtheweb/some-el/":"./build/es6/node_modules/@haxtheweb/some-el/"') !== -1,
+  )
   assert.ok(result.bodyText.indexOf('nonce=') !== -1)
 })
 
