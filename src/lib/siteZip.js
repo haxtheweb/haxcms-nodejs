@@ -136,17 +136,22 @@ const isPlainObjectValue = (value) =>
 
 // files/files.json: the site's file records, as id -> files/ path
 async function readFileIndex(read) {
-  const index = new Map();
   const entry = read("files/files.json");
   if (!entry) {
-    return index;
+    return new Map();
   }
   let doc;
   try {
     doc = JSON.parse(await entry.async("string"));
   } catch {
-    return index;
+    return new Map();
   }
+  return fileIndexOf(doc);
+}
+
+// the id -> files/ path map from a files/files.json document
+function fileIndexOf(doc) {
+  const index = new Map();
   const records =
     doc && doc.data && Array.isArray(doc.data.files) ? doc.data.files : [];
   for (const record of records) {
@@ -406,6 +411,9 @@ function unlinkStaged(files) {
 
 module.exports = {
   readSiteZip,
+  fileIndexOf,
+  pageFilePaths,
+  themeFormPaths,
   siteRelativePath,
   isSiteOutline,
   siteZipImportEnabled,
