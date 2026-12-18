@@ -176,12 +176,16 @@ test("systemStructureContext resolves null when no site.json exists at the runti
   assert.equal(await systemStructureContext(runtimeRoot), null);
 });
 
-test("operating context falls back to single because the constructor guard awaits an async probe", () => {
-  // systemStructureContext() is async, so !systemStructureContext() is always
-  // false at construction time and the else (single) branch runs. Multi-site
-  // detection happens later in app.js via systemStructureContext().then().
-  assert.equal(HAXCMS.operatingContext, "single");
+test("a server whose working directory is not a site is multi-site (haxtheweb/issues#3544)", () => {
+  // the runtime root has no site.json and this is not a CLI run, so the
+  // constructor's synchronous check picks multisite and makes _sites
+  assert.equal(HAXCMS.operatingContext, "multisite");
   assert.equal(HAXCMS.sitesDirectory, "_sites");
+  assert.ok(
+    fs
+      .statSync(path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory))
+      .isDirectory(),
+  );
 });
 
 // ---------------------------------------------------------------------------

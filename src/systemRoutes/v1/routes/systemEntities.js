@@ -51,6 +51,11 @@ function buildSystemEntityDescriptorsFromRegistry(registry, scope) {
   const definitions = registry.getDefinitions(scope || null);
   const entities = [];
   for (let i = 0; i < definitions.length; i++) {
+    // Security: an internal type (a secret store such as the API keys) is
+    // never reachable through an HTTP route, so it is not listed either
+    if (definitions[i].getAuth() === 'internal') {
+      continue;
+    }
     entities.push(definitions[i].toDescriptorArray());
   }
   return entities;

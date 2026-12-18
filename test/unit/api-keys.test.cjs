@@ -289,21 +289,23 @@ test('writeApiKeys writes apiKeys.json with mode 0600 (plain config object)', { 
   }
 })
 
-test('writeApiKeys uses HAXCMS writeSecretFile/chmodSecretFile when available', { skip: process.platform === 'win32' }, async () => {
+// Security (SEC-INSTALL): apiKeys.json is a secret-config entity
+// (haxtheweb/issues#3467): written atomically through ConfigStorage, 0600
+// from the temp file's first byte, also when a file with looser bits is
+// already there, and no temp file is left behind.
+test('writeApiKeys writes an owner-only file atomically, over a looser existing file', { skip: process.platform === 'win32' }, async () => {
   const tmpDir = mkTempConfigDir()
   try {
-    const { HAXCMSClass } = require('../../src/lib/HAXCMS.js')
-    const calls = []
-    const haxcms = {
-      configDirectory: tmpDir,
-      writeSecretFile(p, d) { calls.push(['write', p]); return HAXCMSClass.prototype.writeSecretFile.call(this, p, d) },
-      chmodSecretFile(p) { calls.push(['chmod', p]); return HAXCMSClass.prototype.chmodSecretFile.call(this, p) },
-    }
-    await writeApiKeys(haxcms, { youtube: 'k1' })
+    const haxcms = { configDirectory: tmpDir }
     const filePath = getApiKeysFilePath(haxcms)
-    assert.deepEqual(calls, [['write', filePath], ['chmod', filePath]])
+    fs.ensureDirSync(path.dirname(filePath))
+    fs.writeFileSync(filePath, '{"youtube":"old"}', { mode: 0o644 })
+    fs.chmodSync(filePath, 0o644)
+    await writeApiKeys(haxcms, { youtube: 'k1' })
     assert.equal(fs.statSync(filePath).mode & 0o777, 0o600)
     assert.equal(JSON.parse(fs.readFileSync(filePath, 'utf8')).youtube, 'k1')
+    const leftovers = fs.readdirSync(path.dirname(filePath)).filter((name) => name.endsWith('.tmp'))
+    assert.deepEqual(leftovers, [])
   } finally {
     fs.removeSync(tmpDir)
   }

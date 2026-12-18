@@ -1,6 +1,8 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { matchLanguageCode } = require("./languageRegistry.js");
+const { writeFileAtomic } = require("./ConfigStorage.js");
+const { systemTransaction } = require("./siteWriteLock.js");
 
 const DEFAULT_LANGUAGE = "en-US";
 const BCP47_LANGUAGE_REGEX = /^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/;
@@ -106,44 +108,50 @@ async function readLocalizationSettings(haxcms) {
   return normalizeLocalizationSettings(localizationBlock);
 }
 
+// The localization block of config.json (haxtheweb/issues#3467): read,
+// changed and written inside the system write lock, atomically, keeping
+// every other key. A config.json that is there but does not parse is never
+// written over (haxtheweb/issues#2967); the save is refused instead.
 async function writeLocalizationSettings(haxcms, settings = {}) {
   const filePath = getLocalizationSettingsFilePath(haxcms);
   const source =
     settings && typeof settings === "object" && !Array.isArray(settings)
       ? settings
       : {};
-  let fullConfig = {};
-  if (await fs.pathExists(filePath)) {
-    try {
-      fullConfig = JSON.parse(await fs.readFile(filePath, "utf8"));
-    } catch {
-      fullConfig = {};
-    }
-  }
-  if (
-    !fullConfig ||
-    typeof fullConfig !== "object" ||
-    Array.isArray(fullConfig)
-  ) {
-    fullConfig = {};
-  }
-  const existingLocalization =
-    fullConfig.localization &&
-    typeof fullConfig.localization === "object" &&
-    !Array.isArray(fullConfig.localization)
-      ? fullConfig.localization
-      : {};
-  const nextSettings = normalizeLocalizationSettings(existingLocalization);
-  if (Object.prototype.hasOwnProperty.call(source, "defaultLanguage")) {
-    nextSettings.defaultLanguage = normalizeDefaultLanguage(
-      source.defaultLanguage,
-    );
-  }
-  fullConfig.localization = nextSettings;
-  await fs.writeFile(
-    filePath,
-    `${JSON.stringify(fullConfig, null, 2)}\n`,
-    "utf8",
+  const nextSettings = await systemTransaction(
+    async () => {
+      let fullConfig = {};
+      if (await fs.pathExists(filePath)) {
+        try {
+          fullConfig = JSON.parse(await fs.readFile(filePath, "utf8"));
+        } catch {
+          fullConfig = null;
+        }
+        if (
+          !fullConfig ||
+          typeof fullConfig !== "object" ||
+          Array.isArray(fullConfig)
+        ) {
+          throw new Error(
+            "Unable to parse config.json for localization settings",
+          );
+        }
+      }
+      const existingLocalization =
+        fullConfig.localization &&
+        typeof fullConfig.localization === "object" &&
+        !Array.isArray(fullConfig.localization)
+          ? fullConfig.localization
+          : {};
+      const next = normalizeLocalizationSettings(existingLocalization);
+      if (Object.prototype.hasOwnProperty.call(source, "defaultLanguage")) {
+        next.defaultLanguage = normalizeDefaultLanguage(source.defaultLanguage);
+      }
+      fullConfig.localization = next;
+      writeFileAtomic(filePath, `${JSON.stringify(fullConfig, null, 2)}\n`);
+      return next;
+    },
+    { systemDirectory: path.dirname(filePath) },
   );
   if (haxcms && haxcms.config && typeof haxcms.config === "object") {
     haxcms.config.localization = nextSettings;

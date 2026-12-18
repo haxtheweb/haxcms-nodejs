@@ -22,6 +22,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { writeFileAtomic } = require("./ConfigStorage.js");
 
 const DEFAULT_TTL_SECONDS = 10 * 60;
 const MIN_TTL_SECONDS = 60;
@@ -186,24 +187,15 @@ function loadLinks(haxcms) {
 
 function saveLinks(haxcms, links) {
   var storePath = getMagicLinksPath(haxcms);
-  var dir = path.dirname(storePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  }
-  var tmpPath =
-    storePath +
-    "." +
-    process.pid +
-    "." +
-    crypto.randomBytes(4).toString("hex") +
-    ".tmp";
-  var data = JSON.stringify({ links: links }, null, 2);
-  if (process.platform === "win32") {
-    fs.writeFileSync(tmpPath, data);
-  } else {
-    fs.writeFileSync(tmpPath, data, { mode: 0o600 });
-  }
-  fs.renameSync(tmpPath, storePath);
+  // the shared config adapter's atomic write (haxtheweb/issues#3467): a temp
+  // file that is 0600 from its first byte, renamed over the store; a folder
+  // it has to make is owner only
+  writeFileAtomic(
+    storePath,
+    JSON.stringify({ links: links }, null, 2),
+    0o600,
+    0o700,
+  );
   matchSettingsOwner(storePath);
 }
 

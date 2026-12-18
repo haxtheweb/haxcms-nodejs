@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { listSkeletonChoices } = require("./skeletonChoices.js");
+const { systemConfigStorage } = require("./systemConfigStore.js");
 
 function normalizeBoolean(value, defaultValue = true) {
   if (typeof value === "boolean") {
@@ -149,23 +150,17 @@ function applyDetectedSkeletonDefaults(
 }
 
 async function readEnabledSkeletonMap(haxcms) {
-  const filePath = getEnabledSkeletonsFilePath(haxcms);
-  if (!(await fs.pathExists(filePath))) {
-    return {};
-  }
+  // the enabledSkeletons config entity (haxtheweb/issues#3467); a missing
+  // file reads as null and one that does not parse as {}, both an empty map
   try {
-    const raw = await fs.readFile(filePath, "utf8");
-    if (!raw || raw.trim() === "") {
-      return {};
-    }
-    return normalizeEnabledSkeletonMap(haxcms, JSON.parse(raw));
+    const stored = systemConfigStorage(haxcms).read("enabledSkeletons");
+    return stored === null ? {} : normalizeEnabledSkeletonMap(haxcms, stored);
   } catch {
     return {};
   }
 }
 
 async function writeEnabledSkeletonMap(haxcms, enabledSkeletons = {}) {
-  const filePath = getEnabledSkeletonsFilePath(haxcms);
   const normalized = normalizeEnabledSkeletonMap(haxcms, enabledSkeletons);
   const keys = Object.keys(normalized).sort();
   const sorted = {};
@@ -173,12 +168,11 @@ async function writeEnabledSkeletonMap(haxcms, enabledSkeletons = {}) {
     const key = keys[i];
     sorted[key] = normalized[key] !== false;
   }
-  await fs.ensureDir(path.dirname(filePath));
-  await fs.writeFile(
-    filePath,
-    `${JSON.stringify({ enabledSkeletons: sorted }, null, 2)}\n`,
-    "utf8",
-  );
+  // the same file and shape as before, now an atomic write inside the
+  // system write lock (haxtheweb/issues#3467)
+  await systemConfigStorage(haxcms).write("enabledSkeletons", {
+    enabledSkeletons: sorted,
+  });
   return sorted;
 }
 

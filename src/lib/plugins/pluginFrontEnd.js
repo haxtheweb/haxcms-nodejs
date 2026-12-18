@@ -30,9 +30,9 @@ function baseUrl(HAXCMS, req, siteName = "") {
     base += "/";
   }
   const isMultisite =
-    HAXCMS.operatingContext === "multisite" ||
-    (typeof HAXCMS.getDeploymentProfile === "function" &&
-      HAXCMS.getDeploymentProfile() === "self-hosted-multi-site");
+    typeof HAXCMS.servesMultisite === "function"
+      ? HAXCMS.servesMultisite()
+      : HAXCMS.operatingContext === "multisite";
   const name = String(siteName || "").trim();
   if (isMultisite && name !== "") {
     base += `${HAXCMS.sitesDirectory}/${encodeURIComponent(name)}/`;
