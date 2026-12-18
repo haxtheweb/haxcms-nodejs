@@ -3,7 +3,11 @@
  * (imageFraming.js) and simple-img variants (simpleImgVariants.js).
  *
  * Every write of page content makes them: saveNode, createNode, addPage
- * (items import, skeletons, the CLI) and the site:rebuild walk. A page
+ * (items import, skeletons, the CLI) and the site:rebuild walk. So does
+ * every write of a site-scope record kept as HTML (region records,
+ * JosIndexStorage.put; haxtheweb/issues#3408), and a page image framed in
+ * the page's metadata (metadata.imageFraming) is cut by saveNode and the
+ * rebuild walk (cutPageImageFraming). A page
  * written any other way would ask for files that are not there
  * (haxtheweb/issues#3439).
  *
@@ -45,13 +49,32 @@ async function cutPageImages(siteDirectory, html) {
 }
 
 /**
+ * Make the framing files the page image in a page's metadata asks for
+ * (metadata.image framed by metadata.imageFraming), inside `siteDirectory`.
+ * Best effort, like cutPageImages. Returns the locations written.
+ */
+async function cutPageImageFraming(siteDirectory, metadata) {
+  if (!siteDirectory) return [];
+  try {
+    const photos = imageFraming.framingPhotosOfPage(metadata);
+    if (!photos.length) return [];
+    return await imageFraming.cutFramingPhotos(siteDirectory, photos);
+  } catch {
+    // never fail a write over a cut
+    return [];
+  }
+}
+
+/**
  * Cut for every page in the site, reading each page's stored content.
  * Covers pages written before createNode cut, and photos copied into files/
- * by hand. Returns { pages, framings, variants }: how many pages were read
- * and the locations written.
+ * by hand, then the page images framed in metadata and the site-scope
+ * records kept as HTML under _config (region records). Returns
+ * { pages, records, framings, variants }: how many pages and records were
+ * read and the locations written.
  */
 async function rebuildPageImages(site) {
-  const result = { pages: 0, framings: [], variants: [] };
+  const result = { pages: 0, records: 0, framings: [], variants: [] };
   const items =
     site && site.manifest && Array.isArray(site.manifest.items)
       ? site.manifest.items
@@ -77,7 +100,35 @@ async function rebuildPageImages(site) {
     result.framings = result.framings.concat(written.framings);
     result.variants = result.variants.concat(written.variants);
   }
+  // page images framed in metadata
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item && item.metadata) {
+      result.framings = result.framings.concat(
+        await cutPageImageFraming(site.siteDirectory, item.metadata),
+      );
+    }
+  }
+  // site-scope records kept as HTML (region records)
+  let records = [];
+  try {
+    records = imageFraming.framingRecordFiles(site.siteDirectory) || [];
+  } catch {
+    records = [];
+  }
+  for (let i = 0; i < records.length; i++) {
+    let html = "";
+    try {
+      html = fs.readFileSync(records[i], "utf8");
+    } catch {
+      continue;
+    }
+    result.records++;
+    const written = await cutPageImages(site.siteDirectory, html);
+    result.framings = result.framings.concat(written.framings);
+    result.variants = result.variants.concat(written.variants);
+  }
   return result;
 }
 
-module.exports = { cutPageImages, rebuildPageImages };
+module.exports = { cutPageImages, cutPageImageFraming, rebuildPageImages };

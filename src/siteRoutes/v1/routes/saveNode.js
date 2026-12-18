@@ -28,7 +28,11 @@ const {
   pageDetailsSnapshot,
   pageSaveSummary,
 } = require("../../../lib/pageSaveSummary.js");
-const { cutPageImages } = require("../../../lib/pageImageCuts.js");
+const {
+  cutPageImages,
+  cutPageImageFraming,
+} = require("../../../lib/pageImageCuts.js");
+const { serializeFraming } = require("../../../lib/imageFraming.js");
 // plugin platform: page.before.save / page.after.save around the write
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
 const pluginsOn = () => process.env.HAXCMS_PLUGINS !== "off";
@@ -564,6 +568,28 @@ async function saveNode(req, res) {
             else if (page.metadata.image) {
               delete page.metadata.image;
             }
+            // how the page image is framed at each screen size, for themes
+            // that show it as a banner (page-break image-framing;
+            // haxtheweb/issues#2976): only well-formed rects are kept, and
+            // only while the page has an image. Mirrors haxcms-php saveNode.
+            // (attribute values arrive entity-encoded: decode before parsing)
+            const imageFraming =
+              page.metadata.image &&
+              typeof data["attributes"]["image-framing"] === "string"
+                ? serializeFraming(
+                    toPlainText(data["attributes"]["image-framing"]),
+                  )
+                : "";
+            if (imageFraming !== "") {
+              page.metadata.imageFraming = imageFraming;
+            } else if (
+              Object.prototype.hasOwnProperty.call(
+                page.metadata,
+                "imageFraming",
+              )
+            ) {
+              delete page.metadata.imageFraming;
+            }
             // support for defining and updating linkUrl (page redirect)
             if (
               data["attributes"]["link-url"] &&
@@ -686,6 +712,8 @@ async function saveNode(req, res) {
             // from, then written again with the new timestamp). The feeds'
             // build date is now this save's; a failed site.json write
             // leaves site.json and the generated files as they were.
+            // the page image's framing cuts, best effort like the content's
+            await cutPageImageFraming(site.siteDirectory, page.metadata);
             await site.updateNode(page, false);
             await site.writePageAlternateFormats(page, sanitizedContent);
             // stamp the site as updated and save site.json in tree order
