@@ -316,7 +316,7 @@ class JosIndexStorage extends EntityStorage {
     const content = sanitizeHTMLForStorage(
       typeof record.content === "string" ? record.content : "",
     );
-    return this.locked(scope, () => {
+    const saved = await this.locked(scope, () => {
       const items = this.readIndex(scope);
       const next = this.entry({
         id,
@@ -389,6 +389,25 @@ class JosIndexStorage extends EntityStorage {
       }
       return Object.assign({}, next, { content });
     });
+    // a site-scope record shows on the site's pages (region records), so
+    // the framing cuts and simple-img variants its content asks for are made
+    // like a page save makes them (haxtheweb/issues#3408); best effort, after
+    // the write, never failing it
+    await this.cutImages(scope, content);
+    return saved;
+  }
+
+  /** cutPageImages for a record written at site scope (the site's _config) */
+  async cutImages(scope, content) {
+    const site = this.context && this.context.site;
+    if (scope !== "site" || !site || !site.siteDirectory || !content) return;
+    try {
+      // loaded here: pageImageCuts pulls in the image tooling
+      const { cutPageImages } = require("./pageImageCuts.js");
+      await cutPageImages(site.siteDirectory, content);
+    } catch {
+      // never fail a write over a cut
+    }
   }
 
   /** @returns {object|null} the record with its content, or null */

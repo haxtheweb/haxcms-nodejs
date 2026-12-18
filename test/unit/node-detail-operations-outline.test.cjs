@@ -277,6 +277,28 @@ test("setMedia and setImage write and clear the metadata image", async () => {
   );
 });
 
+test("a new page image drops the framing made for the old one", async () => {
+  const FRAMING = '{"sm":{"x":0.12,"y":0,"w":0.763,"h":1}}';
+  const site = mkSite([
+    node("a", 0, "", 0, {
+      metadata: { image: "files/old.jpg", imageFraming: FRAMING },
+    }),
+  ]);
+  const same = await applyNodeDetailOperation(site, "a", {
+    operation: "setImage",
+    image: "files/old.jpg",
+  });
+  assert.equal(same.item.metadata.imageFraming, FRAMING, "same image keeps it");
+  const changed = await applyNodeDetailOperation(site, "a", {
+    operation: "setImage",
+    image: "files/new.jpg",
+  });
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(changed.item.metadata, "imageFraming"),
+    false,
+  );
+});
+
 test("setIcon and setRelatedItems clear their metadata on empty values", async () => {
   const site = mkSite([
     node("a", 0, "", 0, {

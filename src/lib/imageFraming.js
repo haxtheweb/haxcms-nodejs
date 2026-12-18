@@ -2,8 +2,11 @@
  * Image framing: one photo framed for each screen size
  * (haxtheweb/issues#2976).
  *
- * Elements that frame a photo (the tags in FRAMING_TAGS) are served from
- * files cut when the page is saved, under files/haxcms-managed/framing/:
+ * Elements that frame a photo (the tags in FRAMING_TAGS), in page content
+ * or in site-scope records such as regions, and a page image framed in the
+ * page's metadata (metadata.imageFraming, shown by site-active-media-banner)
+ * are served from files cut when they are saved, under
+ * files/haxcms-managed/framing/:
  *
  * - width variants of the original, for the sizes left automatic:
  *   <stem>-full-<w>w.<ext> at 600, 1200, 1920 and 2880
@@ -26,8 +29,8 @@
  * CSS fallback; one save cuts at most FRAMING_MAX_PHOTOS photos and stops
  * starting new files after FRAMING_MAX_SECONDS (the next save carries on,
  * since files already made are kept). When a framing changes, the cuts of
- * that photo no page uses any more are removed, so the folder doesn't grow
- * with every reframing.
+ * that photo nothing uses any more (no page, region record or page image)
+ * are removed, so the folder doesn't grow with every reframing.
  */
 const fs = require("fs-extra");
 const sharp = require("sharp");
@@ -151,24 +154,62 @@ function framingCutWidths(sizeId) {
 }
 
 /**
- * Every file the framed photos in this HTML are served from:
- * [{ source, location, width, sizeId?, rect? }], one entry per file.
- * Only the first FRAMING_MAX_PHOTOS photos are planned, unless `limited` is
- * false (used when listing what is in use, never for cutting).
+ * The framed photos in this HTML: [{ source, framing }], one entry per
+ * allowlisted element (FRAMING_TAGS) showing a still image under files/
  */
-function framingPlan(html, limited) {
-  const plan = [];
-  const seen = {};
-  const photos = {};
-  if (typeof html !== "string" || html.indexOf("source") === -1) return plan;
+function framingPhotosIn(html) {
+  const photos = [];
+  if (typeof html !== "string" || html.indexOf("source") === -1) return photos;
   const root = parse(html);
   root.querySelectorAll("[source]").forEach((el) => {
     const tag = (el.rawTagName || "").toLowerCase();
-    const framing = el.getAttribute("framing");
     if (!FRAMING_TAGS.includes(tag)) return;
     const mediaType = el.getAttribute("media-type");
     if (mediaType && mediaType !== "image") return;
     const source = el.getAttribute("source");
+    if (!framingSource(source)) return;
+    photos.push({ source, framing: el.getAttribute("framing") || "" });
+  });
+  return photos;
+}
+
+/**
+ * The framed page image a page's metadata asks for: [{ source, framing }]
+ * when metadata.image is a still image under files/ and metadata.imageFraming
+ * frames it by hand, else []. Themes show it in site-active-media-banner.
+ */
+function framingPhotosOfPage(metadata) {
+  if (!metadata || typeof metadata !== "object") return [];
+  const source = metadata.image;
+  const framing = serializeFraming(metadata.imageFraming);
+  if (!framingSource(source) || framing === "") return [];
+  return [{ source, framing }];
+}
+
+/** the framing value for these rects, sizes in order; "" if none */
+function serializeFraming(value) {
+  const parsed = parseFraming(value || "");
+  const ids = FRAMING_SIZES.map((s) => s.id).filter((id) => parsed[id]);
+  if (!ids.length) return "";
+  const out = {};
+  ids.forEach((id) => {
+    out[id] = parsed[id];
+  });
+  return JSON.stringify(out);
+}
+
+/**
+ * Every file these framed photos are served from:
+ * [{ source, location, width, sizeId?, rect? }], one entry per file.
+ * Only the first FRAMING_MAX_PHOTOS photos are planned, unless `limited` is
+ * false (used when listing what is in use, never for cutting).
+ */
+function framingPlanFor(list, limited) {
+  const plan = [];
+  const seen = {};
+  const photos = {};
+  (Array.isArray(list) ? list : []).forEach((entryIn) => {
+    const source = entryIn && entryIn.source;
     if (!framingSource(source)) return;
     const photo = source.split(/[?#]/)[0];
     if (!photos[photo]) {
@@ -189,7 +230,7 @@ function framingPlan(html, limited) {
     FRAMING_FULL_WIDTHS.forEach((width) => {
       add({ source, location: framingFullUrl(source, width), width });
     });
-    const custom = parseFraming(framing || "");
+    const custom = parseFraming(entryIn.framing || "");
     FRAMING_SIZES.forEach((size) => {
       const rect = custom[size.id];
       if (!rect) return;
@@ -205,6 +246,11 @@ function framingPlan(html, limited) {
     });
   });
   return plan;
+}
+
+/** every file the framed photos in this HTML are served from (framingPlanFor) */
+function framingPlan(html, limited) {
+  return framingPlanFor(framingPhotosIn(html), limited);
 }
 
 /** the image type a file's first bytes say it is: "jpg", "png", "webp", "gif" or null */
@@ -298,6 +344,57 @@ function framingPageFiles(siteDirectory) {
 }
 
 /**
+ * The HTML of the site-scope records kept as files under the site's public
+ * _config folder (region records and the like), or null when there are too
+ * many to read. They can show framed photos too (haxtheweb/issues#3408).
+ */
+function framingRecordFiles(siteDirectory) {
+  const out = [];
+  const root = resolveContainedPath(siteDirectory, "_config");
+  if (root === false || !fs.pathExistsSync(root)) return out;
+  const walk = (dir, depth) => {
+    if (depth > 4) return true;
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.isSymbolicLink() || entry.name.startsWith(".")) continue;
+      const full = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!walk(full, depth + 1)) return false;
+      } else if (entry.isFile() && entry.name.endsWith(".html")) {
+        out.push(full);
+        if (out.length > FRAMING_MAX_PAGES) return false;
+      }
+    }
+    return true;
+  };
+  return walk(root, 0) ? out : null;
+}
+
+/**
+ * The framed page images site.json asks for (framingPhotosOfPage for every
+ * item), or null when site.json can't be read
+ */
+function framingPagePhotos(siteDirectory) {
+  const file = resolveContainedPath(siteDirectory, "site.json");
+  if (file === false || !fs.pathExistsSync(file)) return [];
+  let manifest = null;
+  try {
+    manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+  const items = manifest && Array.isArray(manifest.items) ? manifest.items : [];
+  let photos = [];
+  items.forEach((item) => {
+    if (item && item.metadata) {
+      photos = photos.concat(framingPhotosOfPage(item.metadata));
+    }
+  });
+  return photos;
+}
+
+/**
  * Remove the custom cuts of the photos named by `stems` that no page in the
  * site uses any more. Only files in the framing folder whose names are cuts
  * of those photos are ever removed; width variants of the photo are kept,
@@ -309,16 +406,26 @@ function cleanFramings(siteDirectory, stems, keep) {
   const dir = resolveContainedPath(siteDirectory, FRAMING_DIR);
   if (dir === false || !fs.pathExistsSync(dir) || !stems.length) return removed;
   let pages = null;
+  let records = null;
+  let pageImages = null;
   try {
     pages = framingPageFiles(siteDirectory);
+    records = framingRecordFiles(siteDirectory);
+    pageImages = framingPagePhotos(siteDirectory);
   } catch {
     pages = null;
   }
   // can't tell what is in use: remove nothing
-  if (pages === null) return removed;
+  if (pages === null || records === null || pageImages === null) {
+    return removed;
+  }
+  pages = pages.concat(records);
   const used = {};
   (keep || []).forEach((location) => {
     used[location] = true;
+  });
+  framingPlanFor(pageImages, false).forEach((entry) => {
+    used[entry.location] = true;
   });
   for (let i = 0; i < pages.length; i++) {
     let html = "";
@@ -362,8 +469,16 @@ function cleanFramings(siteDirectory, stems, keep) {
  * written.
  */
 async function cutFramings(siteDirectory, html, options) {
+  return cutFramingPhotos(siteDirectory, framingPhotosIn(html), options);
+}
+
+/**
+ * cutFramings for a list of framed photos ([{ source, framing }]), such as
+ * a page image framed in its metadata (framingPhotosOfPage)
+ */
+async function cutFramingPhotos(siteDirectory, photos, options) {
   const written = [];
-  const plan = framingPlan(html);
+  const plan = framingPlanFor(photos);
   if (!plan.length) return written;
   const dir = resolveContainedPath(siteDirectory, FRAMING_DIR);
   if (dir === false) return written;
@@ -372,7 +487,7 @@ async function cutFramings(siteDirectory, html, options) {
       ? options.maxSeconds
       : FRAMING_MAX_SECONDS;
   const deadline = Date.now() + maxSeconds * 1000;
-  const photos = {};
+  const read = {};
   const reframed = [];
   for (let i = 0; i < plan.length; i++) {
     if (Date.now() >= deadline) break;
@@ -385,10 +500,10 @@ async function cutFramings(siteDirectory, html, options) {
     if (input === false || target === false) continue;
     if (fs.pathExistsSync(target)) continue;
     const source = framingSource(entry.source);
-    if (photos[input] === undefined) {
-      photos[input] = await framingPhoto(input, source.ext);
+    if (read[input] === undefined) {
+      read[input] = await framingPhoto(input, source.ext);
     }
-    const photo = photos[input];
+    const photo = read[input];
     if (!photo) continue;
     const W = photo.width;
     const H = photo.height;
@@ -463,6 +578,12 @@ module.exports = {
   framingCutUrl,
   framingCutWidths,
   framingPlan,
+  framingPlanFor,
+  framingPhotosIn,
+  framingPhotosOfPage,
+  framingRecordFiles,
+  serializeFraming,
   cleanFramings,
   cutFramings,
+  cutFramingPhotos,
 };

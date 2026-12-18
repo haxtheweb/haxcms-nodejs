@@ -193,10 +193,18 @@ function applyMetadataMutation(
           typeof imageValue === "string" && imageValue !== ""
             ? sanitizeURLValue(imageValue, "")
             : "";
+        const before = page.metadata.image;
         if (typeof cleanImage === "string" && cleanImage.trim() !== "") {
           page.metadata.image = cleanImage;
         } else {
           delete page.metadata.image;
+        }
+        // a framing belongs to the image it framed (haxtheweb/issues#2976)
+        if (
+          page.metadata.image !== before &&
+          Object.prototype.hasOwnProperty.call(page.metadata, "imageFraming")
+        ) {
+          delete page.metadata.imageFraming;
         }
       }
       break;
