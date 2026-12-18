@@ -30,6 +30,14 @@ const JSONOutlineSchema = require("./JSONOutlineSchema.js");
  *   naming the current fingerprint in either state means no rebuild. A
  *   rebuild that fails is not retried until the fingerprint changes, so a
  *   broken template can never put a site into a rebuild loop.
+ * - The stamp also lists the last APPLIED_KEEP fingerprints the site was
+ *   refreshed for (`applied`, newest first), and any of them counts as
+ *   current. Two servers with different HAXcms builds can share one config
+ *   folder (a rolling deploy, nodes on mixed versions); without the list each
+ *   would see the other's stamp as stale and rebuild on every request that
+ *   alternated between them. With it each build refreshes a site once. A
+ *   build the site already had (a rollback) does not refresh it again on
+ *   load; a full rebuild (saving the site's settings) still does.
  * - No stamp, no rebuild: when the stamp cannot be written (no config
  *   directory, unwritable folder, unusable UUID) the site is left as it is,
  *   because without the stamp every load would rebuild again.
@@ -43,6 +51,9 @@ const STATES = ["started", "done"];
 // part of every fingerprint; bump by hand only when the rebuild changes in a
 // way neither the version, the templates nor managedFiles.js shows
 const STAMP_REVISION = 1;
+// how many fingerprints a stamp remembers as applied
+const APPLIED_KEEP = 8;
+const FINGERPRINT_PATTERN = /^[A-Za-z0-9]{1,128}$/;
 
 /**
  * Where a site's stamp lives, or null when the UUID cannot be used.
@@ -76,6 +87,7 @@ function readRecord(configDirectory, siteUuid) {
         fingerprint: data.fingerprint,
         state: data.state,
         at: typeof data.at === "string" ? data.at : "",
+        applied: appliedList(data.fingerprint, data.applied),
       };
     }
   } catch {
@@ -84,9 +96,31 @@ function readRecord(configDirectory, siteUuid) {
   return null;
 }
 
+// the fingerprints a stamp counts as applied: this one first, then the
+// earlier ones it lists, without repeats, at most APPLIED_KEEP
+function appliedList(fingerprint, earlier) {
+  const list = [];
+  const add = (value) => {
+    if (
+      typeof value === "string" &&
+      FINGERPRINT_PATTERN.test(value) &&
+      !list.includes(value) &&
+      list.length < APPLIED_KEEP
+    ) {
+      list.push(value);
+    }
+  };
+  add(fingerprint);
+  if (Array.isArray(earlier)) {
+    earlier.forEach(add);
+  }
+  return list;
+}
+
 /**
  * Write the stamp. Answers true when it is on disk, false when it could not
- * be written (the caller must then not rebuild).
+ * be written (the caller must then not rebuild). The fingerprints the stored
+ * stamp lists as applied are kept, this one first.
  */
 function writeRecord(configDirectory, siteUuid, fingerprint, state, now) {
   const file = recordPath(configDirectory, siteUuid);
@@ -94,12 +128,20 @@ function writeRecord(configDirectory, siteUuid, fingerprint, state, now) {
     return false;
   }
   const at = (now instanceof Date ? now : new Date()).toISOString();
+  const previous = readRecord(configDirectory, siteUuid);
+  const applied = appliedList(fingerprint, previous ? previous.applied : []);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     JSONOutlineSchema.writeFileAtomic(
       file,
       JSON.stringify(
-        { version: 1, fingerprint: fingerprint, state: state, at: at },
+        {
+          version: 1,
+          fingerprint: fingerprint,
+          state: state,
+          at: at,
+          applied: applied,
+        },
         null,
         2,
       ),
@@ -111,12 +153,19 @@ function writeRecord(configDirectory, siteUuid, fingerprint, state, now) {
 }
 
 /**
- * Whether a stamp means the site is current for this fingerprint. A
+ * Whether a stamp means the site is current for this fingerprint: it is the
+ * stamp's fingerprint, or one the site was already refreshed for. A
  * "started" stamp counts: that refresh either finished without stamping
  * "done" or failed, and neither is retried for the same fingerprint.
  */
 function isCurrent(record, fingerprint) {
-  return !!(record && fingerprint && record.fingerprint === fingerprint);
+  if (!record || !fingerprint) {
+    return false;
+  }
+  return (
+    record.fingerprint === fingerprint ||
+    (Array.isArray(record.applied) && record.applied.includes(fingerprint))
+  );
 }
 
 /**
@@ -189,6 +238,7 @@ module.exports = {
   FILE_NAME,
   SITE_UUID_PATTERN,
   STAMP_REVISION,
+  APPLIED_KEEP,
   recordPath,
   readRecord,
   writeRecord,

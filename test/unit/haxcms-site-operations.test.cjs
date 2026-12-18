@@ -2366,14 +2366,16 @@ test("maybeRefreshManagedFiles refreshes a site with no stamp once, then never a
 test("loadSite refreshes a site whose stamp names another fingerprint", async () => {
   const site = await HAXCMS.createSite("unit-stamp-old");
   const buildPath = path.join(site.siteDirectory, "build.js");
-  assert.equal(
-    managedFilesStamp.writeRecord(
-      HAXCMS.configDirectory,
-      site.manifest.id,
-      "0".repeat(64),
-      "done",
-    ),
-    true,
+  // the site as an older build left it: a stamp that has never seen this
+  // build's fingerprint (createSite stamped the current one, so replace it)
+  fs.writeFileSync(
+    managedFilesStamp.recordPath(HAXCMS.configDirectory, site.manifest.id),
+    JSON.stringify({
+      version: 1,
+      fingerprint: "0".repeat(64),
+      state: "done",
+      applied: ["0".repeat(64)],
+    }),
   );
   fs.writeFileSync(buildPath, "// stale managed file\n");
   clearManagedFilesCurrentCache();
@@ -2405,12 +2407,16 @@ test("a failed refresh is stamped started and not retried for the same fingerpri
   };
   // new objects each time, built from disk, so only the stamp can stop a retry
   const first = await HAXCMS.loadSite("unit-stamp-fail");
-  // loadSite already refreshed it (real rebuild); make the stamp stale again
-  managedFilesStamp.writeRecord(
-    HAXCMS.configDirectory,
-    site.manifest.id,
-    "1".repeat(64),
-    "done",
+  // loadSite already refreshed it (real rebuild); make the stamp stale
+  // again: one that has never seen this build's fingerprint
+  fs.writeFileSync(
+    managedFilesStamp.recordPath(HAXCMS.configDirectory, site.manifest.id),
+    JSON.stringify({
+      version: 1,
+      fingerprint: "1".repeat(64),
+      state: "done",
+      applied: ["1".repeat(64)],
+    }),
   );
   clearManagedFilesCurrentCache();
   const a = new HAXCMSSite();

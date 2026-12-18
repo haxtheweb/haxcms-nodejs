@@ -58,6 +58,65 @@ test("writeRecord and readRecord round trip; bad records read as none", (t) => {
   assert.equal(stamp.readRecord(cfg, SITE_ID), null);
 });
 
+test("two builds sharing one config folder refresh a site once each, not on every alternation", (t) => {
+  const cfg = tempDir(t, "haxcms-stamp-");
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  // what maybeRefreshManagedFiles does on load: rebuild only when not current
+  let rebuilds = 0;
+  const load = (fingerprint) => {
+    if (!stamp.isCurrent(stamp.readRecord(cfg, SITE_ID), fingerprint)) {
+      assert.equal(
+        stamp.writeRecord(cfg, SITE_ID, fingerprint, "started"),
+        true,
+      );
+      rebuilds++;
+      stamp.writeRecord(cfg, SITE_ID, fingerprint, "done");
+    }
+  };
+  for (let i = 0; i < 10; i++) {
+    load(i % 2 === 0 ? a : b);
+  }
+  assert.equal(rebuilds, 2);
+  const rec = stamp.readRecord(cfg, SITE_ID);
+  assert.deepEqual(rec.applied, [b, a]);
+});
+
+test("a stamp remembers the last APPLIED_KEEP fingerprints, newest first", (t) => {
+  const cfg = tempDir(t, "haxcms-stamp-");
+  const fps = Array.from({ length: stamp.APPLIED_KEEP + 2 }, (_, i) =>
+    String(i).repeat(8),
+  );
+  fps.forEach((fp) => stamp.writeRecord(cfg, SITE_ID, fp, "done"));
+  const rec = stamp.readRecord(cfg, SITE_ID);
+  assert.equal(rec.applied.length, stamp.APPLIED_KEEP);
+  assert.equal(rec.applied[0], fps[fps.length - 1]);
+  assert.ok(!stamp.isCurrent(rec, fps[0]), "the oldest has fallen off");
+  assert.ok(stamp.isCurrent(rec, fps[2]));
+});
+
+test("a stamp written before the applied list still reads; junk in the list is dropped", (t) => {
+  const cfg = tempDir(t, "haxcms-stamp-");
+  fs.mkdirSync(path.dirname(stamp.recordPath(cfg, SITE_ID)), {
+    recursive: true,
+  });
+  fs.writeFileSync(
+    stamp.recordPath(cfg, SITE_ID),
+    JSON.stringify({ version: 1, fingerprint: "abc", state: "done" }),
+  );
+  assert.deepEqual(stamp.readRecord(cfg, SITE_ID).applied, ["abc"]);
+  fs.writeFileSync(
+    stamp.recordPath(cfg, SITE_ID),
+    JSON.stringify({
+      version: 1,
+      fingerprint: "abc",
+      state: "done",
+      applied: ["abc", "../x", 7, "def", "def"],
+    }),
+  );
+  assert.deepEqual(stamp.readRecord(cfg, SITE_ID).applied, ["abc", "def"]);
+});
+
 test("computeFingerprint is stable and changes with templates, version and code", (t) => {
   const dir = tempDir(t, "haxcms-stamp-bp-");
   fs.writeFileSync(path.join(dir, "a.txt"), "one");
