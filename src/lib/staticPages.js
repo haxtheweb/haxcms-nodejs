@@ -862,9 +862,7 @@ function drawnShadowRoots(html) {
       let keep = true;
       if (isRoot) {
         // the element's opening tag ends right before its shadow root
-        const before = html
-          .substring(Math.max(0, next - 4096), next)
-          .replace(/\s+$/, "");
+        const before = html.substring(Math.max(0, next - 4096), next).trimEnd();
         const hostStart = before.lastIndexOf("<");
         const host =
           before.endsWith(">") && hostStart !== -1

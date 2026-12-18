@@ -2593,7 +2593,7 @@ class HAXCMSSite {
     const base = this.getLLMSBaseURL(domain);
     // no trailing "/": the paths below start with one
     const server = /^https?:\/\/[^/\s]+/i.test(base)
-      ? base.replace(/\/+$/, "")
+      ? trimTrailingSlashes(base)
       : ".";
     const text = (description) => ({
       description,
