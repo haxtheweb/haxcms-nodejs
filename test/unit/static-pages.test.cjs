@@ -73,6 +73,9 @@ const {
   validStaticCdn,
   STATIC_HOST_LIVE_ONLY,
   WEBMCP_FILE,
+  OPENAPI_FILE,
+  MAX_PAGE_BYTES,
+  capDrawnWeight,
   lightPageTitle,
   remixTerms,
   renderStaticPages,
@@ -796,12 +799,25 @@ test("llms.txt is the static-host copy: no x/api routes", async () => {
   const pages = await renderStaticPages(site);
   const llms = byPath(pages, "llms.txt");
   assert.ok(llms, "llms.txt is returned");
-  // after it only the WebMCP script and the discovery catalog
+  // after it the WebMCP script, the discovery catalog, the description of
+  // the site's files and the API catalog that names it
   assert.deepEqual(
     pages.slice(pages.indexOf(llms) + 1).map((page) => page.path),
-    [WEBMCP_FILE, ".well-known/ard.json"],
+    [
+      WEBMCP_FILE,
+      ".well-known/ard.json",
+      OPENAPI_FILE,
+      ".well-known/api-catalog",
+    ],
   );
   assert.equal(llms.html.indexOf("x/api"), -1);
+  assert.ok(
+    llms.html.indexOf(
+      "- [openapi.json](https://org.github.io/static-site/openapi.json): ",
+    ) !== -1,
+  );
+  // the live copy has routes, so it lists no static description
+  assert.equal(site.getLLMSTxt("").indexOf("openapi.json"), -1);
   assert.ok(
     llms.html.indexOf("https://org.github.io/static-site/llms-full.txt") !== -1,
   );
@@ -1945,7 +1961,17 @@ test("the static discovery catalog lists the site's skills, never x/api", async 
       ard.host.documentationUrl,
       "https://org.github.io/static-site/llms.txt",
     );
-    assert.ok(ard.entries.length > 0);
+    assert.ok(ard.entries.length > 1);
+    // first the description of the site's files, a document the copy ships
+    const files = ard.entries.shift();
+    assert.equal(
+      files.identifier,
+      "urn:air:org.github.io:api:static-site.site",
+    );
+    assert.equal(files.type, "application/vnd.oai.openapi+json");
+    assert.equal(files.url, "https://org.github.io/static-site/openapi.json");
+    assert.deepEqual(files.auth, { status: "none" });
+    assert.ok(byPath(pages, OPENAPI_FILE));
     for (const entry of ard.entries) {
       assert.match(
         entry.identifier,
@@ -2286,4 +2312,313 @@ test("a remixed site's pages carry its attribution notice, in footerPrimary or b
     byPath(none, "about/index.html").html.indexOf("data-haxcms-attribution"),
     -1,
   );
+});
+
+// haxtheweb/issues#3550: the files a static copy ships are its readable
+// data; openapi.json says how to read them
+test("openapi.json describes the files a static copy ships, and only those", async () => {
+  const pages = await renderStaticPages(site);
+  const doc = JSON.parse(byPath(pages, OPENAPI_FILE).html);
+  assert.equal(doc.openapi, "3.1.0");
+  assert.deepEqual(doc.servers, [
+    {
+      url: "https://org.github.io/static-site",
+      description: "The published site",
+    },
+  ]);
+  assert.deepEqual(Object.keys(doc.paths), [
+    "/site.json",
+    "/{slug}.md",
+    "/llms.txt",
+    "/llms-full.txt",
+    "/lunrSearchIndex.json",
+  ]);
+  const ids = [];
+  for (const route of Object.keys(doc.paths)) {
+    // files are read, never written
+    assert.deepEqual(Object.keys(doc.paths[route]), ["get"]);
+    const get = doc.paths[route].get;
+    ids.push(get.operationId);
+    assert.deepEqual(get.security, []);
+    assert.ok(get.responses["200"]);
+    // a missing file is the host's own page, said as it is
+    assert.deepEqual(Object.keys(get.responses["404"].content), ["text/html"]);
+  }
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(JSON.stringify(doc).indexOf("x/api"), -1);
+  // every $ref resolves
+  const refs = JSON.stringify(doc).match(/#\/components\/schemas\/\w+/g);
+  for (const ref of refs) {
+    assert.ok(doc.components.schemas[ref.split("/").pop()], ref);
+  }
+  // the outline it describes is the one the site has
+  const outline = doc.components.schemas.SiteOutline;
+  for (const key of outline.required) {
+    assert.ok(key in site.manifest, key);
+  }
+  // each page that has a markdown copy is at the described address
+  const about = pages.find((page) => page.path === "about.md");
+  if (about) {
+    assert.ok(doc.paths["/{slug}.md"]);
+  }
+  // the API catalog names it and the guide, with absolute addresses
+  const catalog = JSON.parse(byPath(pages, ".well-known/api-catalog").html);
+  assert.deepEqual(catalog, {
+    linkset: [
+      {
+        anchor: "https://org.github.io/static-site/",
+        "service-desc": [
+          {
+            href: "https://org.github.io/static-site/openapi.json",
+            type: "application/vnd.oai.openapi+json",
+            title: "The files an agent can read on this site",
+          },
+        ],
+        "service-doc": [
+          {
+            href: "https://org.github.io/static-site/llms.txt",
+            type: "text/plain",
+          },
+        ],
+      },
+    ],
+  });
+  // every page links it from its head
+  for (const page of pages.filter((p) => p.path.endsWith("index.html"))) {
+    assert.ok(
+      page.html.indexOf(
+        '<link rel="service-desc" type="application/vnd.oai.openapi+json" href="/static-site/openapi.json" />',
+      ) !== -1,
+      page.path,
+    );
+  }
+});
+
+test("without an address openapi.json is relative and there is no API catalog", async () => {
+  const before = site.manifest.metadata.site.domain;
+  site.manifest.metadata.site.domain = "";
+  try {
+    const pages = await renderStaticPages(site);
+    const doc = JSON.parse(byPath(pages, OPENAPI_FILE).html);
+    assert.equal(doc.servers[0].url, ".");
+    assert.equal(byPath(pages, ".well-known/api-catalog"), undefined);
+    assert.ok(
+      byPath(pages, "index.html").html.indexOf(
+        'rel="service-desc" type="application/vnd.oai.openapi+json" href="./openapi.json"',
+      ) !== -1,
+    );
+  } finally {
+    site.manifest.metadata.site.domain = before;
+  }
+});
+
+test("a site's own openapi.json is never replaced, and nothing points at one", async () => {
+  const own = path.join(site.siteDirectory, OPENAPI_FILE);
+  fs.writeFileSync(own, '{"openapi":"3.1.0"}\n');
+  try {
+    const pages = await renderStaticPages(site);
+    assert.equal(byPath(pages, OPENAPI_FILE), undefined);
+    assert.equal(byPath(pages, ".well-known/api-catalog"), undefined);
+    assert.equal(
+      byPath(pages, "index.html").html.indexOf('rel="service-desc"'),
+      -1,
+    );
+    assert.equal(byPath(pages, "llms.txt").html.indexOf("openapi.json"), -1);
+    const ard = byPath(pages, ".well-known/ard.json");
+    if (ard) {
+      assert.equal(ard.html.indexOf("openapi"), -1);
+    }
+  } finally {
+    fs.removeSync(own);
+  }
+});
+
+test("a private site has no openapi.json or API catalog", () => {
+  const settings = site.manifest.metadata.site.settings;
+  site.manifest.metadata.site.settings = Object.assign({}, settings, {
+    private: true,
+  });
+  try {
+    assert.equal(site.getStaticOpenApi("https://example.com/"), "");
+    assert.equal(site.getStaticApiCatalog("https://example.com/"), "");
+  } finally {
+    site.manifest.metadata.site.settings = settings;
+  }
+  assert.equal(site.getStaticApiCatalog("/relative/"), "");
+});
+
+test("getStaticOpenApi and getStaticApiCatalog write the same bytes as haxcms-php", () => {
+  const crypto = require("node:crypto");
+  const { HAXCMSSite } = require("../../src/lib/HAXCMS.js");
+  const twin = Object.create(HAXCMSSite.prototype);
+  twin.name = "metasite";
+  twin.manifest = {
+    title: "Meta Test Site",
+    metadata: { site: { name: "metasite", settings: { private: false } } },
+  };
+  const hash = (text) => crypto.createHash("sha256").update(text).digest("hex");
+  // the same two numbers are in haxcms-php's HAXCMSSiteMetadataTest
+  assert.equal(
+    hash(twin.getStaticOpenApi("https://meta.example.com/sites/meta/")),
+    "fb2364b3d23db33a0e1bb10b380f76c4c7154503be5b7e01cfeb4a4c96935fa5",
+  );
+  assert.equal(
+    hash(twin.getStaticApiCatalog("https://meta.example.com/sites/meta/")),
+    "a10eec8cc2627ff1edf92ca8fe82258ba4343cabccf82a609e26fc35d63d98ee",
+  );
+});
+
+// one element drawn many times carries its stylesheet in every copy
+function drawnCopies(tag, count, bytes) {
+  let out = "";
+  for (let i = 0; i < count; i++) {
+    out +=
+      "<" +
+      tag +
+      ' n="' +
+      i +
+      '"><template shadowrootmode="open"><style>' +
+      "a".repeat(bytes) +
+      "</style><slot></slot></template>copy " +
+      i +
+      "</" +
+      tag +
+      ">";
+  }
+  return out;
+}
+
+test("capDrawnWeight leaves a page within the cap as it is", () => {
+  const page = "<body>" + drawnCopies("x-card", 40, 100) + "</body>";
+  assert.equal(capDrawnWeight(page, MAX_PAGE_BYTES), page);
+  assert.equal(capDrawnWeight(page, 0), page);
+  assert.equal(capDrawnWeight(null, 10), null);
+  assert.equal(MAX_PAGE_BYTES, 768 * 1024);
+});
+
+test("capDrawnWeight keeps the first copies of a repeated element drawn", () => {
+  const theme =
+    '<x-theme data-haxcms-ssr="item-1"><template shadowrootmode="open"><style>' +
+    "t".repeat(20000) +
+    "</style><slot></slot></template>";
+  const once =
+    '<x-once><template shadowrootmode="open"><b>once</b></template></x-once>';
+  const page =
+    "<body>" +
+    theme +
+    once +
+    drawnCopies("x-card", 40, 5000) +
+    "</x-theme></body>";
+  const capped = capDrawnWeight(page, 120000);
+  assert.ok(Buffer.byteLength(capped) <= 120000);
+  // 16 copies fit: those stay drawn, the rest keep tag, attributes and text
+  assert.equal(capped.split("<style>" + "a".repeat(5000)).length - 1, 16);
+  for (let i = 0; i < 40; i++) {
+    assert.ok(capped.indexOf('<x-card n="' + i + '">') !== -1);
+    assert.ok(capped.indexOf("copy " + i + "</x-card>") !== -1);
+  }
+  assert.ok(capped.indexOf('<x-card n="16">copy 16</x-card>') !== -1);
+  // the theme's own root and an element drawn once are untouched
+  assert.ok(capped.indexOf(theme) !== -1);
+  assert.ok(capped.indexOf(once) !== -1);
+  // a tighter cap keeps fewer
+  const tight = capDrawnWeight(page, 60000);
+  assert.ok(Buffer.byteLength(tight) <= 60000);
+  assert.equal(tight.split("<style>" + "a".repeat(5000)).length - 1, 4);
+  assert.ok(tight.indexOf(once) !== -1);
+});
+
+test("capDrawnWeight takes the largest roots when one copy of each is still too much", () => {
+  const big =
+    '<x-big><template shadowrootmode="open"><style>' +
+    "b".repeat(50000) +
+    '</style><x-inner><template shadowrootmode="open">in</template></x-inner></template>big</x-big>';
+  const small =
+    '<x-small><template shadowrootmode="open"><i>s</i></template>small</x-small>';
+  const theme =
+    '<x-theme data-haxcms-ssr="item-1"><template shadowrootmode="open"><style>' +
+    "t".repeat(70000) +
+    "</style></template>";
+  const page = "<body>" + theme + big + small + "</x-theme></body>";
+  const capped = capDrawnWeight(page, 80000);
+  assert.ok(capped.indexOf("<x-big>big</x-big>") !== -1);
+  assert.ok(capped.indexOf(small) !== -1);
+  // the theme's root is never taken, even when the page can't fit without it
+  const stuck = capDrawnWeight(page, 65536);
+  assert.ok(stuck.indexOf(theme) !== -1);
+  assert.ok(stuck.indexOf("<x-small>small</x-small>") !== -1);
+  // templates that are not shadow roots, or not first in their element, stay
+  const plain =
+    "<body><x-a><template><p>" +
+    "p".repeat(70000) +
+    '</p></template></x-a><x-b>text<template shadowrootmode="open">' +
+    "q".repeat(70000) +
+    "</template></x-b></body>";
+  assert.equal(capDrawnWeight(plain, 65536), plain);
+});
+
+test("a drawn page over the cap is written within it; text and theme stay", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const heavy = drawnCopies("x-card", 60, 4000);
+    const draw = {
+      renderShell: async ({ content }) => ({
+        shadow: SHADOW,
+        content: content + heavy,
+      }),
+    };
+    const full = byPath(
+      await renderStaticPages(site, Object.assign({ maxPageBytes: 0 }, draw)),
+      "about/index.html",
+    ).html;
+    assert.equal(full.split("<style>" + "a".repeat(4000)).length - 1, 60);
+    const cap = Math.max(65536, Buffer.byteLength(full) - 100000);
+    const capped = byPath(
+      await renderStaticPages(site, Object.assign({ maxPageBytes: cap }, draw)),
+      "about/index.html",
+    ).html;
+    assert.ok(Buffer.byteLength(capped) <= cap);
+    assert.ok(capped.split("<style>" + "a".repeat(4000)).length - 1 < 60);
+    assert.ok(capped.indexOf("copy 59</x-card>") !== -1);
+    assert.ok(capped.indexOf(DRAWN) !== -1);
+    assert.ok(capped.indexOf("We publish things.</p>") !== -1);
+    // the default cap leaves this page alone
+    const usual = byPath(
+      await renderStaticPages(site, draw),
+      "about/index.html",
+    ).html;
+    assert.equal(usual, full);
+  });
+});
+
+test("a drawn theme whose h1 can't be copied gets the page title as light DOM", async () => {
+  await withTheme("clean-one", {}, async () => {
+    // SHADOW draws no site-active-title in its own root
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => SHADOW,
+    });
+    const about = byPath(pages, "about/index.html").html;
+    const light = about.substring(
+      about.lastIndexOf("</template>"),
+      about.indexOf("</clean-one>"),
+    );
+    assert.equal(light.split("<h1").length - 1, 1);
+    assert.ok(
+      /<h1 slot="haxcms-page-title" data-haxcms-page-title>[^<]+<\/h1>/.test(
+        light,
+      ),
+    );
+    assert.ok(
+      light.indexOf("We publish things.</p>") <
+        light.indexOf("data-haxcms-page-title"),
+    );
+    // a page whose content has its own h1 gets no second one
+    const own = await renderStaticPages(site, {
+      renderShell: async ({ content }) => ({
+        shadow: SHADOW,
+        content: "<h1>Mine</h1>" + content,
+      }),
+    });
+    const aboutOwn = byPath(own, "about/index.html").html;
+    assert.equal(aboutOwn.indexOf("data-haxcms-page-title"), -1);
+  });
 });
