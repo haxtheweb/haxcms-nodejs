@@ -833,6 +833,61 @@ describe("saveSeoSettings", () => {
     ]);
   });
 
+  test("seo.keywords and seo.mcp are normalized; empty removes them (#3550)", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    let res = stubRes();
+    await saveSeoSettings(
+      siteReq({
+        site: { name: "demo" },
+        seo: {
+          keywords: "HAX, web components,  <b>oer</b> , hax, " + "x".repeat(65),
+          mcp: "https://mcp.hax.cloud/mcp\nhttp://insecure.example/mcp\njavascript:alert(1)\nhttps://mcp.hax.cloud/mcp",
+        },
+      }),
+      res,
+    );
+    assert.equal(res.body.status, 200);
+    assert.deepEqual(site.manifest.metadata.site.keywords, [
+      "HAX",
+      "web components",
+      "boer/b",
+    ]);
+    // https only, deduplicated
+    assert.deepEqual(site.manifest.metadata.site.mcp, [
+      "https://mcp.hax.cloud/mcp",
+    ]);
+    // the manifest.* keys work too, and empty lists remove them
+    res = stubRes();
+    await saveSeoSettings(
+      siteReq({
+        site: { name: "demo" },
+        manifest: {
+          seo: {
+            "manifest.metadata.site.keywords": "",
+            "manifest.metadata.site.mcp": [],
+          },
+        },
+      }),
+      res,
+    );
+    assert.equal(res.body.status, 200);
+    assert.equal("keywords" in site.manifest.metadata.site, false);
+    assert.equal("mcp" in site.manifest.metadata.site, false);
+    // a save that sends neither leaves them alone
+    site.manifest.metadata.site.keywords = ["HAX"];
+    site.manifest.metadata.site.mcp = ["https://mcp.hax.cloud/mcp"];
+    res = stubRes();
+    await saveSeoSettings(
+      siteReq({ site: { name: "demo" }, seo: { lang: "en" } }),
+      res,
+    );
+    assert.deepEqual(site.manifest.metadata.site.keywords, ["HAX"]);
+    assert.deepEqual(site.manifest.metadata.site.mcp, [
+      "https://mcp.hax.cloud/mcp",
+    ]);
+  });
+
   test("legacy manifest.* keys still write fields", async (t) => {
     const site = makeFakeSite();
     mockSiteAuth(t, site);

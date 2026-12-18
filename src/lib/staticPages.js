@@ -60,6 +60,23 @@
 //   own shadow root gets a text copy of it as light DOM, in a slot no theme
 //   has (lightPageTitle): a reader that skips shadow roots finds the h1,
 //   while browsers render nothing new and assistive technology meets one h1
+// - the files a static copy ships are its readable data, and openapi.json
+//   says how to read them (getStaticOpenApi: site.json, each page's
+//   markdown, llms.txt, llms-full.txt, the search index; GET only, no
+//   routes; haxtheweb/issues#3550). The static .well-known/api-catalog and ard.json point at it,
+//   llms.txt lists it and every page links it (rel="service-desc"). A site's
+//   own openapi.json is never replaced, and then nothing points at one.
+// - the MCP servers a site lists for agents (metadata.site.mcp, an opt in;
+//   siteDiscovery.js) get their server cards in .well-known/mcp/, never over
+//   a card the site placed itself; ard.json and llms.txt list them
+// - a drawn page stays under a size cap (options.maxPageBytes, 768 KiB by
+//   default; capDrawnWeight): a server-drawn element carries its whole
+//   stylesheet in every copy, so a page with many of one element grew past
+//   a megabyte. Over the cap, the copies of an element after the first few
+//   are written without their declarative shadow root (the element draws
+//   itself when its code loads, as it did before pages were drawn), then
+//   the largest remaining ones, until the page fits. The theme's own shadow
+//   root, light DOM and every word of the page's text stay.
 // - the search page the search form opens (x/displays/search) is published
 //   as a page too, so it answers 200 on a static host
 // - the home page says where the site lives (<meta name="haxcms-base-path">,
@@ -122,8 +139,8 @@ const HTML_ALTERNATE_LINK =
 // have: llms.txt links x/api/v1/site/export/html (renderStaticPages returns
 // a static llms.txt), and .well-known/api-catalog advertises the x/api
 // OpenAPI documents (a static host has no API, so it ships none).
-// .well-known/ard.json lists the x/api OpenAPI document too (renderStaticPages
-// returns a static copy without it).
+// .well-known/ard.json lists the x/api OpenAPI document too. renderStaticPages
+// returns static copies of both that describe the files instead.
 const STATIC_HOST_LIVE_ONLY = Object.freeze([
   "llms.txt",
   ".well-known/api-catalog",
@@ -134,6 +151,14 @@ const STATIC_HOST_LIVE_ONLY = Object.freeze([
 const WEBMCP_FILE = "haxcms-webmcp.js";
 const WEBMCP_SOURCE = path.join(__dirname, "shared", WEBMCP_FILE);
 const WEBMCP_CONFIG = "/* haxcms-webmcp-config */ {}";
+// the static copy's description of its readable files
+const OPENAPI_FILE = "openapi.json";
+// a drawn page's size cap, and the least a caller may set it to
+const MAX_PAGE_BYTES = 768 * 1024;
+const MIN_PAGE_BYTES = 64 * 1024;
+// how many copies of one element keep their drawn shadow root, tried in
+// turn until the page fits
+const DRAWN_COPIES = Object.freeze([16, 8, 4, 2, 1]);
 // the front end's search route; the search_site form opens it
 const SEARCH_ROUTE = "x/displays/search";
 // where remix_site opens a copy of the site: HAXcms in the browser, which
@@ -808,6 +833,152 @@ function paintsWhole(markup) {
   );
 }
 
+/**
+ * Every declarative shadow root in a page, outermost first in document
+ * order: { start, end, tag, keep } where start..end is the whole
+ * <template shadowrootmode>…</template>, tag is the element it belongs to
+ * ("" when the template is not the first thing in its element), and keep is
+ * true for a root that is never taken out (the drawn theme's own, marked
+ * data-haxcms-ssr, and any whose element can't be told). A template that is
+ * never closed ends the list.
+ * @param {string} html
+ * @returns {Array<{start:number,end:number,tag:string,keep:boolean}>}
+ */
+function drawnShadowRoots(html) {
+  const lower = html.toLowerCase();
+  const roots = [];
+  const open = [];
+  let at = 0;
+  for (;;) {
+    const next = lower.indexOf("<template", at);
+    const close = lower.indexOf("</template>", at);
+    if (close === -1) {
+      return roots;
+    }
+    if (next !== -1 && next < close) {
+      const tagEnd = lower.indexOf(">", next);
+      if (tagEnd === -1) {
+        return roots;
+      }
+      const isRoot = SHADOW_ROOT_MODE.test(html.substring(next, tagEnd + 1));
+      let tag = "";
+      let keep = true;
+      if (isRoot) {
+        // the element's opening tag ends right before its shadow root
+        const before = html.substring(Math.max(0, next - 4096), next).trimEnd();
+        const hostStart = before.lastIndexOf("<");
+        const host =
+          before.endsWith(">") && hostStart !== -1
+            ? before.substring(hostStart)
+            : "";
+        const name = /^<([a-z][a-z0-9._]*-[a-z0-9._-]*)[\s>]/.exec(host);
+        if (name) {
+          tag = name[1];
+          keep = /\sdata-haxcms-ssr[\s=>]/.test(host);
+        }
+      }
+      open.push({ start: next, end: -1, tag, keep, isRoot });
+      at = tagEnd + 1;
+    } else {
+      const root = open.pop();
+      at = close + "</template>".length;
+      if (root && root.isRoot) {
+        root.end = at;
+        roots.push(root);
+      }
+    }
+  }
+}
+
+/**
+ * A drawn page within a size cap (haxtheweb/issues#3550). Lit SSR writes an
+ * element's whole stylesheet into every copy's declarative shadow root, so
+ * a page that repeats an element carries that sheet once per copy. When the
+ * page is over maxBytes, shadow roots are taken out until it fits: first the
+ * copies of each element after the first 16, then 8, 4, 2 and 1, counted in
+ * document order; then, largest first, whatever else may go. An element left
+ * without its shadow root keeps its tag, attributes and light DOM, and draws
+ * itself when its code loads. The theme's own root (data-haxcms-ssr) and
+ * everything outside shadow roots are never touched, so the page's text is
+ * all still there. A page already within the cap comes back as it is.
+ * @param {string} html
+ * @param {number} maxBytes
+ * @returns {string}
+ */
+function capDrawnWeight(html, maxBytes) {
+  if (typeof html !== "string" || !(maxBytes > 0)) {
+    return html;
+  }
+  const size = Buffer.byteLength(html, "utf8");
+  if (size <= maxBytes) {
+    return html;
+  }
+  const roots = drawnShadowRoots(html)
+    .filter((root) => !root.keep)
+    .sort((a, b) => a.start - b.start);
+  if (roots.length === 0) {
+    return html;
+  }
+  // the outermost of the roots picked: one inside another goes with it
+  const outermost = (picked) => {
+    const out = [];
+    let until = -1;
+    for (const root of picked) {
+      if (root.start >= until) {
+        out.push(root);
+        until = root.end;
+      }
+    }
+    return out;
+  };
+  const saved = (picked) =>
+    picked.reduce((sum, root) => sum + (root.end - root.start), 0);
+  let drop = [];
+  for (const copies of DRAWN_COPIES) {
+    const seen = new Map();
+    const picked = [];
+    for (const root of roots) {
+      const count = (seen.get(root.tag) || 0) + 1;
+      seen.set(root.tag, count);
+      if (count > copies) {
+        picked.push(root);
+      }
+    }
+    drop = outermost(picked);
+    // characters, never more than the bytes they take: the page ends up at
+    // or under what is counted here
+    if (size - saved(drop) <= maxBytes) {
+      break;
+    }
+  }
+  if (size - saved(drop) > maxBytes) {
+    // still over with one copy of each: the largest of the rest go too
+    const dropped = (root) =>
+      drop.some((other) => other.start <= root.start && other.end >= root.end);
+    const rest = outermost(roots.filter((root) => !dropped(root))).sort(
+      (a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start,
+    );
+    for (const root of rest) {
+      if (size - saved(drop) <= maxBytes) {
+        break;
+      }
+      drop = outermost(
+        drop
+          .filter((other) => other.start < root.start || other.end > root.end)
+          .concat(root)
+          .sort((a, b) => a.start - b.start),
+      );
+    }
+  }
+  let out = "";
+  let at = 0;
+  for (const root of drop) {
+    out += html.substring(at, root.start);
+    at = root.end;
+  }
+  return out + html.substring(at);
+}
+
 function isAbsoluteHttpUrl(value) {
   return typeof value === "string" && /^https?:\/\/[^/\s]+/i.test(value);
 }
@@ -1272,13 +1443,19 @@ function readTemplate(site) {
  * drawn theme (the design system's page-level sheet, e.g. the SSR kit's
  * globalCss); pages without a drawn theme don't get it.
  *
+ * options.maxPageBytes: the size cap for a page with a drawn theme, in
+ * bytes (capDrawnWeight); 768 KiB when not given, never under 64 KiB, and 0
+ * for no cap.
+ *
  * Returns [{ path, html }] (paths relative to the site folder, "/"
  * separated): "index.html" first, then one "<slug>/index.html" per page,
  * each followed by that page's "<slug>.<format>" alternate files, then
  * "404.html" when the site's address is known, then "llms.txt", then
  * "haxcms-webmcp.js" (unless the site has its own file of that name), then
- * ".well-known/ard.json" when the address is known. `html` is
- * the text to write for every entry.
+ * ".well-known/ard.json" when the address is known, then the listed MCP
+ * servers' cards (".well-known/mcp/server-card.json", ...), then "openapi.json"
+ * (unless the site has its own) and, with a known address,
+ * ".well-known/api-catalog". `html` is the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
@@ -1336,6 +1513,33 @@ async function renderStaticPages(site, options = {}) {
   }
   const webmcpTag =
     webmcp !== "" ? webmcpScriptTag(basePath, domain !== "") : "";
+  // the description of the site's readable files; never over the site's own
+  let openapi = "";
+  if (
+    typeof site.getStaticOpenApi === "function" &&
+    (!site.siteDirectory ||
+      !fs.existsSync(path.join(site.siteDirectory, OPENAPI_FILE)))
+  ) {
+    openapi = site.getStaticOpenApi(domain);
+  }
+  const openapiTag =
+    openapi !== ""
+      ? '<link rel="service-desc" type="application/vnd.oai.openapi+json" href="' +
+        escapeHtml(
+          domain !== "" ? basePath + "/" + OPENAPI_FILE : "./" + OPENAPI_FILE,
+        ) +
+        '" />'
+      : "";
+  let maxPageBytes = MAX_PAGE_BYTES;
+  if (options.maxPageBytes === 0) {
+    maxPageBytes = 0;
+  } else if (
+    typeof options.maxPageBytes === "number" &&
+    Number.isFinite(options.maxPageBytes) &&
+    options.maxPageBytes > 0
+  ) {
+    maxPageBytes = Math.max(MIN_PAGE_BYTES, Math.floor(options.maxPageBytes));
+  }
 
   const renderShell =
     typeof options.renderShell === "function" ? options.renderShell : null;
@@ -1478,6 +1682,19 @@ async function renderStaticPages(site, options = {}) {
     }
     const shell = item ? await drawShell(item, content) : null;
     if (shell !== null) {
+      const pageContent = shell.content !== null ? shell.content : content;
+      // a theme whose h1 couldn't be copied (drawn in a nested shadow root,
+      // or not drawn at all) and a page with no h1 of its own: the page's
+      // title, the way staticPageBody writes it for a page with no drawn theme
+      let lightTitle = shell.title;
+      if (
+        lightTitle === "" &&
+        item &&
+        item.title &&
+        !/<h1[\s>]/i.test(outsideTemplates(pageContent))
+      ) {
+        lightTitle = PAGE_TITLE_OPEN + escapeHtml(item.title) + "</h1>";
+      }
       // the content goes in as the front end inserts it: the theme draws
       // the page title and the main landmark itself. The tool forms follow
       // it, at the end of the page.
@@ -1489,10 +1706,10 @@ async function renderStaticPages(site, options = {}) {
             attributeMarkup(shell.attributes) +
             ">" +
             shell.shadow +
-            (shell.content !== null ? shell.content : content) +
+            pageContent +
             // after the content, so no content element's place among its
             // siblings changes (themes style :first-child and the like)
-            shell.title +
+            lightTitle +
             tools +
             shell.closing +
             "</" +
@@ -1504,6 +1721,7 @@ async function renderStaticPages(site, options = {}) {
       if (siteChrome !== "") {
         html = atBodyStart(html, siteChrome + CHROME_READ_SCRIPT);
       }
+      html = capDrawnWeight(html, maxPageBytes);
     } else {
       html = replaceSiteBuilderContent(
         html,
@@ -1520,6 +1738,9 @@ async function renderStaticPages(site, options = {}) {
     }
     if (webmcpTag !== "") {
       html = atHeadEnd(html, webmcpTag);
+    }
+    if (openapiTag !== "") {
+      html = atHeadEnd(html, openapiTag);
     }
     if (pagePath !== "") {
       html = insertBeforeShellScripts(html, staticRouteScript(pagePath));
@@ -1617,7 +1838,10 @@ async function renderStaticPages(site, options = {}) {
   if (typeof site.getLLMSTxt === "function") {
     pages.push({
       path: "llms.txt",
-      html: site.getLLMSTxt(domain, { staticHost: true }),
+      html: site.getLLMSTxt(domain, {
+        staticHost: true,
+        openapi: openapi !== "",
+      }),
     });
   }
   if (webmcp !== "") {
@@ -1626,9 +1850,45 @@ async function renderStaticPages(site, options = {}) {
   // the agent discovery catalog without the x/api entry (only with a known
   // address: its identifiers are anchored to it)
   if (domain !== "" && typeof site.getArdCatalog === "function") {
-    const ard = site.getArdCatalog(domain, { staticHost: true });
+    const ard = site.getArdCatalog(domain, {
+      staticHost: true,
+      openapi: openapi !== "",
+    });
     if (ard !== "") {
       pages.push({ path: ".well-known/ard.json", html: ard });
+    }
+  }
+  // the server cards of the MCP servers the site lists (opt in), never over
+  // a card the site placed itself
+  if (typeof site.getMcpServerCards === "function") {
+    const { isWrittenCard } = require("./siteDiscovery.js");
+    for (const card of site.getMcpServerCards()) {
+      const own = site.siteDirectory
+        ? path.join(site.siteDirectory, card.path)
+        : "";
+      let theirs = false;
+      if (own !== "" && fs.existsSync(own)) {
+        try {
+          theirs = !isWrittenCard(JSON.parse(fs.readFileSync(own, "utf8")));
+        } catch {
+          theirs = true;
+        }
+      }
+      if (!theirs && !taken.has(card.path)) {
+        taken.add(card.path);
+        pages.push({ path: card.path, html: card.text });
+      }
+    }
+  }
+  if (openapi !== "") {
+    pages.push({ path: OPENAPI_FILE, html: openapi });
+    // the static API catalog names it (absolute addresses only)
+    const catalog =
+      typeof site.getStaticApiCatalog === "function"
+        ? site.getStaticApiCatalog(domain)
+        : "";
+    if (catalog !== "") {
+      pages.push({ path: ".well-known/api-catalog", html: catalog });
     }
   }
   // a page file below the site root (menu/specials/index.html served at
@@ -1692,6 +1952,9 @@ module.exports = {
   SEARCH_ROUTE,
   STATIC_HOST_LIVE_ONLY,
   WEBMCP_FILE,
+  OPENAPI_FILE,
+  MAX_PAGE_BYTES,
+  capDrawnWeight,
   lightPageTitle,
   remixTerms,
   renderStaticPages,

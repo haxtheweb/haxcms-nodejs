@@ -141,6 +141,8 @@ function getPreloadablePageLocation(page) {
 // Linked from every site's llms.txt for skills the site does not ship.
 const HAX_SKILL_CATALOG_URL =
   "https://raw.githubusercontent.com/haxtheweb/praw/stable/skills/index.json";
+// the static copy's description of its readable files (getStaticOpenApi)
+const STATIC_OPENAPI_FILE = "openapi.json";
 // haxtheweb/issues#3131: agents stop reading an llms.txt past 100,000
 // characters, so the page list keeps to a budget (bytes of UTF-8, the same
 // count haxcms-php makes; never fewer than characters), leaving room for the
@@ -360,6 +362,7 @@ const {
 } = require("./sanitizePageMetadata.js");
 const { readDefaultStarterItems } = require("./skeletonSettings.js");
 const { normalizeSameAsList } = require("./sameAs.js");
+const siteDiscovery = require("./siteDiscovery.js");
 const traceRecorder = require("./plugins/traceRecorder.js");
 /**
  * Whether a describe.before result is still a schema.org graph core can
@@ -403,6 +406,7 @@ turndownService.keep(function (node) {
 // of the PHP JSON_* constants the templates reference; return null for anything
 // else so no env/global leaks (mirrors create CLI's ensureTwigConstantFunction).
 const Twig = require("twig");
+const managedFilesStamp = require("./managedFilesStamp.js");
 const TWIG_PHP_CONSTANTS = {
   JSON_PRETTY_PRINT: 128,
   JSON_HEX_TAG: 1,
@@ -499,6 +503,17 @@ function readJsonFileCached(filePath) {
  * upgraded. Only the "not legacy" answer is remembered.
  */
 const modernBootstrapIndexCache = new Map();
+/**
+ * Managed-files fingerprint of this install (managedFilesStamp.js), kept with
+ * the stat signature it was hashed at so the templates are hashed again only
+ * when one changes on disk.
+ */
+let managedFilesFingerprintMemo = null;
+/**
+ * Site folders already found current for a fingerprint in this process, so a
+ * loaded site reads its stamp once, not on every request.
+ */
+const managedFilesCurrentCache = new Map();
 /**
  * `git --version` output, looked up once per process instead of once per
  * commit. Failures are not cached, so git installed later is still found.
@@ -1280,6 +1295,91 @@ class HAXCMSSite {
     }
   }
   /**
+   * The managed-files fingerprint of this install: what the rebuild would
+   * render, as managedFilesStamp.js defines it. Null when it cannot be made.
+   */
+  async getManagedFilesFingerprint() {
+    try {
+      const templates = Object.values(this.getManagedTemplateFiles());
+      templates.push("index.php", "config.php");
+      const boilerplateSiteDir = path.join(HAXCMS.boilerplatePath, "site");
+      const codeFiles = [path.join(__dirname, "managedFiles.js")];
+      const version = await HAXCMS.getHAXCMSVersion();
+      const signature = managedFilesStamp.statSignature(
+        boilerplateSiteDir,
+        templates,
+        version,
+        codeFiles,
+      );
+      if (
+        managedFilesFingerprintMemo &&
+        managedFilesFingerprintMemo.signature === signature
+      ) {
+        return managedFilesFingerprintMemo.fingerprint;
+      }
+      const fingerprint = managedFilesStamp.computeFingerprint(
+        boilerplateSiteDir,
+        templates,
+        version,
+        codeFiles,
+      );
+      managedFilesFingerprintMemo = { signature, fingerprint };
+      return fingerprint;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Rebuild this site's managed files once when the stamp in the config
+   * cascade names another fingerprint than this install's (or there is no
+   * stamp yet). See managedFilesStamp.js for the invariants, including why
+   * a failed rebuild is not retried and why no stamp means no rebuild.
+   *
+   * @return {Promise<boolean>} true when a rebuild ran
+   */
+  async maybeRefreshManagedFiles() {
+    try {
+      const siteUuid = this.manifest && this.manifest.id;
+      const configDirectory = HAXCMS.configDirectory;
+      if (!managedFilesStamp.recordPath(configDirectory, siteUuid)) {
+        return false;
+      }
+      const fingerprint = await this.getManagedFilesFingerprint();
+      if (!fingerprint) {
+        return false;
+      }
+      const cacheKey = this.siteDirectory + "\n" + siteUuid;
+      if (managedFilesCurrentCache.get(cacheKey) === fingerprint) {
+        return false;
+      }
+      const record = managedFilesStamp.readRecord(configDirectory, siteUuid);
+      if (managedFilesStamp.isCurrent(record, fingerprint)) {
+        managedFilesCurrentCache.set(cacheKey, fingerprint);
+        return false;
+      }
+      // stamp first: a refresh that fails or is cut short is never retried
+      // for this fingerprint, and a stamp that cannot be written means no
+      // rebuild at all (otherwise every load would rebuild)
+      if (
+        !managedFilesStamp.writeRecord(
+          configDirectory,
+          siteUuid,
+          fingerprint,
+          "started",
+        )
+      ) {
+        return false;
+      }
+      managedFilesCurrentCache.set(cacheKey, fingerprint);
+      // rebuildManagedFiles() stamps "done" when it completes
+      await this.rebuildManagedFiles();
+      await this.gitCommit("Managed files refreshed", "upgradeManagedFiles");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /**
    * Reprocess the files that twig helps set in their static
    * form that the user is not in control of.
    */
@@ -1508,6 +1608,36 @@ class HAXCMSSite {
     }
     try {
       await this.updateAlternateFormats("llms");
+    } catch {
+      // intentionally ignored
+    }
+    // any full rebuild (site creation, a settings save, a refresh on load)
+    // leaves the site current, so the next load does not rebuild it again
+    await this.stampManagedFilesCurrent();
+  }
+  /**
+   * Record that this site's managed files match this install
+   * (managedFilesStamp.js). Best-effort: a stamp that cannot be written only
+   * means the next load tries once more.
+   */
+  async stampManagedFilesCurrent() {
+    try {
+      const siteUuid = this.manifest && this.manifest.id;
+      const fingerprint = await this.getManagedFilesFingerprint();
+      if (
+        fingerprint &&
+        managedFilesStamp.writeRecord(
+          HAXCMS.configDirectory,
+          siteUuid,
+          fingerprint,
+          "done",
+        )
+      ) {
+        managedFilesCurrentCache.set(
+          this.siteDirectory + "\n" + siteUuid,
+          fingerprint,
+        );
+      }
     } catch {
       // intentionally ignored
     }
@@ -2219,6 +2349,12 @@ class HAXCMSSite {
       } catch {
         // never hard fail a save on the discovery catalog
       }
+      // the server cards of the MCP servers the site lists (opt in)
+      try {
+        this.writeMcpServerCards();
+      } catch {
+        // never hard fail a save on a server card
+      }
     }
     // DRAFT plugin platform: rebuild.before / rebuild.after so plugins write their managed files
     // (https://github.com/haxtheweb/haxcms-plugins/pull/15). A plugin failure never fails the save.
@@ -2298,6 +2434,14 @@ class HAXCMSSite {
           this.getLLMSResourceURL(domain, "x/api/v1/site/export/html") +
           "): Every page in one HTML document.",
       );
+    } else if (options.openapi === true) {
+      // a static host has no API routes; the files themselves are the
+      // site's readable data, and this document says how to read them
+      lines.push(
+        "- [openapi.json](" +
+          this.getLLMSResourceURL(domain, STATIC_OPENAPI_FILE) +
+          "): OpenAPI description of the files an agent can read here (site.json, each page as markdown, the search index). Read-only, no account or key.",
+      );
     }
     // haxtheweb/issues#3116: point agents at AGENTS.md (older sites may not have one)
     if (
@@ -2309,6 +2453,23 @@ class HAXCMSSite {
           this.getLLMSResourceURL(domain, "AGENTS.md") +
           "): Instructions for AI agents working on this site's files.",
       );
+    }
+    // the MCP servers the site lists for agents (opt in, siteDiscovery.js)
+    const mcpServers = siteDiscovery.siteMcpServers(this.manifest);
+    if (mcpServers.length > 0) {
+      lines.push("");
+      lines.push("## MCP servers");
+      for (let i = 0; i < mcpServers.length; i++) {
+        lines.push(
+          "- [" +
+            new URL(mcpServers[i]).hostname +
+            "](" +
+            mcpServers[i] +
+            "): MCP server (Streamable HTTP) agents can use with this site; its server card is [here](" +
+            this.getLLMSResourceURL(domain, siteDiscovery.serverCardPath(i)) +
+            ").",
+        );
+      }
     }
     lines.push("");
     lines.push("## Pages");
@@ -2479,6 +2640,34 @@ class HAXCMSSite {
         tags: ["haxcms", "openapi", "read-only"],
         auth: { status: "none" },
       });
+    } else if (options.openapi === true) {
+      // the static copy's own description of its readable files
+      // (getStaticOpenApi): same identifier, a document that exists there
+      entries.push({
+        identifier: "urn:air:" + host + ":api:" + urnName("site"),
+        displayName: title + " site files",
+        type: "application/vnd.oai.openapi+json",
+        url: this.getLLMSResourceURL(domain, STATIC_OPENAPI_FILE),
+        description:
+          "Read this site's outline (site.json), each page as markdown and the search index. Static files, read-only, no account or key.",
+        tags: ["haxcms", "openapi", "read-only", "static"],
+        auth: { status: "none" },
+      });
+    }
+    // the MCP servers the site lists (opt in): their cards on this site
+    const mcpServers = siteDiscovery.siteMcpServers(this.manifest);
+    for (let i = 0; i < mcpServers.length; i++) {
+      const serverHost = new URL(mcpServers[i]).hostname;
+      entries.push({
+        identifier: "urn:air:" + host + ":mcp:" + urnName(serverHost),
+        displayName: serverHost + " MCP server",
+        type: "application/mcp-server-card+json",
+        url: this.getLLMSResourceURL(domain, siteDiscovery.serverCardPath(i)),
+        description:
+          "An MCP server (Streamable HTTP) agents can use with this site: " +
+          mcpServers[i],
+        tags: ["haxcms", "mcp"],
+      });
     }
     // the skills the site ships (rebuildAgentSkills copies them in)
     let skills = [];
@@ -2538,6 +2727,351 @@ class HAXCMSSite {
           documentationUrl: this.getLLMSResourceURL(domain, "llms.txt"),
         },
         entries,
+      }) + "\n"
+    );
+  }
+  /**
+   * The server cards of the MCP servers the site lists (metadata.site.mcp,
+   * an opt in; siteDiscovery.js): [{ path, text }] with paths relative to
+   * the site folder. [] for a private site or when none are listed.
+   * Mirrors PHP HAXCMSSite::getMcpServerCards.
+   */
+  getMcpServerCards() {
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return [];
+    }
+    let title = this.getLLMSSafeText(this.manifest.title);
+    if (title == "") {
+      title = this.getLLMSSafeText(this.name);
+    }
+    if (title == "") {
+      title = "HAXcms site";
+    }
+    return siteDiscovery.siteMcpServers(this.manifest).map((url, index) => ({
+      path: siteDiscovery.serverCardPath(index),
+      text:
+        canonicalFormat.prettyJson(siteDiscovery.serverCard(url, title)) + "\n",
+    }));
+  }
+  /**
+   * Write the listed MCP servers' cards into the site's .well-known/mcp/ and
+   * take away the cards HAXcms wrote for servers no longer listed. A card the
+   * site placed itself (one HAXcms did not write) is never replaced or
+   * removed. Mirrors PHP HAXCMSSite::writeMcpServerCards.
+   */
+  writeMcpServerCards() {
+    const folder = path.join(this.siteDirectory, ".well-known", "mcp");
+    const cards = this.getMcpServerCards();
+    const keep = new Set(cards.map((card) => path.basename(card.path)));
+    const ours = (file) => {
+      try {
+        const card = JSON.parse(fs.readFileSync(file, "utf8"));
+        return siteDiscovery.isWrittenCard(card);
+      } catch {
+        return false;
+      }
+    };
+    if (fs.existsSync(folder)) {
+      for (const name of fs.readdirSync(folder)) {
+        const file = path.join(folder, name);
+        if (
+          /^server-card(-\d+)?\.json$/.test(name) &&
+          !keep.has(name) &&
+          fs.lstatSync(file).isFile() &&
+          ours(file)
+        ) {
+          fs.removeSync(file);
+        }
+      }
+    }
+    if (cards.length === 0) {
+      return;
+    }
+    fs.mkdirpSync(folder);
+    for (const card of cards) {
+      const file = path.join(this.siteDirectory, card.path);
+      if (fs.existsSync(file) && !ours(file)) {
+        continue;
+      }
+      fs.writeFileSync(file, card.text);
+    }
+  }
+  /**
+   * The OpenAPI 3.1 description of what a static copy of the site answers
+   * (openapi.json on a static host): the files that are the site's readable
+   * data. site.json is the outline every page hangs from, each page has a
+   * markdown copy at <slug>.md, llms.txt and llms-full.txt are the guide and
+   * the whole site as markdown, and lunrSearchIndex.json is the search
+   * corpus. Nothing here is a route: every path is a file the static build
+   * ships, read with GET, no account or key, and a missing file gets the
+   * host's own 404 page. The server address is the site's when it is
+   * absolute, otherwise "." (the folder the document is in). "" for a
+   * private site. Mirrors PHP HAXCMSSite::getStaticOpenApi.
+   */
+  getStaticOpenApi(domain = "") {
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return "";
+    }
+    let title = this.getLLMSSafeText(this.manifest.title);
+    if (title == "") {
+      title = this.getLLMSSafeText(this.name);
+    }
+    if (title == "") {
+      title = "HAXcms site";
+    }
+    const base = this.getLLMSBaseURL(domain);
+    // no trailing "/": the paths below start with one
+    const server = /^https?:\/\/[^/\s]+/i.test(base)
+      ? trimTrailingSlashes(base)
+      : ".";
+    const text = (description) => ({
+      description,
+      content: { "text/markdown": { schema: { type: "string" } } },
+    });
+    const notFound = {
+      description:
+        "No such file. A static host answers with its own HTML 404 page, not JSON.",
+      content: { "text/html": { schema: { type: "string" } } },
+    };
+    const document = {
+      openapi: "3.1.0",
+      info: {
+        title: title + " site files",
+        version: "1.0.0",
+        description:
+          "The readable data of this HAX site, published as static files. site.json (JSON Outline Schema) lists every page; each page's content is at its slug with .md added. Read-only: every operation is a GET of a file, with no account, key or rate limit of its own. There is no server behind these addresses, so nothing can be written and a missing file gets the host's HTML 404 page.",
+      },
+      servers: [{ url: server, description: "The published site" }],
+      externalDocs: {
+        description: "Guide to this site for agents",
+        url: this.getLLMSResourceURL(domain, "llms.txt"),
+      },
+      tags: [
+        { name: "outline", description: "The site and its pages" },
+        { name: "content", description: "Page content" },
+        { name: "search", description: "Finding pages" },
+      ],
+      paths: {
+        "/site.json": {
+          get: {
+            operationId: "getSiteOutline",
+            tags: ["outline"],
+            summary: "The site and every page in it",
+            description:
+              "The site's manifest in JSON Outline Schema: its title, description and license, and one item per page with the page's id, parent, order, slug and where its content is. Start here.",
+            security: [],
+            responses: {
+              200: {
+                description: "The site outline",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "#/components/schemas/SiteOutline" },
+                  },
+                },
+              },
+              404: notFound,
+            },
+          },
+        },
+        "/{slug}.md": {
+          get: {
+            operationId: "getPageMarkdown",
+            tags: ["content"],
+            summary: "One page as markdown",
+            description:
+              "The content of one published page as markdown. The slug is the page's slug in site.json (items[].slug); a slug with several segments keeps its slashes.",
+            security: [],
+            parameters: [
+              {
+                name: "slug",
+                in: "path",
+                required: true,
+                description: "A page's slug from site.json (items[].slug).",
+                schema: { type: "string", minLength: 1, maxLength: 1024 },
+              },
+            ],
+            responses: {
+              200: text("The page as markdown"),
+              404: notFound,
+            },
+          },
+        },
+        "/llms.txt": {
+          get: {
+            operationId: "getSiteGuide",
+            tags: ["outline"],
+            summary: "The site's guide for agents",
+            description:
+              "An index of the site in the llms.txt format: what the site is and a link to each page's markdown.",
+            security: [],
+            responses: { 200: text("The guide"), 404: notFound },
+          },
+        },
+        "/llms-full.txt": {
+          get: {
+            operationId: "getWholeSiteMarkdown",
+            tags: ["content"],
+            summary: "Every page in one markdown document",
+            description:
+              "The whole site as one markdown document, in outline order.",
+            security: [],
+            responses: { 200: text("The whole site"), 404: notFound },
+          },
+        },
+        "/lunrSearchIndex.json": {
+          get: {
+            operationId: "getSearchIndex",
+            tags: ["search"],
+            summary: "The text of every page, for searching",
+            description:
+              "The site's search corpus: one record per page with its title, address and text. Fetch it once and search it locally; there is no search route on a static host.",
+            security: [],
+            responses: {
+              200: {
+                description: "The search corpus",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "array",
+                      items: { $ref: "#/components/schemas/SearchRecord" },
+                    },
+                  },
+                },
+              },
+              404: notFound,
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          SiteOutline: {
+            type: "object",
+            description: "A site in JSON Outline Schema.",
+            required: ["id", "title", "items"],
+            properties: {
+              id: { type: "string", description: "The site's id." },
+              title: { type: "string" },
+              author: { type: "string" },
+              description: { type: "string" },
+              license: {
+                type: "string",
+                description: "The content license code, such as by-sa.",
+              },
+              metadata: {
+                type: "object",
+                description: "Site settings, theme and other details.",
+                additionalProperties: true,
+              },
+              items: {
+                type: "array",
+                description: "Every page, in no promised order.",
+                items: { $ref: "#/components/schemas/OutlineItem" },
+              },
+            },
+            additionalProperties: true,
+          },
+          OutlineItem: {
+            type: "object",
+            description: "One page of the site.",
+            required: ["id", "title", "slug", "location"],
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              description: { type: "string" },
+              slug: {
+                type: "string",
+                description:
+                  "The page's address under the site; add .md for its markdown.",
+              },
+              location: {
+                type: "string",
+                description: "The page's source file under the site.",
+              },
+              parent: {
+                type: ["string", "null"],
+                description: "The id of the page this one is under, if any.",
+              },
+              order: {
+                type: "number",
+                description: "Place among the pages with the same parent.",
+              },
+              indent: { type: "number", description: "Depth in the outline." },
+              metadata: {
+                type: "object",
+                description:
+                  "Page details: created and updated times, tags, whether it is published.",
+                additionalProperties: true,
+              },
+            },
+            additionalProperties: true,
+          },
+          SearchRecord: {
+            type: "object",
+            description: "One page in the search corpus.",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              created: { type: "number", description: "Unix time, seconds." },
+              location: {
+                type: "string",
+                description: "The page's slug.",
+              },
+              description: { type: "string" },
+              text: { type: "string", description: "The page's words." },
+            },
+            additionalProperties: true,
+          },
+        },
+      },
+    };
+    // canonical JSON: the same bytes haxcms-php writes
+    return canonicalFormat.prettyJson(document) + "\n";
+  }
+  /**
+   * The static copy of .well-known/api-catalog (RFC 9727 linkset): the
+   * site's address as the anchor, getStaticOpenApi's document as its
+   * description and llms.txt as its documentation. "" without an absolute
+   * http(s) address (a linkset's addresses are absolute) and for a private
+   * site. Mirrors PHP HAXCMSSite::getStaticApiCatalog.
+   */
+  getStaticApiCatalog(domain = "") {
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return "";
+    }
+    const base = this.getLLMSBaseURL(domain);
+    if (!/^https?:\/\/[^/\s]+/i.test(base)) {
+      return "";
+    }
+    return (
+      canonicalFormat.prettyJson({
+        linkset: [
+          {
+            anchor: base,
+            "service-desc": [
+              {
+                href: this.getLLMSResourceURL(domain, STATIC_OPENAPI_FILE),
+                type: "application/vnd.oai.openapi+json",
+                title: "The files an agent can read on this site",
+              },
+            ],
+            "service-doc": [
+              {
+                href: this.getLLMSResourceURL(domain, "llms.txt"),
+                type: "text/plain",
+              },
+            ],
+          },
+        ],
       }) + "\n"
     );
   }
@@ -3852,6 +4386,15 @@ class HAXCMSSite {
     const safeSiteTitle = escapeHtml(siteTitle);
     const safeTitle = escapeHtml(title);
     const safeDescription = escapeHtml(description);
+    // the site's keywords (siteDiscovery.js): its main subjects, for search
+    // engines and agents reading the head
+    const siteKeywords = siteDiscovery.siteKeywords(this.manifest);
+    const keywordsMeta =
+      siteKeywords.length > 0
+        ? '\n  <meta name="keywords" content="' +
+          escapeHtml(siteKeywords.join(", ")) +
+          '" />'
+        : "";
     const safeManifestTitle = escapeHtml(this.manifest.title);
     const safeDomain = escapeHtml(sanitizeUrl(canonicalUrl || domain));
     // social cards need an absolute image URL; relative paths resolve
@@ -4263,7 +4806,7 @@ ${viewTransitionsMarkup()}
   <meta name="msapplication-TileColor" content="${safeHexCode}">
   <meta name="msapplication-tap-highlight" content="no">
         
-  <meta name="description" content="${safeDescription}" />
+  <meta name="description" content="${safeDescription}" />${keywordsMeta}
   <meta name="og:site_name" property="og:site_name" content="${safeManifestTitle}" />
   <meta name="og:title" property="og:title" content="${safeTitle}" />
   <meta name="og:type" property="og:type" content="${ogType}" />
@@ -4359,6 +4902,11 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
       if (siteSameAs.length > 0) {
         publisherNode.sameAs = siteSameAs;
       }
+      // what the site is about (metadata.site.keywords)
+      const knowsAbout = siteDiscovery.siteKeywords(this.manifest);
+      if (knowsAbout.length > 0) {
+        publisherNode.knowsAbout = knowsAbout;
+      }
       // what the site is, in its own words
       const siteDescription =
         this.manifest && this.manifest.description
@@ -4397,6 +4945,10 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
             : title,
         inLanguage: inLanguage,
       };
+      const webSiteKeywords = siteDiscovery.siteKeywords(this.manifest);
+      if (webSiteKeywords.length > 0) {
+        webSiteNode.keywords = webSiteKeywords.join(", ");
+      }
       let searchTargetUrl = sanitizeUrl(
         joinUrl(siteUrlForStructuredData, "x/search") +
           "?search={search_term_string}",
@@ -6254,6 +6806,9 @@ class HAXCMSClass {
         }
         throw e;
       }
+      // haxtheweb/issues#3549: refresh managed files once per HAXcms change;
+      // runs first so a legacy bootstrap is usually replaced by it already
+      await site.maybeRefreshManagedFiles();
       await site.maybeUpgradeLegacyBootstrap();
       return site;
     } else if (create) {
@@ -8615,9 +9170,18 @@ async function systemStructureContext(dir = null) {
   return null;
 }
 
+/**
+ * Forget which sites this process found current, so the next load reads
+ * each stamp again (tests, and anything that edits stamps directly).
+ */
+function clearManagedFilesCurrentCache() {
+  managedFilesCurrentCache.clear();
+}
+
 module.exports = {
   HAXCMS,
   HAXCMSClass,
+  clearManagedFilesCurrentCache,
   HAXCMSSite,
   queueSitePush,
   systemStructureContext,
