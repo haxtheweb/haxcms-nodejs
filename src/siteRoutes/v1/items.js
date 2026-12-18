@@ -550,7 +550,8 @@ async function updateItem(req, res) {
       site,
       Object.assign({}, existingItem, { operation: operation }),
       existingItem,
-      { user: pluginActor(req) },
+      // the log says what the operation did ("Page locked")
+      { user: pluginActor(req), operation: operation },
     );
     if (pluginSave.veto) {
       return pluginSystem.refuse(res, pluginSave.veto);

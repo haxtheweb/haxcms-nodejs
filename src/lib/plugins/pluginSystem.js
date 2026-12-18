@@ -298,9 +298,22 @@ const ACTIVITY_ORIGINS = {
   createNode: "Pages added",
   normalizeSlugs: "Page addresses normalized",
 };
+// what a file operation did, in the log, rather than "File saved"
+const FILE_OPERATION_ACTIVITY = {
+  "rotate-90": "File rotated",
+  duplicate: "File duplicated",
+  "convert-jpg": "File converted to JPG",
+  scale: "File resized",
+  sepia: "File made sepia",
+  "black-and-white": "File made black and white",
+  compress: "File compressed",
+  "replace-content": "File content replaced",
+};
 // the entry for one record saved, created or deleted. A file whose path
-// changed was renamed, and says so with both names.
-function recordActivity(type, op, record, previous, site) {
+// changed was renamed, and says so with both names. `operation` is the
+// page or file operation that made the change, when there was one, so a
+// lock reads "Page locked" and a rotate "File rotated", not "... saved".
+function recordActivity(type, op, record, previous, site, operation) {
   if (
     type === "file" &&
     op === "update" &&
@@ -313,11 +326,42 @@ function recordActivity(type, op, record, previous, site) {
   ) {
     return `File renamed: ${activityName(previous.path || previous.name)} → ${activityName(record.path || record.name)}${onSite(site)}`;
   }
-  const noun =
-    type === "site"
-      ? "Site settings"
-      : type.charAt(0).toUpperCase() + type.slice(1);
-  return `${noun} ${ACTIVITY_PAST[op]}: ${activityLabel(type, record || previous)}${onSite(site)}`;
+  const label = activityLabel(type, record || previous);
+  // a site's own settings are about that site: naming it twice ("Site
+  // settings saved: blog on site blog") says nothing more
+  if (type === "site") {
+    return `Site settings ${ACTIVITY_PAST[op]}: ${label}`;
+  }
+  const did = operationActivity(type, op, record, operation);
+  if (did) {
+    return `${did}: ${label}${onSite(site)}`;
+  }
+  const noun = type.charAt(0).toUpperCase() + type.slice(1);
+  return `${noun} ${ACTIVITY_PAST[op]}: ${label}${onSite(site)}`;
+}
+// the phrase for a page or file operation, or null for a plain save
+function operationActivity(type, op, record, operation) {
+  const name =
+    operation ||
+    (record &&
+    typeof record === "object" &&
+    typeof record.operation === "string"
+      ? record.operation
+      : "");
+  if (!name || op === "delete") {
+    return null;
+  }
+  if (type === "file") {
+    return Object.prototype.hasOwnProperty.call(FILE_OPERATION_ACTIVITY, name)
+      ? FILE_OPERATION_ACTIVITY[name]
+      : null;
+  }
+  if (type === "page") {
+    // required here, not at the top: nodeDetailOperations loads HAXCMS
+    const { nodeOperationPhrase } = require("../nodeDetailOperations.js");
+    return nodeOperationPhrase(name, record);
+  }
+  return null;
 }
 // the entry for a bulk change: what it was, where, and how many of each
 // ("Outline saved on site blog: 2 pages saved, 1 deleted")
@@ -638,7 +682,7 @@ async function after(site, type, record, previous, opts = {}) {
     entity: type,
     previous,
   });
-  activity(h, recordActivity(type, op, record, previous, site));
+  activity(h, recordActivity(type, op, record, previous, site, opts.operation));
   await settle(h);
   return { warnings: r.warnings || [] };
 }
