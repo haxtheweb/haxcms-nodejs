@@ -18,6 +18,7 @@ async function fetchJson(url) {
 }
 const fetchJsonOk = (doc) =>
   doc !== null && typeof doc === "object" && !Array.isArray(doc);
+
 const BOILERPLATE_CUSTOM_ES6 = "// custom comment script here";
 const { safeFetch } = require("../../../../lib/safeFetch.js");
 // files are staged locally so createSite can ingest them as file entities
@@ -36,7 +37,46 @@ const {
   fileIndexOf,
   pageFilePaths,
   themeFormPaths,
+  unlinkStaged,
 } = require("../../../../lib/siteZip.js");
+const siteCheck = require("../../../../lib/shared/hax-site-check.js");
+
+// what an address import may bring in all: a site zip's limits (an object
+// so tests can lower them)
+const importLimits = {
+  bytes: siteCheck.LIMITS.maxInflatedBytes,
+  entries: siteCheck.LIMITS.maxZipEntries,
+};
+function importBudget() {
+  let bytes = 0;
+  let entries = 0;
+  return {
+    // count one more entry of this many bytes; false once over a limit
+    take(size) {
+      bytes += size;
+      entries += 1;
+      return bytes <= importLimits.bytes && entries <= importLimits.entries;
+    },
+  };
+}
+function stagedSize(stagedPath) {
+  try {
+    return fs.statSync(stagedPath).size;
+  } catch {
+    return 0;
+  }
+}
+function importTooLarge(res) {
+  // REQUEST_TOO_LARGE in the API message catalog
+  return res.status(400).json({
+    status: 400,
+    data: {
+      error: "File too large or too many files",
+      items: [],
+      filename: null,
+    },
+  });
+}
 const {
   getConversionUploadMaxBytes,
 } = require("../../../../lib/uploadSecurity.js");
@@ -160,6 +200,12 @@ async function convertHaxcmsToSite(req, res) {
   // the site's file records, so a page that lists files by id (as pages
   // saved since haxtheweb/issues#3043 do) brings them too
   const fileIndex = fileIndexOf(await fetchJson(`${base}/files/files.json`));
+  // Security (SEC-DOS): an address import brings no more than a site zip
+  // may hold: the same total bytes (pages and files together) and the same
+  // number of entries, so a site.json can't make this server download
+  // without end. Over either limit the import stops, removes what it staged
+  // and answers an error, as an oversized zip does.
+  const budget = importBudget();
 
   for (let i = 0; i < site.items.length; i++) {
     const item = site.items[i];
@@ -172,6 +218,10 @@ async function convertHaxcmsToSite(req, res) {
         item.contents = response.ok ? await response.text() : "";
       } catch {
         item.contents = "";
+      }
+      if (!budget.take(Buffer.byteLength(item.contents, "utf8"))) {
+        unlinkStaged(downloads);
+        return importTooLarge(res);
       }
     }
     // the same files a site zip brings: what the page lists, the files/
@@ -188,6 +238,10 @@ async function convertHaxcmsToSite(req, res) {
       );
       if (stagedPath) {
         downloads[filePath] = stagedPath;
+        if (!budget.take(stagedSize(stagedPath))) {
+          unlinkStaged(downloads);
+          return importTooLarge(res);
+        }
       }
     }
   }
@@ -345,4 +399,4 @@ async function convertHaxcmsZipToSite(file, res) {
   }
 }
 
-module.exports = { convertHaxcmsToSite };
+module.exports = { convertHaxcmsToSite, importLimits };

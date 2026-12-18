@@ -40,6 +40,7 @@ safeFetchMod.safeFetch = async (url) => {
 
 const {
   convertHaxcmsToSite,
+  importLimits,
 } = require("../../src/systemRoutes/v1/routes/imports/convertHaxcmsToSite.js");
 
 function stubRes() {
@@ -181,4 +182,94 @@ test("a form the site does not serve, or one outside custom/, does not come", as
     assert.deepEqual(res.body.data.siteFiles, {});
     assert.equal(res.body.data.config, null);
   }
+});
+
+test("a theme element that is not a machine name brings no form and steers no fetch", async () => {
+  for (const element of ["../../private/secrets", "Custom_Theme", "a/b"]) {
+    fetched.length = 0;
+    served = {
+      "site.json": site({
+        element,
+        path: "./custom/build/custom.es6.js",
+        settings: "custom/geo-settings/settings.json",
+      }),
+      "pages/home/index.html": "<p>Hi</p>",
+      "custom/geo-settings/settings.json": {
+        configure: [{ property: "tagline", inputMethod: "textfield" }],
+      },
+    };
+    const res = await importAddress();
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.config, null);
+    assert.ok(
+      !fetched.some((u) => u.includes("_config/")),
+      "no _config fetch for " + element,
+    );
+    assert.ok(
+      !fetched.some((u) => u.includes("geo-settings")),
+      "no form fetch for " + element,
+    );
+  }
+});
+
+test("an import over the total size or file count stops, removes what it staged and says why", async (t) => {
+  const saved = { ...importLimits };
+  t.after(() => Object.assign(importLimits, saved));
+  const stagingRoot = path.join(
+    HAXCMSMod.HAXCMS.configDirectory,
+    "tmp",
+    "imports",
+  );
+  const pages = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: "p" + i,
+      title: "P" + i,
+      location: `pages/p${i}/index.html`,
+      metadata: {},
+    }));
+  for (const limits of [
+    { bytes: 64, entries: 1000 },
+    { bytes: 1024 * 1024, entries: 3 },
+  ]) {
+    Object.assign(importLimits, limits);
+    served = {
+      "site.json": Object.assign(site({ element: "clean-one" }), {
+        items: pages(4),
+      }),
+    };
+    for (let i = 0; i < 4; i++) {
+      served[`pages/p${i}/index.html`] = `<img src="files/f${i}.png">`;
+      served[`files/f${i}.png`] = "x".repeat(40);
+    }
+    fetched.length = 0;
+    const staged = () =>
+      fs.existsSync(stagingRoot) ? fs.readdirSync(stagingRoot).sort() : [];
+    const before = staged();
+    const res = await importAddress();
+    assert.equal(res.statusCode, 400, JSON.stringify(limits));
+    assert.equal(res.body.data.error, "File too large or too many files");
+    assert.ok(
+      !fetched.some((u) => u.endsWith("pages/p3/index.html")),
+      "stopped before the last page",
+    );
+    assert.deepEqual(staged(), before, "nothing left staged");
+  }
+});
+
+test("a site under the limits imports as before", async (t) => {
+  const saved = { ...importLimits };
+  t.after(() => Object.assign(importLimits, saved));
+  importLimits.entries = 3;
+  served = {
+    "site.json": site({ element: "clean-one" }),
+    "pages/home/index.html": '<img src="files/photo.jpg">',
+    "files/photo.jpg": "photo",
+    "files/banner.jpg": "banner",
+  };
+  const res = await importAddress();
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(Object.keys(res.body.data.files).sort(), [
+    "files/banner.jpg",
+    "files/photo.jpg",
+  ]);
 });

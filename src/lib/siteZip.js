@@ -131,6 +131,8 @@ function siteRoot(zip) {
 }
 
 const FILE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+// a theme element as a machine name (ConfigStorage's MACHINE_NAME)
+const THEME_ELEMENT = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const isPlainObjectValue = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -205,9 +207,13 @@ function themeFormPaths(siteJson) {
     siteJson && siteJson.metadata && isPlainObjectValue(siteJson.metadata.theme)
       ? siteJson.metadata.theme
       : null;
+  // the element names config documents and, in an address import, the
+  // address its saved values are read from, so it must be a machine name
+  // (the rule ConfigStorage keeps): a crafted name can't steer a fetch
   if (
     !theme ||
     typeof theme.element !== "string" ||
+    !THEME_ELEMENT.test(theme.element) ||
     typeof theme.path !== "string" ||
     theme.path.startsWith("@")
   ) {
