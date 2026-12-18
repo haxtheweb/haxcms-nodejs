@@ -8,6 +8,10 @@ const {
 } = require("../../../lib/sanitizeContent.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const { normalizeSameAsList } = require("../../../lib/sameAs.js");
+const {
+  normalizeKeywords,
+  normalizeMcpServers,
+} = require("../../../lib/siteDiscovery.js");
 const lineage = require("../../../lib/lineage.js");
 const {
   platformAllows,
@@ -319,6 +323,38 @@ async function saveSeoSettings(req, res) {
         site.manifest.metadata.site.sameAs = sameAs;
       } else {
         delete site.manifest.metadata.site.sameAs;
+      }
+    }
+
+    // the site's keywords: its main subjects (siteDiscovery.js)
+    let keywordsValue;
+    if (hasOwn(bodySeo, "keywords")) {
+      keywordsValue = bodySeo.keywords;
+    } else if (hasOwn(manifestSeo, "manifest.metadata.site.keywords")) {
+      keywordsValue = manifestSeo["manifest.metadata.site.keywords"];
+    }
+    if (typeof keywordsValue !== "undefined") {
+      const keywords = normalizeKeywords(keywordsValue);
+      if (keywords.length > 0) {
+        site.manifest.metadata.site.keywords = keywords;
+      } else {
+        delete site.manifest.metadata.site.keywords;
+      }
+    }
+
+    // MCP servers the site lists for agents (an opt in, siteDiscovery.js)
+    let mcpValue;
+    if (hasOwn(bodySeo, "mcp")) {
+      mcpValue = bodySeo.mcp;
+    } else if (hasOwn(manifestSeo, "manifest.metadata.site.mcp")) {
+      mcpValue = manifestSeo["manifest.metadata.site.mcp"];
+    }
+    if (typeof mcpValue !== "undefined") {
+      const mcp = normalizeMcpServers(mcpValue);
+      if (mcp.length > 0) {
+        site.manifest.metadata.site.mcp = mcp;
+      } else {
+        delete site.manifest.metadata.site.mcp;
       }
     }
 

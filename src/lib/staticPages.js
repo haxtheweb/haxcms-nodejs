@@ -66,6 +66,9 @@
 //   routes; haxtheweb/issues#3550). The static .well-known/api-catalog and ard.json point at it,
 //   llms.txt lists it and every page links it (rel="service-desc"). A site's
 //   own openapi.json is never replaced, and then nothing points at one.
+// - the MCP servers a site lists for agents (metadata.site.mcp, an opt in;
+//   siteDiscovery.js) get their server cards in .well-known/mcp/, never over
+//   a card the site placed itself; ard.json and llms.txt list them
 // - a drawn page stays under a size cap (options.maxPageBytes, 768 KiB by
 //   default; capDrawnWeight): a server-drawn element carries its whole
 //   stylesheet in every copy, so a page with many of one element grew past
@@ -1449,7 +1452,8 @@ function readTemplate(site) {
  * each followed by that page's "<slug>.<format>" alternate files, then
  * "404.html" when the site's address is known, then "llms.txt", then
  * "haxcms-webmcp.js" (unless the site has its own file of that name), then
- * ".well-known/ard.json" when the address is known, then "openapi.json"
+ * ".well-known/ard.json" when the address is known, then the listed MCP
+ * servers' cards (".well-known/mcp/server-card.json", ...), then "openapi.json"
  * (unless the site has its own) and, with a known address,
  * ".well-known/api-catalog". `html` is the text to write for every entry.
  */
@@ -1852,6 +1856,28 @@ async function renderStaticPages(site, options = {}) {
     });
     if (ard !== "") {
       pages.push({ path: ".well-known/ard.json", html: ard });
+    }
+  }
+  // the server cards of the MCP servers the site lists (opt in), never over
+  // a card the site placed itself
+  if (typeof site.getMcpServerCards === "function") {
+    const { isWrittenCard } = require("./siteDiscovery.js");
+    for (const card of site.getMcpServerCards()) {
+      const own = site.siteDirectory
+        ? path.join(site.siteDirectory, card.path)
+        : "";
+      let theirs = false;
+      if (own !== "" && fs.existsSync(own)) {
+        try {
+          theirs = !isWrittenCard(JSON.parse(fs.readFileSync(own, "utf8")));
+        } catch {
+          theirs = true;
+        }
+      }
+      if (!theirs && !taken.has(card.path)) {
+        taken.add(card.path);
+        pages.push({ path: card.path, html: card.text });
+      }
     }
   }
   if (openapi !== "") {

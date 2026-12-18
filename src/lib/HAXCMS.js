@@ -362,6 +362,7 @@ const {
 } = require("./sanitizePageMetadata.js");
 const { readDefaultStarterItems } = require("./skeletonSettings.js");
 const { normalizeSameAsList } = require("./sameAs.js");
+const siteDiscovery = require("./siteDiscovery.js");
 const traceRecorder = require("./plugins/traceRecorder.js");
 /**
  * Whether a describe.before result is still a schema.org graph core can
@@ -2221,6 +2222,12 @@ class HAXCMSSite {
       } catch {
         // never hard fail a save on the discovery catalog
       }
+      // the server cards of the MCP servers the site lists (opt in)
+      try {
+        this.writeMcpServerCards();
+      } catch {
+        // never hard fail a save on a server card
+      }
     }
     // DRAFT plugin platform: rebuild.before / rebuild.after so plugins write their managed files
     // (https://github.com/haxtheweb/haxcms-plugins/pull/15). A plugin failure never fails the save.
@@ -2319,6 +2326,23 @@ class HAXCMSSite {
           this.getLLMSResourceURL(domain, "AGENTS.md") +
           "): Instructions for AI agents working on this site's files.",
       );
+    }
+    // the MCP servers the site lists for agents (opt in, siteDiscovery.js)
+    const mcpServers = siteDiscovery.siteMcpServers(this.manifest);
+    if (mcpServers.length > 0) {
+      lines.push("");
+      lines.push("## MCP servers");
+      for (let i = 0; i < mcpServers.length; i++) {
+        lines.push(
+          "- [" +
+            new URL(mcpServers[i]).hostname +
+            "](" +
+            mcpServers[i] +
+            "): MCP server (Streamable HTTP) agents can use with this site; its server card is [here](" +
+            this.getLLMSResourceURL(domain, siteDiscovery.serverCardPath(i)) +
+            ").",
+        );
+      }
     }
     lines.push("");
     lines.push("## Pages");
@@ -2503,6 +2527,21 @@ class HAXCMSSite {
         auth: { status: "none" },
       });
     }
+    // the MCP servers the site lists (opt in): their cards on this site
+    const mcpServers = siteDiscovery.siteMcpServers(this.manifest);
+    for (let i = 0; i < mcpServers.length; i++) {
+      const serverHost = new URL(mcpServers[i]).hostname;
+      entries.push({
+        identifier: "urn:air:" + host + ":mcp:" + urnName(serverHost),
+        displayName: serverHost + " MCP server",
+        type: "application/mcp-server-card+json",
+        url: this.getLLMSResourceURL(domain, siteDiscovery.serverCardPath(i)),
+        description:
+          "An MCP server (Streamable HTTP) agents can use with this site: " +
+          mcpServers[i],
+        tags: ["haxcms", "mcp"],
+      });
+    }
     // the skills the site ships (rebuildAgentSkills copies them in)
     let skills = [];
     try {
@@ -2563,6 +2602,75 @@ class HAXCMSSite {
         entries,
       }) + "\n"
     );
+  }
+  /**
+   * The server cards of the MCP servers the site lists (metadata.site.mcp,
+   * an opt in; siteDiscovery.js): [{ path, text }] with paths relative to
+   * the site folder. [] for a private site or when none are listed.
+   * Mirrors PHP HAXCMSSite::getMcpServerCards.
+   */
+  getMcpServerCards() {
+    if (
+      this.manifest.metadata.site.settings &&
+      this.manifest.metadata.site.settings.private
+    ) {
+      return [];
+    }
+    let title = this.getLLMSSafeText(this.manifest.title);
+    if (title == "") {
+      title = this.getLLMSSafeText(this.name);
+    }
+    if (title == "") {
+      title = "HAXcms site";
+    }
+    return siteDiscovery.siteMcpServers(this.manifest).map((url, index) => ({
+      path: siteDiscovery.serverCardPath(index),
+      text:
+        canonicalFormat.prettyJson(siteDiscovery.serverCard(url, title)) + "\n",
+    }));
+  }
+  /**
+   * Write the listed MCP servers' cards into the site's .well-known/mcp/ and
+   * take away the cards HAXcms wrote for servers no longer listed. A card the
+   * site placed itself (one HAXcms did not write) is never replaced or
+   * removed. Mirrors PHP HAXCMSSite::writeMcpServerCards.
+   */
+  writeMcpServerCards() {
+    const folder = path.join(this.siteDirectory, ".well-known", "mcp");
+    const cards = this.getMcpServerCards();
+    const keep = new Set(cards.map((card) => path.basename(card.path)));
+    const ours = (file) => {
+      try {
+        const card = JSON.parse(fs.readFileSync(file, "utf8"));
+        return siteDiscovery.isWrittenCard(card);
+      } catch {
+        return false;
+      }
+    };
+    if (fs.existsSync(folder)) {
+      for (const name of fs.readdirSync(folder)) {
+        const file = path.join(folder, name);
+        if (
+          /^server-card(-\d+)?\.json$/.test(name) &&
+          !keep.has(name) &&
+          fs.lstatSync(file).isFile() &&
+          ours(file)
+        ) {
+          fs.removeSync(file);
+        }
+      }
+    }
+    if (cards.length === 0) {
+      return;
+    }
+    fs.mkdirpSync(folder);
+    for (const card of cards) {
+      const file = path.join(this.siteDirectory, card.path);
+      if (fs.existsSync(file) && !ours(file)) {
+        continue;
+      }
+      fs.writeFileSync(file, card.text);
+    }
   }
   /**
    * The OpenAPI 3.1 description of what a static copy of the site answers
@@ -4151,6 +4259,15 @@ class HAXCMSSite {
     const safeSiteTitle = escapeHtml(siteTitle);
     const safeTitle = escapeHtml(title);
     const safeDescription = escapeHtml(description);
+    // the site's keywords (siteDiscovery.js): its main subjects, for search
+    // engines and agents reading the head
+    const siteKeywords = siteDiscovery.siteKeywords(this.manifest);
+    const keywordsMeta =
+      siteKeywords.length > 0
+        ? '\n  <meta name="keywords" content="' +
+          escapeHtml(siteKeywords.join(", ")) +
+          '" />'
+        : "";
     const safeManifestTitle = escapeHtml(this.manifest.title);
     const safeDomain = escapeHtml(sanitizeUrl(canonicalUrl || domain));
     // social cards need an absolute image URL; relative paths resolve
@@ -4562,7 +4679,7 @@ ${viewTransitionsMarkup()}
   <meta name="msapplication-TileColor" content="${safeHexCode}">
   <meta name="msapplication-tap-highlight" content="no">
         
-  <meta name="description" content="${safeDescription}" />
+  <meta name="description" content="${safeDescription}" />${keywordsMeta}
   <meta name="og:site_name" property="og:site_name" content="${safeManifestTitle}" />
   <meta name="og:title" property="og:title" content="${safeTitle}" />
   <meta name="og:type" property="og:type" content="${ogType}" />
@@ -4658,6 +4775,11 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
       if (siteSameAs.length > 0) {
         publisherNode.sameAs = siteSameAs;
       }
+      // what the site is about (metadata.site.keywords)
+      const knowsAbout = siteDiscovery.siteKeywords(this.manifest);
+      if (knowsAbout.length > 0) {
+        publisherNode.knowsAbout = knowsAbout;
+      }
       // what the site is, in its own words
       const siteDescription =
         this.manifest && this.manifest.description
@@ -4696,6 +4818,10 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
             : title,
         inLanguage: inLanguage,
       };
+      const webSiteKeywords = siteDiscovery.siteKeywords(this.manifest);
+      if (webSiteKeywords.length > 0) {
+        webSiteNode.keywords = webSiteKeywords.join(", ");
+      }
       let searchTargetUrl = sanitizeUrl(
         joinUrl(siteUrlForStructuredData, "x/search") +
           "?search={search_term_string}",

@@ -2622,3 +2622,235 @@ test("a drawn theme whose h1 can't be copied gets the page title as light DOM", 
     assert.equal(aboutOwn.indexOf("data-haxcms-page-title"), -1);
   });
 });
+
+// haxtheweb/issues#3550: the site's keywords and the MCP servers it lists
+const siteDiscovery = require("../../src/lib/siteDiscovery.js");
+
+test("normalizeKeywords keeps plain, short, distinct keywords in order", () => {
+  assert.deepEqual(
+    siteDiscovery.normalizeKeywords(
+      "HAX, web  components\nOER,hax,, <script>x</script>,{a}",
+    ),
+    ["HAX", "web components", "OER", "scriptx/script", "a"],
+  );
+  assert.deepEqual(siteDiscovery.normalizeKeywords(["A", 3, null, "b", "a"]), [
+    "A",
+    "b",
+  ]);
+  // counted in characters, at most 12 of them
+  assert.deepEqual(siteDiscovery.normalizeKeywords(["é".repeat(64)]), [
+    "é".repeat(64),
+  ]);
+  assert.deepEqual(siteDiscovery.normalizeKeywords(["é".repeat(65)]), []);
+  const many = Array.from({ length: 20 }, (_, i) => "k" + i);
+  assert.equal(siteDiscovery.normalizeKeywords(many).length, 12);
+  assert.deepEqual(siteDiscovery.normalizeKeywords(null), []);
+  assert.deepEqual(siteDiscovery.normalizeKeywords({}), []);
+});
+
+test("normalizeMcpServers keeps https URLs only, at most four", () => {
+  assert.deepEqual(
+    siteDiscovery.normalizeMcpServers([
+      "https://mcp.hax.cloud/mcp",
+      "http://plain.example/mcp",
+      "https://user:pw@example.com/mcp",
+      "javascript:alert(1)",
+      "https://a.example/mcp",
+      "https://b.example/mcp",
+      "https://c.example/mcp",
+      "https://d.example/mcp",
+    ]),
+    [
+      "https://mcp.hax.cloud/mcp",
+      "https://a.example/mcp",
+      "https://b.example/mcp",
+      "https://c.example/mcp",
+    ],
+  );
+  assert.equal(
+    siteDiscovery.serverCardPath(0),
+    ".well-known/mcp/server-card.json",
+  );
+  assert.equal(
+    siteDiscovery.serverCardPath(2),
+    ".well-known/mcp/server-card-3.json",
+  );
+  const card = siteDiscovery.serverCard("https://mcp.hax.cloud/mcp", "Lab");
+  assert.equal(card.name, "cloud.hax.mcp/mcp");
+  assert.deepEqual(card.remotes, [
+    { type: "streamable-http", url: "https://mcp.hax.cloud/mcp" },
+  ]);
+  assert.equal(siteDiscovery.isWrittenCard(card), true);
+  assert.equal(
+    siteDiscovery.isWrittenCard(Object.assign({}, card, { description: "x" })),
+    false,
+  );
+});
+
+async function withDiscovery(values, run) {
+  const meta = site.manifest.metadata.site;
+  const before = { keywords: meta.keywords, mcp: meta.mcp };
+  Object.assign(meta, values);
+  try {
+    await run();
+  } finally {
+    for (const key of Object.keys(values)) {
+      if (before[key] === undefined) {
+        delete meta[key];
+      } else {
+        meta[key] = before[key];
+      }
+    }
+  }
+}
+
+test("keywords go in the head, the WebSite's keywords and the Organization's knowsAbout", async () => {
+  await withDiscovery(
+    { keywords: ["HAX", "web components", 'a "quoted" <one>'] },
+    async () => {
+      const pages = await renderStaticPages(site);
+      const home = byPath(pages, "index.html").html;
+      assert.ok(
+        home.indexOf(
+          '<meta name="keywords" content="HAX, web components, a quoted one" />',
+        ) !== -1,
+      );
+      const ld = JSON.parse(
+        /<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/.exec(
+          home,
+        )[1],
+      );
+      const graph = ld["@graph"];
+      const webSite = graph.find((node) => node["@type"] === "WebSite");
+      const org = graph.find((node) => node["@type"] === "Organization");
+      assert.equal(webSite.keywords, "HAX, web components, a quoted one");
+      assert.deepEqual(org.knowsAbout, [
+        "HAX",
+        "web components",
+        "a quoted one",
+      ]);
+    },
+  );
+  // none set: no tag and no properties
+  const plain = byPath(await renderStaticPages(site), "index.html").html;
+  assert.equal(plain.indexOf('name="keywords"'), -1);
+  assert.equal(plain.indexOf('"knowsAbout"'), -1);
+});
+
+test("a site that lists an MCP server gets its card, an ard.json entry and an llms.txt line", async () => {
+  await withDiscovery({ mcp: ["https://mcp.hax.cloud/mcp"] }, async () => {
+    const pages = await renderStaticPages(site);
+    const card = JSON.parse(
+      byPath(pages, ".well-known/mcp/server-card.json").html,
+    );
+    assert.equal(card.name, "cloud.hax.mcp/mcp");
+    assert.equal(card.remotes[0].url, "https://mcp.hax.cloud/mcp");
+    const ard = JSON.parse(byPath(pages, ".well-known/ard.json").html);
+    const entry = ard.entries.find(
+      (e) => e.type === "application/mcp-server-card+json",
+    );
+    assert.equal(
+      entry.identifier,
+      "urn:air:org.github.io:mcp:static-site.mcp.hax.cloud",
+    );
+    assert.equal(
+      entry.url,
+      "https://org.github.io/static-site/.well-known/mcp/server-card.json",
+    );
+    const llms = byPath(pages, "llms.txt").html;
+    assert.ok(
+      llms.indexOf(
+        "## MCP servers\n- [mcp.hax.cloud](https://mcp.hax.cloud/mcp): ",
+      ) !== -1,
+    );
+    // the live copies list it too
+    assert.ok(site.getLLMSTxt("").indexOf("## MCP servers") !== -1);
+  });
+  // not listed: nothing about MCP anywhere
+  const pages = await renderStaticPages(site);
+  assert.equal(byPath(pages, ".well-known/mcp/server-card.json"), undefined);
+  assert.equal(byPath(pages, "llms.txt").html.indexOf("MCP servers"), -1);
+  assert.equal(
+    byPath(pages, ".well-known/ard.json").html.indexOf("mcp-server-card"),
+    -1,
+  );
+});
+
+test("server cards: written and cleared on rebuild; a site's own card is never touched", async () => {
+  const folder = path.join(site.siteDirectory, ".well-known", "mcp");
+  await withDiscovery(
+    { mcp: ["https://mcp.hax.cloud/mcp", "https://b.example/mcp"] },
+    async () => {
+      site.writeMcpServerCards();
+      assert.ok(fs.existsSync(path.join(folder, "server-card.json")));
+      assert.ok(fs.existsSync(path.join(folder, "server-card-2.json")));
+    },
+  );
+  await withDiscovery({ mcp: ["https://mcp.hax.cloud/mcp"] }, async () => {
+    site.writeMcpServerCards();
+    assert.ok(fs.existsSync(path.join(folder, "server-card.json")));
+    assert.equal(fs.existsSync(path.join(folder, "server-card-2.json")), false);
+  });
+  // the site's own card stays, listed or not, and the build leaves it alone
+  fs.writeFileSync(path.join(folder, "server-card.json"), '{"name":"mine"}');
+  try {
+    await withDiscovery({ mcp: ["https://mcp.hax.cloud/mcp"] }, async () => {
+      site.writeMcpServerCards();
+      assert.equal(
+        fs.readFileSync(path.join(folder, "server-card.json"), "utf8"),
+        '{"name":"mine"}',
+      );
+      const pages = await renderStaticPages(site);
+      assert.equal(
+        byPath(pages, ".well-known/mcp/server-card.json"),
+        undefined,
+      );
+    });
+    site.writeMcpServerCards();
+    assert.ok(fs.existsSync(path.join(folder, "server-card.json")));
+  } finally {
+    fs.removeSync(folder);
+  }
+});
+
+test("server cards and an ard.json with an MCP server write the same bytes as haxcms-php", () => {
+  const crypto = require("node:crypto");
+  const { HAXCMSSite } = require("../../src/lib/HAXCMS.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "haxcms-mcp-"));
+  try {
+    const twin = Object.create(HAXCMSSite.prototype);
+    twin.siteDirectory = dir;
+    twin.name = "metasite";
+    twin.manifest = {
+      title: "Meta Test Site",
+      metadata: {
+        site: {
+          name: "metasite",
+          settings: { private: false },
+          mcp: ["https://mcp.hax.cloud/mcp", "https://b.example/mcp"],
+        },
+      },
+    };
+    const hash = (text) =>
+      crypto.createHash("sha256").update(text).digest("hex");
+    const cards = twin.getMcpServerCards();
+    assert.deepEqual(
+      cards.map((card) => card.path),
+      [
+        ".well-known/mcp/server-card.json",
+        ".well-known/mcp/server-card-2.json",
+      ],
+    );
+    // the same numbers are in haxcms-php's HAXCMSSiteMetadataTest
+    assert.equal(
+      hash(cards[0].text + cards[1].text),
+      "5beb85ec99dbfe54fd0a332ad2361539c624832fb14a23ed89b9543e167e9341",
+    );
+    assert.equal(
+      hash(twin.getArdCatalog("https://meta.example.com/sites/meta/")),
+      "9d194fdf01e96648f661e168c7747095a858c701cc6c2bc1db2db17c932f33d0",
+    );
+  } finally {
+    fs.removeSync(dir);
+  }
+});
