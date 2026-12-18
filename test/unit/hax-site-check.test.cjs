@@ -177,6 +177,23 @@ test("every outline problem is listed, not just the first", () => {
   assert.equal(check.isSiteOutline(site), false);
 });
 
+test("a page may list its files as files.json ids (haxtheweb/issues#3043)", () => {
+  const site = clone(SITE);
+  site.items[0].metadata.files = [
+    "a1b2c3d4-0000-4000-8000-000000000001",
+    { url: "files/guestbook.gif" },
+  ];
+  assert.deepEqual(codes(check.checkHaxSite({ siteJson: site })), []);
+  assert.equal(isSiteOutline(site), true);
+  for (const bad of ["", "../files/x", "files/x.gif", { url: "../x" }, 5]) {
+    site.items[0].metadata.files = [bad];
+    const result = check.checkHaxSite({ siteJson: site });
+    assert.deepEqual(codes(result), ["error:ITEM_FILE_URL"], String(bad));
+    assert.equal(result.problems[0].path, "items[0].metadata.files[0]");
+    assert.equal(isSiteOutline(site), false);
+  }
+});
+
 test("the 255 character id limit and the 5000 page limit", () => {
   const site = clone(SITE);
   site.items[0].id = "a".repeat(256);

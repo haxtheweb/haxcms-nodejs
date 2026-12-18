@@ -360,6 +360,132 @@ describe("createSite saves an import's config and lineage", () => {
   });
 });
 
+describe("a site's own theme keeps its settings and the form to change them", () => {
+  const FORM = {
+    configure: [{ property: "tagline", inputMethod: "textfield" }],
+  };
+  async function ownThemeZip(name, settings) {
+    return zipOf(
+      await siteFolder(name, {
+        extra(dir) {
+          const manifest = fs.readJsonSync(path.join(dir, "site.json"));
+          manifest.metadata.theme = {
+            element: "custom-geo-theme",
+            path: "./custom/build/custom.es6.js",
+            settings,
+          };
+          fs.writeJsonSync(path.join(dir, "site.json"), manifest);
+          fs.ensureDirSync(path.join(dir, "custom", "build"));
+          fs.writeFileSync(
+            path.join(dir, "custom", "build", "custom.es6.js"),
+            "export class GeoTheme {}",
+          );
+          fs.ensureDirSync(path.join(dir, "custom", "geo-settings"));
+          fs.writeJsonSync(
+            path.join(dir, "custom", "geo-settings", "settings.json"),
+            FORM,
+          );
+          fs.writeJsonSync(
+            path.join(dir, "custom", "geo-settings", "settings.defaults.json"),
+            { tagline: "Hello" },
+          );
+          fs.writeJsonSync(
+            path.join(dir, "_config", "themes", "custom-geo-theme.json"),
+            { values: { tagline: "Howdy" }, schemaVersion: 1 },
+          );
+        },
+      }),
+    );
+  }
+  async function makeOwn(name, data) {
+    const res = stubRes();
+    await createSite(
+      {
+        headers: {},
+        body: {
+          site: { name, theme: data.site.theme },
+          build: {
+            type: "haxcms",
+            structure: "import",
+            items: data.items,
+            siteFiles: data.siteFiles,
+            config: data.config,
+          },
+        },
+      },
+      res,
+    );
+    assert.equal(res.sent && res.sent.status, 200, JSON.stringify(res.body));
+    const dir = path.join(testRoot, "_sites", name);
+    return { res, dir, manifest: fs.readJsonSync(path.join(dir, "site.json")) };
+  }
+
+  test("the form is written, the theme names it and the values are saved through it", async () => {
+    const data = (
+      await importZip(
+        await ownThemeZip("own-a", "custom/geo-settings/settings.json"),
+      )
+    ).body.data;
+    assert.deepEqual(data.config.themeSettings, {
+      "custom-geo-theme": {
+        values: { tagline: "Howdy" },
+        form: "custom/geo-settings/settings.json",
+      },
+    });
+    const { res, dir, manifest } = await makeOwn("own-a", data);
+    assert.equal(manifest.metadata.theme.element, "custom-geo-theme");
+    assert.equal(
+      manifest.metadata.theme.settings,
+      "custom/geo-settings/settings.json",
+    );
+    assert.deepEqual(
+      fs.readJsonSync(
+        path.join(dir, "custom", "geo-settings", "settings.json"),
+      ),
+      FORM,
+    );
+    assert.deepEqual(
+      fs.readJsonSync(
+        path.join(dir, "_config", "themes", "custom-geo-theme.json"),
+      ).values,
+      { tagline: "Howdy" },
+    );
+    assert.equal(res.sent.data.warnings, undefined);
+  });
+
+  test("a form named in config that was not written is not named, and is reported", async () => {
+    const data = (
+      await importZip(
+        await ownThemeZip("own-b", "custom/geo-settings/settings.json"),
+      )
+    ).body.data;
+    delete data.siteFiles["custom/geo-settings/settings.json"];
+    const { res, manifest } = await makeOwn("own-b", data);
+    assert.equal(manifest.metadata.theme.settings, undefined);
+    assert.deepEqual(res.sent.data.warnings, [
+      { type: "themeSettings", id: "custom-geo-theme", reason: "no-form" },
+    ]);
+  });
+
+  test("a registry theme never takes a form path from config", async () => {
+    const { res, site } = await make("own-c", {
+      items: [],
+      config: {
+        themeSettings: {
+          "clean-one": {
+            values: {},
+            form: "custom/geo-settings/settings.json",
+          },
+        },
+      },
+    });
+    assert.equal(site.manifest.metadata.theme.settings, undefined);
+    assert.deepEqual(res.sent.data.warnings, [
+      { type: "themeSettings", id: "clean-one", reason: "no-form" },
+    ]);
+  });
+});
+
 test.after(() => {
   fs.removeSync(testRoot);
 });

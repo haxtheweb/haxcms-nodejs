@@ -141,6 +141,117 @@ test("the site's custom build comes back staged in siteFiles", async () => {
   assert.equal(fs.readFileSync(staged, "utf8"), "export class GeoTheme {}");
 });
 
+// a page saved since haxtheweb/issues#3043 lists its files as the ids of
+// files/files.json records; a page made by the CLI lists none
+test("files come by id from files/files.json, and by what a page's HTML and banner name", async () => {
+  const siteJson = JSON.parse(JSON.stringify(SITE_JSON));
+  siteJson.items[0].metadata = {
+    files: ["a1b2c3d4-0000-4000-8000-000000000001", "not-in-the-index"],
+    image: "./files/banner.jpg",
+  };
+  const res = await run(
+    await makeZip("", siteJson, (zip) => {
+      zip.file(
+        "pages/home/index.html",
+        '<p>Hi</p><media-image source="files/photo.jpg"></media-image><a href="https://example.com/files/x.jpg">x</a>',
+      );
+      zip.file(
+        "files/files.json",
+        JSON.stringify({
+          data: {
+            files: [
+              {
+                uuid: "a1b2c3d4-0000-4000-8000-000000000001",
+                path: "files/guestbook.gif",
+              },
+              { uuid: "a1b2c3d4-0000-4000-8000-000000000002", path: "../x" },
+            ],
+          },
+        }),
+      );
+      zip.file("files/photo.jpg", "photo");
+      zip.file("files/banner.jpg", "banner");
+      zip.file("files/unused.jpg", "unused");
+    }),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(Object.keys(res.body.data.files).sort(), [
+    "files/banner.jpg",
+    "files/guestbook.gif",
+    "files/photo.jpg",
+  ]);
+});
+
+test("a site's own theme brings its settings form and the form's defaults", async () => {
+  const siteJson = JSON.parse(JSON.stringify(SITE_JSON));
+  siteJson.metadata.theme = {
+    element: "custom-geo-theme",
+    path: "./custom/build/custom.es6.js",
+    settings: "custom/geo-settings/settings.json",
+  };
+  const form = JSON.stringify({
+    configure: [{ property: "tagline", inputMethod: "textfield" }],
+  });
+  const res = await run(
+    await makeZip("", siteJson, (zip) => {
+      zip.file("custom/build/custom.es6.js", "export class GeoTheme {}");
+      zip.file("custom/geo-settings/settings.json", form);
+      zip.file(
+        "custom/geo-settings/settings.defaults.json",
+        '{"tagline":"Hello"}',
+      );
+    }),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  const data = res.body.data;
+  assert.deepEqual(Object.keys(data.siteFiles).sort(), [
+    "custom/build/custom.es6.js",
+    "custom/geo-settings/settings.defaults.json",
+    "custom/geo-settings/settings.json",
+  ]);
+  assert.equal(
+    fs.readFileSync(
+      data.siteFiles["custom/geo-settings/settings.json"],
+      "utf8",
+    ),
+    form,
+  );
+  assert.deepEqual(data.config, {
+    themeSettings: {
+      "custom-geo-theme": { form: "custom/geo-settings/settings.json" },
+    },
+  });
+});
+
+test("a settings form outside custom/, or for a registry theme, does not come", async () => {
+  for (const theme of [
+    {
+      element: "custom-geo-theme",
+      path: "./custom/build/custom.es6.js",
+      settings: "geo-settings.json",
+    },
+    {
+      element: "clean-one",
+      path: "@haxtheweb/clean-one/clean-one.js",
+      settings: "custom/geo-settings/settings.json",
+    },
+  ]) {
+    const siteJson = JSON.parse(JSON.stringify(SITE_JSON));
+    siteJson.metadata.theme = theme;
+    const res = await run(
+      await makeZip("", siteJson, (zip) => {
+        zip.file("geo-settings.json", "{}");
+        zip.file("custom/geo-settings/settings.json", "{}");
+      }),
+    );
+    assert.equal(res.statusCode, 200);
+    // makeZip's custom build is the untouched boilerplate, which carries
+    // nothing: only the form could have come
+    assert.deepEqual(res.body.data.siteFiles, {});
+    assert.equal(res.body.data.config, null);
+  }
+});
+
 test("site zip import is off unless the operator turns it on", async () => {
   delete process.env.HAXCMS_SITE_ZIP_IMPORT;
   const config = HAXCMSMod.HAXCMS.config;
