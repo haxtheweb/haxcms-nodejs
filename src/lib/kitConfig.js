@@ -84,6 +84,41 @@ function collectKitConfig(site, context = {}) {
   return Object.keys(config).length > 0 ? config : null;
 }
 
+// A site zip carries its own theme's settings form as a site file and says
+// which file it is (themeSettings.<element>.form). Once createSite has
+// written that file, the new site's theme names it, so the values are saved
+// through the form and the form is there to change them. Only for the
+// site's own theme: a registry theme's form comes from its registry entry.
+async function nameOwnThemeForm(site, element, haxcms, doc) {
+  const theme = site.manifest.metadata.theme;
+  const themes = haxcms && haxcms.getThemes ? haxcms.getThemes() || {} : {};
+  if (
+    !isObject(doc) ||
+    typeof doc.form !== "string" ||
+    isObject(themes[element]) ||
+    !isObject(theme) ||
+    typeof theme.path !== "string" ||
+    theme.path.startsWith("@") ||
+    (typeof theme.settings === "string" && theme.settings !== "")
+  ) {
+    return;
+  }
+  const where = themeSettingsForm.formLocation(
+    null,
+    Object.assign({}, theme, { settings: doc.form }),
+  );
+  if (!where || !where.file.startsWith("custom/")) {
+    return;
+  }
+  theme.settings = where.file;
+  if (!themeSettingsForm.loadForm(haxcms, site, element)) {
+    // the file did not land (refused, or the zip did not have it)
+    delete theme.settings;
+    return;
+  }
+  await site.manifest.save(false);
+}
+
 /**
  * Save a Kit's build.config into a new site; resolves with the warnings for
  * what was skipped
@@ -158,6 +193,7 @@ async function applyKitConfig(site, config, context = {}) {
   const settings = isObject(config.themeSettings) ? config.themeSettings : {};
   if (element && Object.prototype.hasOwnProperty.call(settings, element)) {
     const doc = settings[element];
+    await nameOwnThemeForm(site, element, context.haxcms, doc);
     const form = themeSettingsForm.loadForm(context.haxcms, site, element);
     if (!form) {
       warnings.push({ type: "themeSettings", id: element, reason: "no-form" });

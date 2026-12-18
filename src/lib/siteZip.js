@@ -5,6 +5,8 @@ const path = require("path");
 const JSZip = require("jszip");
 const { boundZipBuffer, hasZipSignature } = require("./boundedZip.js");
 const { stageFileBuffer } = require("./stageRemoteFile.js");
+const FileContentScanner = require("./FileContentScanner.js");
+const themeSettingsForm = require("./themeSettingsForm.js");
 
 // A HAXcms site zip is what Download site gives: site.json (JSON Outline
 // Schema) with pages/, files/ and maybe custom/ beside it, either at the top
@@ -128,6 +130,97 @@ function siteRoot(zip) {
   return siteCheck.siteRoot(paths);
 }
 
+const FILE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const isPlainObjectValue = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+// files/files.json: the site's file records, as id -> files/ path
+async function readFileIndex(read) {
+  const index = new Map();
+  const entry = read("files/files.json");
+  if (!entry) {
+    return index;
+  }
+  let doc;
+  try {
+    doc = JSON.parse(await entry.async("string"));
+  } catch {
+    return index;
+  }
+  const records =
+    doc && doc.data && Array.isArray(doc.data.files) ? doc.data.files : [];
+  for (const record of records) {
+    if (
+      isPlainObjectValue(record) &&
+      typeof record.uuid === "string" &&
+      FILE_ID.test(record.uuid)
+    ) {
+      const filePath = siteRelativePath(record.path);
+      if (/^files\/./.test(filePath)) {
+        index.set(record.uuid, filePath);
+      }
+    }
+  }
+  return index;
+}
+
+// the files/ paths a page uses: what it lists, what its HTML names and its
+// banner image
+function pageFilePaths(item, fileIndex) {
+  const found = new Set();
+  const add = (value) => {
+    const filePath = siteRelativePath(value);
+    if (/^files\/./.test(filePath) && filePath !== "files/files.json") {
+      found.add(filePath);
+    }
+  };
+  const metadata = isPlainObjectValue(item.metadata) ? item.metadata : {};
+  if (Array.isArray(metadata.files)) {
+    for (const file of metadata.files) {
+      if (typeof file === "string") {
+        if (fileIndex.has(file)) {
+          found.add(fileIndex.get(file));
+        }
+      } else if (isPlainObjectValue(file) && typeof file.url === "string") {
+        add(file.url);
+      }
+    }
+  }
+  FileContentScanner.extractFileReferences(item.contents).forEach(add);
+  if (typeof metadata.image === "string") {
+    add(metadata.image);
+  }
+  return Array.from(found);
+}
+
+// a site's own theme's settings form and its defaults beside it, as site
+// paths under custom/ (where createSite writes siteFiles), or []
+function themeFormPaths(siteJson) {
+  const theme =
+    siteJson && siteJson.metadata && isPlainObjectValue(siteJson.metadata.theme)
+      ? siteJson.metadata.theme
+      : null;
+  if (
+    !theme ||
+    typeof theme.element !== "string" ||
+    typeof theme.path !== "string" ||
+    theme.path.startsWith("@")
+  ) {
+    return [];
+  }
+  const location = themeSettingsForm.formLocation(null, theme);
+  if (!location || !location.file.startsWith("custom/")) {
+    return [];
+  }
+  return [
+    location.file,
+    path.posix.join(
+      path.posix.dirname(location.file),
+      "settings.defaults.json",
+    ),
+  ];
+}
+
 /**
  * Read an uploaded HAXcms site zip.
  * @param {Buffer} buffer the upload
@@ -174,6 +267,7 @@ async function readSiteZip(buffer, stagingRoot) {
   const files = {};
   const siteFiles = {};
   let stagingIdx = 0;
+  const fileIndex = await readFileIndex(read);
   try {
     for (let i = 0; i < siteJson.items.length; i++) {
       const item = siteJson.items[i];
@@ -184,29 +278,24 @@ async function readSiteZip(buffer, stagingRoot) {
         const page = read(item.location);
         item.contents = page ? await page.async("string") : "";
       }
-      if (
-        item.metadata &&
-        item.metadata.files &&
-        Array.isArray(item.metadata.files)
-      ) {
-        for (let j = 0; j < item.metadata.files.length; j++) {
-          const file = item.metadata.files[j];
-          if (!file || typeof file.url !== "string") {
-            continue;
-          }
-          const entry = read(file.url);
-          if (!entry || files[file.url]) {
-            continue;
-          }
-          const staged = stageFileBuffer(
-            await entry.async("nodebuffer"),
-            stagingRoot,
-            stagingIdx++,
-            file.url,
-          );
-          if (staged) {
-            files[file.url] = staged;
-          }
+      // what the page uses from files/: the files it lists (a { url }, or
+      // the id of a files/files.json record, as pages saved since
+      // haxtheweb/issues#3043 list them), the files/ paths its HTML names
+      // and its banner image, so a page that lists nothing still brings
+      // what it shows
+      for (const filePath of pageFilePaths(item, fileIndex)) {
+        const entry = read(filePath);
+        if (!entry || files[filePath]) {
+          continue;
+        }
+        const staged = stageFileBuffer(
+          await entry.async("nodebuffer"),
+          stagingRoot,
+          stagingIdx++,
+          filePath,
+        );
+        if (staged) {
+          files[filePath] = staged;
         }
       }
     }
@@ -228,11 +317,47 @@ async function readSiteZip(buffer, stagingRoot) {
         }
       }
     }
+    // the site's own theme's settings form and its defaults (Theme
+    // settings, haxtheweb/issues#3467), so the site keeps its settings and
+    // the form to change them; createSite writes them through the same
+    // siteFiles checks
+    for (const formPath of themeFormPaths(siteJson)) {
+      const entry = read(formPath);
+      if (!entry) {
+        continue;
+      }
+      const staged = stageFileBuffer(
+        await entry.async("nodebuffer"),
+        stagingRoot,
+        stagingIdx++,
+        formPath,
+      );
+      if (staged) {
+        siteFiles[formPath] = staged;
+      }
+    }
   } catch (e) {
     unlinkStaged(files);
+    unlinkStaged(siteFiles);
     throw e;
   }
   const carried = await readSiteConfig(zip, root, siteJson, stagingRoot);
+  const formPath = themeFormPaths(siteJson)[0];
+  if (formPath && siteFiles[formPath]) {
+    // which file is the form: the new site's theme names it once written
+    const element = siteJson.metadata.theme.element;
+    const config = carried.config || {};
+    const settings = isPlainObjectValue(config.themeSettings)
+      ? config.themeSettings
+      : {};
+    settings[element] = Object.assign(
+      {},
+      isPlainObjectValue(settings[element]) ? settings[element] : {},
+      { form: formPath },
+    );
+    config.themeSettings = settings;
+    carried.config = config;
+  }
 
   const metadata =
     siteJson.metadata && typeof siteJson.metadata === "object"

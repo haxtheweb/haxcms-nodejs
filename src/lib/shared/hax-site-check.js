@@ -34,7 +34,7 @@
   "use strict";
 
   // version of these rules; changes with the hax-handoff protocol
-  const VERSION = "1.0.0";
+  const VERSION = "1.1.0";
 
   const LIMITS = Object.freeze({
     // pages in one site.json
@@ -58,6 +58,13 @@
 
   function isPlainObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  // the id of a files/files.json record, as a saved page lists its files
+  function isFileId(value) {
+    return (
+      typeof value === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value)
+    );
   }
 
   function optional(value, type) {
@@ -253,14 +260,17 @@
         return;
       }
       files.forEach((file, j) => {
+        // a { url } under files/, or the id of a files/files.json record,
+        // which is how a page saved since haxtheweb/issues#3043 lists them
         if (
-          !isPlainObject(file) ||
-          !/^files\/./.test(siteRelativePath(file.url))
+          !isFileId(file) &&
+          (!isPlainObject(file) ||
+            !/^files\/./.test(siteRelativePath(file.url)))
         ) {
           err(
             "ITEM_FILE_URL",
-            "Each file a page lists must have a url under files/ inside the site.",
-            at + ".metadata.files[" + j + "].url",
+            "Each file a page lists must be a url under files/ inside the site, or the id of a file in files/files.json.",
+            at + ".metadata.files[" + j + "]",
           );
         }
       });
@@ -432,7 +442,8 @@
         const files =
           item.metadata && item.metadata.files ? item.metadata.files : [];
         files.forEach((file, j) => {
-          if (!has(file.url)) {
+          // an id is checked by the importer against files/files.json
+          if (isPlainObject(file) && !has(file.url)) {
             problems.push(
               problem(
                 "warning",
