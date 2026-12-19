@@ -157,6 +157,16 @@ export class HaxcmsPluginHost extends MemoryBackend {
       ...(user !== undefined ? { user } : {}),
       ...(hookTimeout ? { hookTimeout } : {}),
     });
+    // what this engine was built with, so restart() can build the next request's engine the same way
+    this.constructedWith = {
+      root,
+      configDir,
+      version,
+      hookTimeout,
+      liveNetwork,
+      liveExec,
+      target,
+    };
     this.haxSite = site;
     this.root = root;
     this.configDir = configDir || join(root, "_config");
@@ -286,6 +296,26 @@ export class HaxcmsPluginHost extends MemoryBackend {
         if (r) this.records.region[r.id] = clone(r);
       }
     }
+    this.hydratePluginRecords();
+  }
+  /**
+   * Plugin entity records (spec/04, Plugin entity storage) are what their declared store holds, not what an earlier
+   * request left in memory: a cached engine reads them again with the site's other records. A store that cannot be
+   * read is logged and leaves that plugin's records empty; it never fails the page view.
+   * Mirrors haxcms-php HAXCMSPluginHost::hydratePluginRecords.
+   */
+  hydratePluginRecords() {
+    if (!this.plugins || !this.plugins.length) return;
+    try {
+      this.hydratePluginEntities({ replace: true });
+    } catch (e) {
+      // a log entry, not an API message: it is never sent to a client
+      this.log.push({
+        level: "warn",
+        plugin: "core",
+        message: `plugin entity records could not be read: ${e && e.message}`,
+      });
+    }
   }
   /**
    * Core's region storage for this site (entities.yaml `region`, a jos.index kept in the site's _config), so a
@@ -315,11 +345,46 @@ export class HaxcmsPluginHost extends MemoryBackend {
   // re-read site.json and the page files: records are what is on disk, not what was last held in memory
   // (conformance `reload` step, spec/13 section 9)
   async reload() {
-    if (!this.haxSite) return;
+    if (!this.haxSite) {
+      // the system engine has no site records, but its plugins' entities live in system stores
+      this.hydratePluginRecords();
+      return;
+    }
     const fresh = new JSONOutlineSchema();
     if (await fresh.load(this.haxSite.manifest.file))
       this.haxSite.manifest = fresh;
     this.hydrate();
+  }
+  /**
+   * The next request's engine for the same site (conformance `restart` step, spec/13 section 9): a new host over the
+   * same site folder and store root, loaded with the same plugins and settings, holding nothing this one kept in
+   * memory except the in-memory stores a real server would also keep. Its records are read from disk, so a plugin
+   * entity comes back only if it was written to its store (spec/04, Plugin entity storage).
+   * Mirrors haxcms-php HAXCMSPluginHost::restart.
+   */
+  async restart() {
+    if (!this.loadedWith) {
+      await this.reload();
+      return this;
+    }
+    let site = this.haxSite;
+    if (site) {
+      const fresh = new JSONOutlineSchema();
+      if (await fresh.load(site.manifest.file)) site.manifest = fresh;
+    }
+    const next = new HaxcmsPluginHost({
+      ...this.constructedWith,
+      site,
+      user: this.user,
+    });
+    next.now = this.now;
+    next.memory = this.memory;
+    next.execFakes = this.execFakes;
+    next.fetchFakes = this.fetchFakes;
+    next.urlAliases = this.urlAliases;
+    next.providedModules = this.providedModules;
+    await next.load(this.loadedWith.dirs, this.loadedWith.options);
+    return next;
   }
   // an atomic transaction that fails puts back what it wrote to disk too (the engine restores the files it was told
   // about through rememberFile); site.json is then read again so the next save does not write the rolled-back pages
