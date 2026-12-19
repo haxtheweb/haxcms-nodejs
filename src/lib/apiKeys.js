@@ -1,5 +1,9 @@
 const fs = require('fs-extra');
 const path = require('path');
+const { systemConfigStorage } = require('./systemConfigStore.js');
+
+// the secret-config key whose document is settings/apiKeys.json
+const API_KEYS_KEY = 'api';
 
 const SUPPORTED_API_KEY_PROVIDERS = [
   'youtube',
@@ -59,17 +63,16 @@ function hasSupportedApiKeyPayload(input = {}) {
 }
 
 async function readApiKeys(haxcms) {
-  const filePath = getApiKeysFilePath(haxcms);
-  let existing = {};
-  if (await fs.pathExists(filePath)) {
-    try {
-      existing = JSON.parse(await fs.readFile(filePath, 'utf8'));
-    }
-    catch {
-      existing = {};
-    }
+  // the apiKeys secret-config entity (haxtheweb/issues#3467): a missing file
+  // reads as null and one that does not parse as {}
+  let existing = null;
+  try {
+    existing = systemConfigStorage(haxcms, 'secret-config').read(API_KEYS_KEY);
   }
-  return normalizeApiKeys(existing);
+  catch {
+    existing = null;
+  }
+  return normalizeApiKeys(existing === null ? {} : existing);
 }
 
 function readConfigApiKeys(haxcms) {
@@ -104,41 +107,13 @@ async function readEffectiveApiKeys(haxcms) {
   return normalizeApiKeys(mergedApiKeys);
 }
 
-// Security (SEC-INSTALL), PHP parity: same semantics as HAXCMS.writeSecretFile +
-// chmodSecretFile, for callers that pass a plain config object.
-function writeSecretFileFallback(filePath, data) {
-  if (process.platform === 'win32') {
-    fs.writeFileSync(filePath, data);
-    return;
-  }
-  fs.writeFileSync(filePath, data, { mode: 0o600 });
-  try {
-    fs.chmodSync(filePath, 0o600);
-  }
-  catch {
-    // non-fatal
-  }
-}
-
+// Security (SEC-INSTALL), PHP parity: apiKeys.json holds third-party API
+// secrets. It is a secret-config entity, so ConfigStorage writes it
+// atomically and owner-only (0600) from the temp file's first byte, inside
+// the system write lock, and no entity route serves it.
 async function writeApiKeys(haxcms, keys = {}) {
-  const filePath = getApiKeysFilePath(haxcms);
   const normalized = normalizeApiKeys(keys);
-  await fs.ensureDir(path.dirname(filePath));
-  const data = `${JSON.stringify(normalized, null, 2)}\n`;
-  // Security (SEC-INSTALL), PHP parity: apiKeys.json holds third-party API secrets, so
-  // write it 0600 via the HAXCMS secret-file helpers (mode on create) and then
-  // chmod (covers a pre-existing file created with the default umask).
-  if (
-    haxcms &&
-    typeof haxcms.writeSecretFile === 'function' &&
-    typeof haxcms.chmodSecretFile === 'function'
-  ) {
-    haxcms.writeSecretFile(filePath, data);
-    haxcms.chmodSecretFile(filePath);
-  }
-  else {
-    writeSecretFileFallback(filePath, data);
-  }
+  await systemConfigStorage(haxcms, 'secret-config').write(API_KEYS_KEY, normalized);
   return normalized;
 }
 

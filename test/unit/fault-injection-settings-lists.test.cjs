@@ -8,7 +8,7 @@
 // this, a full disk turned the new-site dashboard's theme and skeleton lists
 // into 500s (no themes, no screenshots, no templates).
 //
-// Faults are injected at the filesystem boundary: fs-extra methods are
+// Faults are injected at the filesystem boundary: node fs methods are
 // mocked with node:test mocks so the settings write throws the errno a full
 // disk / read-only mount would. No production seam is added.
 //
@@ -70,16 +70,30 @@ function errnoError(code) {
 }
 
 // every way the settings save can fail: the folder cannot be made, or the
-// file cannot be written
+// file cannot be written. The enabled maps are config entities
+// (haxtheweb/issues#3467), written by ConfigStorage with node's fs (mkdir,
+// then an atomic temp file), so the faults go there, only for paths in the
+// settings folder (the system write lock beside it still works).
 function failSettingsWrites(t, code) {
   const fired = [];
-  t.mock.method(fs, "ensureDir", async (dir) => {
-    fired.push(["ensureDir", dir]);
-    throw errnoError(code);
+  const nodeFs = require("node:fs");
+  const inSettings = (p) =>
+    String(p).split(path.sep).join("/").indexOf("/settings") !== -1;
+  const originalMkdirSync = nodeFs.mkdirSync;
+  const originalOpenSync = nodeFs.openSync;
+  t.mock.method(nodeFs, "mkdirSync", function (dir, ...rest) {
+    if (inSettings(dir)) {
+      fired.push(["mkdirSync", dir]);
+      throw errnoError(code);
+    }
+    return originalMkdirSync.call(this, dir, ...rest);
   });
-  t.mock.method(fs, "writeFile", async (file) => {
-    fired.push(["writeFile", file]);
-    throw errnoError(code);
+  t.mock.method(nodeFs, "openSync", function (file, ...rest) {
+    if (inSettings(file)) {
+      fired.push(["openSync", file]);
+      throw errnoError(code);
+    }
+    return originalOpenSync.call(this, file, ...rest);
   });
   // keep the expected warning out of the test output
   t.mock.method(console, "warn", () => {});

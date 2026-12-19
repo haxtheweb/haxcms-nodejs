@@ -6508,12 +6508,20 @@ class HAXCMSClass {
     this.boilerplatePath = __dirname + "/../boilerplate/";
     // these are relative to root which is cwd
     this.sitesDirectory = "_sites";
-    // CLI's do not operate in multisite mode default folder creator
-    if (!systemStructureContext() && !this.isCLI()) {
+    // CLI's do not operate in multisite mode default folder creator.
+    // A working directory that is itself a site (it has site.json) is a
+    // single site; the check is synchronous on purpose, since
+    // systemStructureContext() is async and its Promise is always truthy
+    // (haxtheweb/issues#3544).
+    if (!cwdIsSiteFolder() && !this.isCLI()) {
       this.operatingContext = "multisite";
       // verify exists
-      if (!fs.existsSync(path.join(HAXCMS_ROOT, this.sitesDirectory))) {
-        fs.mkdirSync(path.join(HAXCMS_ROOT, this.sitesDirectory));
+      try {
+        if (!fs.existsSync(path.join(HAXCMS_ROOT, this.sitesDirectory))) {
+          fs.mkdirSync(path.join(HAXCMS_ROOT, this.sitesDirectory));
+        }
+      } catch {
+        // non-fatal: a read-only working directory still serves its sites
       }
     } else {
       this.operatingContext = "single";
@@ -6861,6 +6869,24 @@ class HAXCMSClass {
    */
   isCLI() {
     return process.env.haxcms_middleware === "node-cli";
+  }
+  /**
+   * Are sites served under the sites directory (/_sites/<name>/)? What the
+   * running server declared wins (app.js sets runtimeServerMode once it knows
+   * whether it serves one site or many); before that, the operating context
+   * or a multi-site deployment profile says so (haxtheweb/issues#3544).
+   */
+  servesMultisite() {
+    if (this.runtimeServerMode === "single-site") {
+      return false;
+    }
+    if (this.runtimeServerMode === "multisite") {
+      return true;
+    }
+    return (
+      this.operatingContext === "multisite" ||
+      this.getDeploymentProfile() === "self-hosted-multi-site"
+    );
   }
   /**
    * Deployment profile controls platform-level MCP defaults.
@@ -7614,10 +7640,7 @@ class HAXCMSClass {
    */
   siteConnectionJSON(siteToken = "", siteName = "", req = currentRequest()) {
     const origin = this.getRequestOrigin(req);
-    const isMultisite =
-      this.operatingContext === "multisite" ||
-      (typeof this.getDeploymentProfile === "function" &&
-        this.getDeploymentProfile() === "self-hosted-multi-site");
+    const isMultisite = this.servesMultisite();
     const normalizedSiteName = String(siteName || "").trim();
     let browseEndPoint = "x/api/v1/files";
     if (isMultisite && normalizedSiteName !== "") {
@@ -8355,8 +8378,15 @@ class HAXCMSClass {
           cleaned.users[userKey] = keptUser;
         }
       }
-      this.writeSecretFile(storePath, JSON.stringify(cleaned, null, 2));
-      this.chmodSecretFile(storePath);
+      // the shared config adapter's atomic write (haxtheweb/issues#3467):
+      // 0600 from the temp file's first byte, renamed over the store, so a
+      // reader never sees half a file
+      require("./ConfigStorage.js").writeFileAtomic(
+        storePath,
+        JSON.stringify(cleaned, null, 2),
+        0o600,
+        0o700,
+      );
       return true;
     } catch {
       return false;
@@ -9151,6 +9181,16 @@ class HAXCMSClass {
 }
 const HAXCMS = new HAXCMSClass();
 
+// is dir (the working directory by default) a site folder? The same test
+// systemStructureContext starts with, answered without loading the site.
+function cwdIsSiteFolder(dir = null) {
+  try {
+    return fs.pathExistsSync(path.join(dir || process.cwd(), SITE_FILE_NAME));
+  } catch {
+    return false;
+  }
+}
+
 // recursively look backwards for site.json until we find one or have none (null)
 async function systemStructureContext(dir = null) {
   if (!dir) {
@@ -9185,6 +9225,7 @@ module.exports = {
   HAXCMSSite,
   queueSitePush,
   systemStructureContext,
+  cwdIsSiteFolder,
   loadConfigJson,
   sanitizeGitCommitMessage,
   isSafeGitRemoteUrl,

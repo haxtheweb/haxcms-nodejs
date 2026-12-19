@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const path = require("path");
+const { systemConfigStorage } = require("./systemConfigStore.js");
 
 function normalizeBoolean(value, defaultValue = true) {
   if (typeof value === "boolean") {
@@ -131,23 +132,17 @@ function applyDetectedThemeDefaults(
 }
 
 async function readEnabledThemeMap(haxcms) {
-  const filePath = getEnabledThemesFilePath(haxcms);
-  if (!(await fs.pathExists(filePath))) {
-    return {};
-  }
+  // the enabledThemes config entity (haxtheweb/issues#3467); a missing file
+  // reads as null and one that does not parse as {}, both an empty map
   try {
-    const raw = await fs.readFile(filePath, "utf8");
-    if (!raw || raw.trim() === "") {
-      return {};
-    }
-    return normalizeEnabledThemeMap(haxcms, JSON.parse(raw));
+    const stored = systemConfigStorage(haxcms).read("enabledThemes");
+    return stored === null ? {} : normalizeEnabledThemeMap(haxcms, stored);
   } catch {
     return {};
   }
 }
 
 async function writeEnabledThemeMap(haxcms, enabledThemes = {}) {
-  const filePath = getEnabledThemesFilePath(haxcms);
   const normalized = normalizeEnabledThemeMap(haxcms, enabledThemes);
   const keys = Object.keys(normalized).sort();
   const sorted = {};
@@ -155,12 +150,11 @@ async function writeEnabledThemeMap(haxcms, enabledThemes = {}) {
     const key = keys[i];
     sorted[key] = normalized[key] !== false;
   }
-  await fs.ensureDir(path.dirname(filePath));
-  await fs.writeFile(
-    filePath,
-    `${JSON.stringify({ enabledThemes: sorted }, null, 2)}\n`,
-    "utf8",
-  );
+  // the same file and shape as before, now an atomic write inside the
+  // system write lock (haxtheweb/issues#3467)
+  await systemConfigStorage(haxcms).write("enabledThemes", {
+    enabledThemes: sorted,
+  });
   return sorted;
 }
 
