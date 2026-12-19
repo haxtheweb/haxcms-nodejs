@@ -3522,8 +3522,8 @@ test("system API canonical user-token-secured reads enforce X-HAXCMS-User-Token"
       }
       assert.equal(
         result.bodyJson.data.count,
-        14,
-        "Expected 14 entity descriptors from the merged registry",
+        15,
+        "Expected 15 entity descriptors from the merged registry",
       );
       // Verify the system entity descriptor has the extended EntityDescriptor
       // shape (storage block + scope).
