@@ -1,0 +1,237 @@
+"use strict";
+// Plugin front ends in static copies (haxtheweb/issues#3513): a staticCapable plugin whose block a published page uses
+// travels with the copy (its frontend/dist files under files/haxcms-managed/plugins/<id>/, a registry.json beside them
+// with entries relative to it, and a meta tag on every page naming that registry); a block of a plugin that needs a
+// server becomes a notice saying so, linking the live page when the caller knows the live site; the report names the
+// pages first. The reference example plugin (staticCapable: false, block awesome-explosion) stands for the second
+// kind, a stand-in tip-jar plugin for the first.
+//
+// Constraints honored: CommonJS (.cjs), require(), node:test + node:assert/strict, no optional chaining.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs-extra");
+const os = require("os");
+const path = require("path");
+
+const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), "static-plugins-"));
+process.env.HAXCMS_ROOT = testRoot + "/";
+const spec = path.join(__dirname, "..", "..", "src", "lib", "plugins", "spec");
+const tipJar = path.join(testRoot, "dev-plugins", "tip-jar");
+process.env.HAXCMS_PLUGIN_DIRS = [
+  path.join(spec, "conformance", "reference", "example"),
+  tipJar,
+].join(path.delimiter);
+
+fs.ensureDirSync(path.join(tipJar, "registries", "elements"));
+fs.ensureDirSync(path.join(tipJar, "frontend", "dist", "lib"));
+fs.ensureDirSync(path.join(tipJar, "src", "nodejs"));
+fs.ensureDirSync(path.join(tipJar, "src", "php"));
+fs.writeFileSync(
+  path.join(tipJar, "src", "nodejs", "index.js"),
+  "export default { hooks: {} };\n",
+);
+fs.writeFileSync(
+  path.join(tipJar, "src", "php", "Plugin.php"),
+  "<?php\nclass TipJarPlugin {}\n",
+);
+fs.writeFileSync(
+  path.join(tipJar, "plugin.yaml"),
+  [
+    'specVersion: "0.1.0"',
+    "id: tip-jar",
+    "uuid: 9c2d4e6f-1a3b-4c5d-8e7f-0a1b2c3d4e5f",
+    "title: Tip jar",
+    "description: A buy button that runs in the browser.",
+    "version: 0.2.0",
+    "category: other",
+    "icon: icons:payment",
+    "license: Apache-2.0",
+    "tagPrefix: tip-",
+    "runtimes: [nodejs, php]",
+    "entry:",
+    "  nodejs: src/nodejs/index.js",
+    "  php: src/php/Plugin.php",
+    "staticCapable: true",
+    "",
+  ].join("\n"),
+);
+fs.writeFileSync(
+  path.join(tipJar, "registries", "elements", "tip-jar.yaml"),
+  [
+    "tag: tip-jar",
+    "path: frontend/dist/tip-jar.js",
+    "role: block",
+    "haxProperties: frontend/dist/tip-jar.haxProperties.json",
+    "",
+  ].join("\n"),
+);
+fs.writeFileSync(
+  path.join(tipJar, "frontend", "dist", "tip-jar.js"),
+  'import "./lib/helper.js";\nclass TipJar extends HTMLElement {}\ncustomElements.define("tip-jar", TipJar);\n',
+);
+fs.writeFileSync(
+  path.join(tipJar, "frontend", "dist", "lib", "helper.js"),
+  "export const helper = 1;\n",
+);
+fs.writeFileSync(
+  path.join(tipJar, "frontend", "dist", "tip-jar.haxProperties.json"),
+  JSON.stringify({
+    gizmo: {
+      title: "Tip jar",
+      description: "A tip button",
+      icon: "icons:payment",
+    },
+    settings: { configure: [], advanced: [] },
+  }),
+);
+// binary files are not carried
+fs.writeFileSync(
+  path.join(tipJar, "frontend", "dist", "logo.png"),
+  Buffer.from([0x89, 0x50]),
+);
+
+const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+HAXCMS.configDirectory = path.join(testRoot, "_config");
+fs.ensureDirSync(HAXCMS.configDirectory);
+const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+const staticPlugins = require("../../src/lib/plugins/staticPlugins.js");
+const { renderStaticPages } = require("../../src/lib/staticPages.js");
+
+let site;
+
+function addPage(id, slug, content) {
+  const location = "pages/" + id + "/index.html";
+  fs.ensureDirSync(path.join(site.siteDirectory, "pages", id));
+  fs.writeFileSync(path.join(site.siteDirectory, location), content);
+  site.manifest.items.push({
+    id,
+    indent: 0,
+    location,
+    order: site.manifest.items.length,
+    parent: null,
+    title: slug,
+    slug,
+    description: "",
+    metadata: {},
+  });
+}
+
+function byPath(pages, p) {
+  return pages.find((x) => x.path === p);
+}
+
+before(async () => {
+  site = await HAXCMS.loadSite("static-plugins-demo", true);
+  site.manifest.metadata.site.domain = "https://example.org/demo";
+  fs.writeFileSync(
+    path.join(site.siteDirectory, site.manifest.items[0].location),
+    "<p>Home.</p>",
+  );
+  addPage(
+    "item-shop",
+    "shop",
+    '<p>Buy one.</p><tip-jar price="5"></tip-jar><tip-jars-not-mine></tip-jars-not-mine>',
+  );
+  addPage(
+    "item-boom",
+    "boom",
+    '<p>Boom.</p><awesome-explosion size="big"><span>inner</span></awesome-explosion><p>After.</p>',
+  );
+  pluginSystem.reset();
+});
+
+after(() => fs.removeSync(testRoot));
+
+test("the report names what travels and which pages need the live site", async () => {
+  const report = await staticPlugins.staticPluginReport(site);
+  assert.deepEqual(report.carried, ["tip-jar"]);
+  assert.equal(report.liveOnly.length, 1);
+  assert.equal(report.liveOnly[0].id, "example");
+  assert.deepEqual(report.liveOnly[0].pages, ["boom"]);
+});
+
+test("a static copy carries the staticCapable plugin's text files and a relative registry", async () => {
+  const pages = await renderStaticPages(site, {
+    liveUrl: "https://haxcms.example.edu/sites/demo",
+  });
+  const registry = byPath(pages, "files/haxcms-managed/plugins/registry.json");
+  assert.ok(registry, "registry written");
+  assert.deepEqual(JSON.parse(registry.html), {
+    "tip-jar": "./tip-jar/tip-jar.js",
+  });
+  assert.ok(byPath(pages, "files/haxcms-managed/plugins/tip-jar/tip-jar.js"));
+  assert.ok(
+    byPath(pages, "files/haxcms-managed/plugins/tip-jar/lib/helper.js"),
+    "files it imports travel too",
+  );
+  assert.equal(
+    byPath(pages, "files/haxcms-managed/plugins/tip-jar/logo.png"),
+    undefined,
+  );
+  // nothing of the live-only plugin travels
+  assert.equal(
+    pages.some((p) =>
+      p.path.startsWith("files/haxcms-managed/plugins/example"),
+    ),
+    false,
+  );
+  // every page names the registry
+  for (const p of ["index.html", "shop/index.html", "boom/index.html"]) {
+    assert.match(
+      byPath(pages, p).html,
+      /<meta name="hax-plugin-registry" content="\/demo\/files\/haxcms-managed\/plugins\/registry\.json">/,
+      p,
+    );
+  }
+  const shop = byPath(pages, "shop/index.html").html;
+  assert.match(shop, /<tip-jar price="5"><\/tip-jar>/);
+});
+
+test("a block that needs the live site becomes a notice linking its live page", async () => {
+  const pages = await renderStaticPages(site, {
+    liveUrl: "https://haxcms.example.edu/sites/demo",
+  });
+  const boom = byPath(pages, "boom/index.html").html;
+  assert.doesNotMatch(boom, /<awesome-explosion/);
+  assert.match(
+    boom,
+    /<div class="haxcms-live-only" role="note" data-plugin="example"[^>]*>Example \(awesome\) needs the live site, so it isn't shown in this copy\. <a href="https:\/\/haxcms\.example\.edu\/sites\/demo\/boom">View it on the live site<\/a>\.<\/div><p>After\.<\/p>/,
+  );
+});
+
+test("without the live site's address the notice has no link", async () => {
+  const pages = await renderStaticPages(site, {});
+  const boom = byPath(pages, "boom/index.html").html;
+  assert.match(boom, /class="haxcms-live-only"/);
+  assert.doesNotMatch(boom, /View it on the live site/);
+});
+
+test("the notice only replaces the element itself, not longer tags that start with its name", () => {
+  const out = staticPlugins.withLiveOnlyNotices(
+    "<a-b-c></a-b-c><a-bx>keep</a-bx><a-b x='1'>go</a-b><a-b>unclosed",
+    { liveOnly: [{ id: "x", title: "X", tags: ["a-b"] }] },
+  );
+  assert.equal(
+    out,
+    "<a-b-c></a-b-c><a-bx>keep</a-bx>" +
+      staticPlugins.liveOnlyNotice({ id: "x", title: "X" }, "") +
+      "<a-b>unclosed",
+  );
+});
+
+test("with plugins off a static copy carries nothing", async () => {
+  process.env.HAXCMS_PLUGINS = "off";
+  try {
+    const pages = await renderStaticPages(site, {});
+    assert.equal(
+      pages.some((p) => p.path.startsWith("files/haxcms-managed/plugins")),
+      false,
+    );
+    assert.doesNotMatch(
+      byPath(pages, "index.html").html,
+      /hax-plugin-registry/,
+    );
+  } finally {
+    delete process.env.HAXCMS_PLUGINS;
+  }
+});
