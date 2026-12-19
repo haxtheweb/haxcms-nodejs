@@ -236,6 +236,16 @@ test("a site's upload index files/files.json is never served as a static file", 
     "/_sites/" + SITE_NAME + "/files/files%2ejson",
     "/_sites/" + SITE_NAME + "/%66iles/files.json",
     "/_sites/" + SITE_NAME + "/FILES/FILES.JSON",
+    // empty, "." and ".." segments between files/ and files.json: the
+    // static server resolves them away before it reads the disk
+    "/_sites/" + SITE_NAME + "/files//files.json",
+    "/_sites/" + SITE_NAME + "/files///files.json",
+    "/_sites/" + SITE_NAME + "/files/./files.json",
+    "/_sites/" + SITE_NAME + "/files/.//./files.json",
+    "/_sites/" + SITE_NAME + "/files/%2e/files.json",
+    "/_sites/" + SITE_NAME + "/files%2f%2ffiles.json",
+    "/_sites/" + SITE_NAME + "/files/x/../files.json",
+    "/_sites/" + SITE_NAME + "/files/x/%2e%2e/files.json",
   ];
   for (let i = 0; i < attempts.length; i++) {
     const res = await rawRequest("GET", attempts[i]);
@@ -304,6 +314,9 @@ test("a site's packaging files are never served as static files", async () => {
     "/_sites/" + SITE_NAME + "/package.json",
     "/_sites/" + SITE_NAME + "/package%2ejson",
     "/_sites/" + SITE_NAME + "/docker/haxcms-site.conf",
+    "/_sites/" + SITE_NAME + "/./Dockerfile",
+    "/_sites/" + SITE_NAME + "/./docker/haxcms-site.conf",
+    "/_sites/" + SITE_NAME + "/files/../package.json",
   ];
   for (let i = 0; i < attempts.length; i++) {
     const res = await rawRequest("GET", attempts[i]);
