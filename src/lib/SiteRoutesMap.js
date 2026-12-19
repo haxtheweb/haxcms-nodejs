@@ -189,6 +189,22 @@ addRouteHandler(
   v1LineageRoutes.saveLineage,
 );
 
+// haxtheweb/issues#3483: a site's publishing settings, its Waypoint wiring
+// (private)
+const v1PublishingRoutes = require("../siteRoutes/v1/publishing.js");
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/publishing",
+  v1PublishingRoutes.getPublishing,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "put",
+  "v1/publishing",
+  v1PublishingRoutes.savePublishing,
+);
+
 // haxtheweb/issues#3499: a template carries the files it uses
 const v1TemplateFilesRoutes = require("../siteRoutes/v1/templateFiles.js");
 addRouteHandler(
