@@ -66,6 +66,12 @@
 //   routes; haxtheweb/issues#3550). The static .well-known/api-catalog and ard.json point at it,
 //   llms.txt lists it and every page links it (rel="service-desc"). A site's
 //   own openapi.json is never replaced, and then nothing points at one.
+// - plugin front ends (plugins/staticPlugins.js, haxtheweb/issues#3513): the
+//   staticCapable plugins a published page uses get their frontend/dist text
+//   files under files/haxcms-managed/plugins/<id>/ and a registry.json
+//   beside them that every page names with <meta name="hax-plugin-registry">;
+//   a block of an active plugin that needs a server becomes a notice saying
+//   so (linking the live page when options.liveUrl is given)
 // - the MCP servers a site lists for agents (metadata.site.mcp, an opt in;
 //   siteDiscovery.js) get their server cards in .well-known/mcp/, never over
 //   a card the site placed itself; ard.json and llms.txt list them
@@ -126,6 +132,7 @@ const {
 } = require("./regions.js");
 const lineage = require("./lineage.js");
 const pluginRender = require("./plugins/pluginRender.js");
+const staticPlugins = require("./plugins/staticPlugins.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -1443,6 +1450,9 @@ function readTemplate(site) {
  * drawn theme (the design system's page-level sheet, e.g. the SSR kit's
  * globalCss); pages without a drawn theme don't get it.
  *
+ * options.liveUrl: the live site's address (http(s), the site's folder on
+ * the server that edits it), when the caller knows it: a block of a plugin
+ * that needs the live site links to its page there (haxtheweb/issues#3513).
  * options.maxPageBytes: the size cap for a page with a drawn theme, in
  * bytes (capDrawnWeight); 768 KiB when not given, never under 64 KiB, and 0
  * for no cap.
@@ -1634,6 +1644,17 @@ async function renderStaticPages(site, options = {}) {
     };
   }
 
+  // plugin front ends (haxtheweb/issues#3513): the staticCapable plugins a
+  // published page uses travel with the copy, with a registry beside their
+  // files; blocks of the rest become a notice that they need the live site
+  const pluginPlan = await staticPlugins.staticPluginPlan(site);
+  const pluginFiles = staticPlugins.staticPluginFiles(pluginPlan);
+  const pluginRegistryTag = pluginFiles.hasRegistry
+    ? staticPlugins.registryMeta(basePath, domain !== "")
+    : "";
+  const liveBase = isAbsoluteHttpUrl(options.liveUrl)
+    ? trimTrailingSlashes(options.liveUrl) + "/"
+    : "";
   async function renderPage(item, canonicalPath, pagePath, bodyContent) {
     let metadata = await site.getSiteMetadata(
       item || null,
@@ -1679,6 +1700,13 @@ async function renderStaticPages(site, options = {}) {
     }
     if (rendered) {
       content = rendered.content;
+    }
+    if (pluginPlan.liveOnly.length) {
+      content = staticPlugins.withLiveOnlyNotices(
+        content,
+        pluginPlan,
+        liveBase !== "" ? liveBase + pagePath : "",
+      );
     }
     const shell = item ? await drawShell(item, content) : null;
     if (shell !== null) {
@@ -1741,6 +1769,9 @@ async function renderStaticPages(site, options = {}) {
     }
     if (openapiTag !== "") {
       html = atHeadEnd(html, openapiTag);
+    }
+    if (pluginRegistryTag !== "") {
+      html = atHeadEnd(html, pluginRegistryTag);
     }
     if (pagePath !== "") {
       html = insertBeforeShellScripts(html, staticRouteScript(pagePath));
@@ -1899,6 +1930,11 @@ async function renderStaticPages(site, options = {}) {
     if (/\.html$/.test(pages[i].path) && typeof pages[i].html === "string") {
       pages[i].html = rootPageHints(pages[i].html, upToSiteRoot(pages[i].path));
     }
+  }
+  // the carried plugins' files and their registry, in the managed folder;
+  // after the page fix-ups, which are for pages only
+  for (const file of pluginFiles.files) {
+    pages.push(file);
   }
   return pages;
 }
