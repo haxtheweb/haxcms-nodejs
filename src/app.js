@@ -1450,6 +1450,29 @@ function isSensitiveStaticPath(url = "") {
     // fall back to the raw path if it cannot be decoded
   }
   const segments = decodedPath.replace(/\\/g, "/").toLowerCase().split("/");
+  // the path as the static server reads it from disk: empty and "."
+  // segments drop out and ".." steps back
+  const resolved = [];
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i] === "" || segments[i] === ".") {
+      continue;
+    }
+    if (segments[i] === "..") {
+      resolved.pop();
+      continue;
+    }
+    resolved.push(segments[i]);
+  }
+  // Security (SEC-DEPLOY): a site's upload index is backend data; editors
+  // read it through the site API (GET v1/files). Decided on the resolved
+  // path, so files//files.json, files/./files.json and files/x/../files.json
+  // are the same file as files/files.json. Same rule as the haxcms-php
+  // files/.htaccess, root .htaccess and nginx config.
+  for (let i = 1; i < resolved.length; i++) {
+    if (resolved[i] === "files.json" && resolved[i - 1] === "files") {
+      return true;
+    }
+  }
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
     if (segment === "") {
@@ -1471,12 +1494,6 @@ function isSensitiveStaticPath(url = "") {
       return true;
     }
     if (SENSITIVE_STATIC_BASENAMES.indexOf(segment) !== -1) {
-      return true;
-    }
-    // Security (SEC-DEPLOY): a site's upload index is backend data; editors
-    // read it through the site API (GET v1/files). Same rule as the
-    // haxcms-php files/.htaccess, root .htaccess and nginx config.
-    if (segment === "files.json" && i > 0 && segments[i - 1] === "files") {
       return true;
     }
   }
