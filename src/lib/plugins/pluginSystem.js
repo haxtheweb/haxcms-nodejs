@@ -144,6 +144,36 @@ function readDeploymentFile(configDir) {
   return { version: 1, locked: idList(d.locked), blocked: idList(d.blocked) };
 }
 
+/**
+ * The deployment's sitePlugins list (spec/03, Plugins offered to sites): which plugins its site owners are offered,
+ * the sitePlugins key of the system config entity, an "enabled list" like enabledThemes. A list is an allow list, a
+ * map works like the themes list; null offers everything: no file, a file that does not parse or has the wrong shape,
+ * and any single-site deployment, where the site is the system.
+ */
+function readSitePlugins(configDir) {
+  if (sitePluginList.readsSiteLists()) {
+    return null;
+  }
+  const doc = readJson(
+    path.join(configDir, "settings", "sitePlugins.json"),
+    null,
+  );
+  const list = doc && typeof doc === "object" ? doc.sitePlugins : null;
+  if (Array.isArray(list)) {
+    return idList(list);
+  }
+  if (list && typeof list === "object") {
+    const map = {};
+    for (const [id, on] of Object.entries(list)) {
+      if (ID.test(id) && typeof on === "boolean") {
+        map[id] = on;
+      }
+    }
+    return map;
+  }
+  return null;
+}
+
 /** What the deployment decided for every site: its locks and blocks, and what the system enabled. */
 function deploymentConfig(root) {
   const config = configDirOf(root);
@@ -477,6 +507,8 @@ async function rootHost(site, root) {
       blocked: on.blocked,
       required: on.locked,
       settings: pluginSettings(dirs, site, config),
+      // which plugins site owners are offered; the engine refuses a site enable of one it leaves out (spec/03)
+      sitePlugins: readSitePlugins(config),
     });
     if (site) {
       siteListWarnings(h, site, on.own);
