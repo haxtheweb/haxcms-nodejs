@@ -149,6 +149,9 @@
     "prettier": "3.2.5"
   },
   "resolutions": {
+    "parse5": "^8.1.1",
+    "domutils": "^4.1.2",
+    "css-select": "^7.0.0",
     "image-size": "^2.0.4",
     "argparse": "^2.0.1",
     "follow-redirects": "^1.16.2",
@@ -168,6 +171,9 @@
     "@babel/cli/glob": "^14.0.6"
   },
   "overrides": {
+    "parse5": "^8.1.1",
+    "domutils": "^4.1.2",
+    "css-select": "^7.0.0",
     "image-size": "^2.0.4",
     "argparse": "^2.0.1",
     "follow-redirects": "^1.16.2",
