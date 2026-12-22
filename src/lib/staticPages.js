@@ -160,6 +160,8 @@ const WEBMCP_SOURCE = path.join(__dirname, "shared", WEBMCP_FILE);
 const WEBMCP_CONFIG = "/* haxcms-webmcp-config */ {}";
 // the static copy's description of its readable files
 const OPENAPI_FILE = "openapi.json";
+// where site-region reads the site's region records on a static host
+const REGION_INDEX_FILE = "_config/entities/regions.json";
 // a drawn page's size cap, and the least a caller may set it to
 const MAX_PAGE_BYTES = 768 * 1024;
 const MIN_PAGE_BYTES = 64 * 1024;
@@ -1465,7 +1467,8 @@ function readTemplate(site) {
  * ".well-known/ard.json" when the address is known, then the listed MCP
  * servers' cards (".well-known/mcp/server-card.json", ...), then "openapi.json"
  * (unless the site has its own) and, with a known address,
- * ".well-known/api-catalog". `html` is the text to write for every entry.
+ * ".well-known/api-catalog", then an empty "_config/entities/regions.json"
+ * when the site has no region records file. `html` is the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
@@ -1922,6 +1925,18 @@ async function renderStaticPages(site, options = {}) {
       pages.push({ path: ".well-known/api-catalog", html: catalog });
     }
   }
+  // every page asks for the region index, which a site with no region records
+  // doesn't have; a static copy answers with an empty one instead of a 404
+  // (haxtheweb/issues#3550). Never over the site's own.
+  if (
+    !site.siteDirectory ||
+    !fs.existsSync(path.join(site.siteDirectory, REGION_INDEX_FILE))
+  ) {
+    pages.push({
+      path: REGION_INDEX_FILE,
+      html: JSON.stringify({ items: [] }, null, 2) + "\n",
+    });
+  }
   // a page file below the site root (menu/specials/index.html served at
   // /menu/specials/, menu/specials.html at /menu/specials) points its "./"
   // preload hints at the site root: the preload scanner fetches them from
@@ -1989,6 +2004,7 @@ module.exports = {
   STATIC_HOST_LIVE_ONLY,
   WEBMCP_FILE,
   OPENAPI_FILE,
+  REGION_INDEX_FILE,
   MAX_PAGE_BYTES,
   capDrawnWeight,
   lightPageTitle,
