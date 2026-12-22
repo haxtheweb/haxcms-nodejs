@@ -1,0 +1,346 @@
+"use strict";
+
+// Plugin front ends in static copies (haxtheweb/issues#3513; haxcms-plugins
+// spec/07 8.2 item 4). A static copy (site:build-static, haxcms-browser's
+// packer) has no API, so the live page's plugin registry
+// (x/api/v1/plugins/elements.json) and asset route answer nothing there.
+//
+// Invariants:
+// - a plugin's front-end files go into a static copy only when it is enabled
+//   for the site (active, or on and inactive), staticCapable (spec/02, plugin level; no per-element
+//   override) and one of its block elements is used in a published page's
+//   content; everything else is left out;
+// - the files go to files/haxcms-managed/plugins/<id>/ with a registry.json
+//   beside them whose entries are relative to it ("./<id>/<file>"), so the
+//   copy works on any host; wc-autoload resolves them against the registry's
+//   own URL under the same-origin rule;
+// - only text files under the plugin's frontend/dist are copied (the only
+//   place assets are served from), each under a size cap, never a path with
+//   ".." or outside the folder; nothing is written here: callers write the
+//   entries renderStaticPages returns;
+// - a block of an active plugin that is not staticCapable is replaced in the
+//   static page by a standard notice that it needs the live site (a link to
+//   the live page when the caller knows the live site's address); the copy
+//   still publishes, and staticPluginReport names the pages first so the
+//   publish step can warn;
+// - with plugins off, no engine or no active plugin, nothing changes.
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const pluginSystem = require("./pluginSystem.js");
+
+const MANAGED_DIR = "files/haxcms-managed/plugins";
+const REGISTRY_FILE = MANAGED_DIR + "/registry.json";
+const TEXT_EXT = /\.(m?js|css|json|map|svg|html|txt|md)$/i;
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_FILES = 200;
+const TAG = /^[a-z][a-z0-9]*-[a-z0-9-]*$/;
+
+const EMPTY = Object.freeze({ carried: [], liveOnly: [] });
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Does this markup use the element (an opening tag of it)? */
+function uses(markup, tag) {
+  return new RegExp("<" + tag + "(?=[\\s/>])", "i").test(String(markup));
+}
+
+/** Every text file under dir (relative paths, sorted), within the caps. */
+function textFiles(dir) {
+  const out = [];
+  const walk = (rel) => {
+    if (out.length >= MAX_FILES) {
+      return;
+    }
+    let entries = [];
+    try {
+      entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (e.name.startsWith(".") || out.length >= MAX_FILES) {
+        continue;
+      }
+      const child = rel === "" ? e.name : rel + "/" + e.name;
+      if (e.isDirectory()) {
+        walk(child);
+      } else if (e.isFile() && TEXT_EXT.test(e.name)) {
+        const full = path.join(dir, child);
+        try {
+          if (fs.statSync(full).size <= MAX_FILE_BYTES) {
+            out.push(child);
+          }
+        } catch {
+          // gone or unreadable: left out
+        }
+      }
+    }
+  };
+  walk("");
+  return out;
+}
+
+/** The published pages' content, read once: [{ item, content }]. */
+async function publishedContent(site) {
+  // lazy require: siteRouteUtils requires HAXCMS.js
+  const { isItemPublished } = require("../../siteRoutes/v1/siteRouteUtils.js");
+  const out = [];
+  const items =
+    site && site.manifest && Array.isArray(site.manifest.items)
+      ? site.manifest.items
+      : [];
+  for (const item of items) {
+    if (!item || !isItemPublished(item)) {
+      continue;
+    }
+    let content = "";
+    try {
+      content = (await site.getPageContent(item)) || "";
+    } catch {
+      content = "";
+    }
+    out.push({ item, content });
+  }
+  return out;
+}
+
+/**
+ * Which active plugins a static copy carries and which need the live site,
+ * with the block tags each placed: { carried: [{ id, version, title, dir,
+ * tags: { tag: elementPath } }], liveOnly: [{ id, title, tags: [tag],
+ * pages: [slug] }] }. Never throws.
+ */
+async function staticPluginPlan(site, pages = null) {
+  try {
+    if (
+      process.env.HAXCMS_PLUGINS === "off" ||
+      !site ||
+      !site.manifest ||
+      !(await pluginSystem.engineAvailable())
+    ) {
+      return EMPTY;
+    }
+    const h = await pluginSystem.host(site, { user: null });
+    if (!h || !Array.isArray(h.plugins)) {
+      return EMPTY;
+    }
+    const entries = {};
+    for (const e of h.registry()) {
+      entries[e.id] = e;
+    }
+    const read = pages || (await publishedContent(site));
+    const carried = [];
+    const liveOnly = [];
+    for (const p of h.plugins) {
+      // enabled for the site: running, or on and waiting (inactive), as the
+      // live page's registry still names its elements
+      if (p.status !== "active" && p.status !== "inactive") {
+        continue;
+      }
+      const entry = entries[p.id] || {};
+      const blocks = h
+        .elements(p)
+        .filter(
+          (e) =>
+            e &&
+            e.role === "block" &&
+            TAG.test(String(e.tag || "")) &&
+            typeof e.path === "string",
+        );
+      const used = blocks.filter((e) =>
+        read.some((page) => uses(page.content, e.tag)),
+      );
+      if (!used.length) {
+        continue;
+      }
+      const title = (p.manifest && p.manifest.title) || p.id;
+      if (entry.staticCapable === true) {
+        const tags = {};
+        used.forEach((e) => {
+          tags[e.tag] = e.path;
+        });
+        carried.push({
+          id: p.id,
+          version: (p.manifest && p.manifest.version) || "",
+          title,
+          dir: p.dir,
+          tags,
+        });
+      } else {
+        liveOnly.push({
+          id: p.id,
+          title,
+          tags: used.map((e) => e.tag),
+          pages: read
+            .filter((page) => used.some((e) => uses(page.content, e.tag)))
+            .map((page) => String(page.item.slug || page.item.id || "")),
+        });
+      }
+    }
+    return { carried, liveOnly };
+  } catch (e) {
+    console.warn(`static plugins: ${e && e.message}`);
+    return EMPTY;
+  }
+}
+
+/**
+ * What a static copy writes for the carried plugins: their frontend/dist
+ * files and the registry beside them, as renderStaticPages entries
+ * ({ path, html }), plus metadata [{ id, version, assetsHash }].
+ */
+function staticPluginFiles(plan) {
+  const files = [];
+  const registry = {};
+  const metadata = [];
+  for (const p of plan.carried) {
+    const dist = path.join(p.dir, "frontend", "dist");
+    const hash = crypto.createHash("sha256");
+    const copied = [];
+    for (const rel of textFiles(dist)) {
+      if (rel.split("/").includes("..")) {
+        continue;
+      }
+      let text;
+      try {
+        text = fs.readFileSync(path.join(dist, rel), "utf8");
+      } catch {
+        continue;
+      }
+      hash.update(rel + "\0" + text + "\0");
+      copied.push(rel);
+      files.push({ path: `${MANAGED_DIR}/${p.id}/${rel}`, html: text });
+    }
+    for (const [tag, elementPath] of Object.entries(p.tags)) {
+      const rel = String(elementPath).replace(/^frontend\/dist\//, "");
+      if (rel !== elementPath && copied.includes(rel)) {
+        registry[tag] = `./${p.id}/${rel}`;
+      }
+    }
+    metadata.push({
+      id: p.id,
+      version: p.version,
+      assetsHash: hash.digest("hex"),
+    });
+  }
+  if (Object.keys(registry).length) {
+    const sorted = {};
+    Object.keys(registry)
+      .sort()
+      .forEach((tag) => {
+        sorted[tag] = registry[tag];
+      });
+    files.push({
+      path: REGISTRY_FILE,
+      html: JSON.stringify(sorted, null, 2) + "\n",
+    });
+  }
+  return { files, hasRegistry: Object.keys(registry).length > 0, metadata };
+}
+
+/** The notice that stands where a live-only block was. */
+function liveOnlyNotice(plugin, liveUrl) {
+  const link =
+    typeof liveUrl === "string" && /^https?:\/\//i.test(liveUrl)
+      ? ` <a href="${escapeHtml(liveUrl)}">View it on the live site</a>.`
+      : "";
+  return (
+    `<div class="haxcms-live-only" role="note" data-plugin="${escapeHtml(plugin.id)}"` +
+    ' style="border:var(--ddd-border-sm,1px solid) var(--ddd-theme-default-limestoneGray,#a2aaad);' +
+    "border-radius:var(--ddd-radius-sm,4px);padding:var(--ddd-spacing-3,12px);" +
+    'margin:var(--ddd-spacing-3,12px) 0">' +
+    `${escapeHtml(plugin.title)} needs the live site, so it isn't shown in this copy.${link}` +
+    "</div>"
+  );
+}
+
+/**
+ * Page content with each block of a live-only plugin replaced by the notice.
+ * Custom elements always close, so an element is its open tag through the
+ * first matching close tag.
+ */
+function withLiveOnlyNotices(content, plan, liveUrl = "") {
+  let out = String(content || "");
+  for (const p of plan.liveOnly) {
+    for (const tag of p.tags) {
+      out = replaceElements(out, tag, liveOnlyNotice(p, liveUrl));
+    }
+  }
+  return out;
+}
+
+/** Each <tag ...>...</tag> in markup replaced by `markup`, scanned once (no backtracking regex). */
+function replaceElements(markup, tag, replacement) {
+  const lower = markup.toLowerCase();
+  const open = "<" + tag;
+  const close = "</" + tag;
+  let out = "";
+  let from = 0;
+  while (from < markup.length) {
+    let at = lower.indexOf(open, from);
+    // only the tag itself, not a longer name that starts with it
+    while (at !== -1 && !/[\s/>]/.test(lower.charAt(at + open.length))) {
+      at = lower.indexOf(open, at + open.length);
+    }
+    if (at === -1) {
+      break;
+    }
+    let end = lower.indexOf(close, at + open.length);
+    while (end !== -1 && !/[\s>]/.test(lower.charAt(end + close.length))) {
+      end = lower.indexOf(close, end + close.length);
+    }
+    if (end === -1) {
+      break;
+    }
+    const gt = lower.indexOf(">", end + close.length);
+    if (gt === -1) {
+      break;
+    }
+    out += markup.slice(from, at) + replacement;
+    from = gt + 1;
+  }
+  return out + markup.slice(from);
+}
+
+/** The meta tag a static page names its plugin registry with. */
+function registryMeta(basePath, known) {
+  const href = known ? `${basePath}/${REGISTRY_FILE}` : REGISTRY_FILE;
+  return `<meta name="hax-plugin-registry" content="${escapeHtml(href)}">`;
+}
+
+/**
+ * What a publish should tell the author first (haxtheweb/issues#3513):
+ * { carried: [ids], liveOnly: [{ id, title, pages: [slugs] }] }.
+ */
+async function staticPluginReport(site) {
+  const plan = await staticPluginPlan(site);
+  return {
+    carried: plan.carried.map((p) => p.id),
+    liveOnly: plan.liveOnly.map((p) => ({
+      id: p.id,
+      title: p.title,
+      pages: p.pages,
+    })),
+  };
+}
+
+module.exports = {
+  MANAGED_DIR,
+  REGISTRY_FILE,
+  staticPluginPlan,
+  staticPluginFiles,
+  staticPluginReport,
+  withLiveOnlyNotices,
+  liveOnlyNotice,
+  registryMeta,
+};

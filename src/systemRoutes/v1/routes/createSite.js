@@ -20,6 +20,7 @@ const FileStorage = require("../../../lib/FileStorage.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
 const { applyKitConfig } = require("../../../lib/kitConfig.js");
+const kitPlugins = require("../../../lib/kitPlugins.js");
 const lineageLib = require("../../../lib/lineage.js");
 const {
   getLicenseCodes,
@@ -654,6 +655,16 @@ async function createSite(req, res) {
         .status(400)
         .json({ status: 400, data: { message: "Invalid build payload" } });
     }
+    // build.plugins (haxtheweb/issues#3521): the Kit plugins the person kept
+    // checked; an array of ids or nothing (same in haxcms-php createSite)
+    if (
+      isObjectLike(req.body["build"]) &&
+      !kitPlugins.validRequest(req.body["build"]["plugins"])
+    ) {
+      return res
+        .status(400)
+        .json({ status: 400, data: { message: "Invalid build payload" } });
+    }
     let domain = null;
     // woohoo we can edit this thing!
     if (
@@ -1243,6 +1254,20 @@ async function createSite(req, res) {
         schema.warnings = (
           Array.isArray(schema.warnings) ? schema.warnings : []
         ).concat([{ type: "lineage", id: "lineage", reason: e.code }]);
+      }
+    }
+    // the plugins the Kit turns on (haxtheweb/issues#3521), once its pages,
+    // theme and config are in place and before the first commit, so what
+    // the plugins set up is part of it; only a Kit resolved here names them
+    if (useTrustedSkeleton) {
+      const kitResult = await kitPlugins.enableKitPlugins(
+        site,
+        trustedSkeleton,
+        isObjectLike(req.body["build"]) ? req.body["build"]["plugins"] : null,
+        { user: pluginOpts.user },
+      );
+      if (kitResult) {
+        schema.plugins = kitResult;
       }
     }
     // main site schema doesn't care about publishing settings. NOTE:
