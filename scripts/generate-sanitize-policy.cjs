@@ -4,6 +4,9 @@
 // The tag lists start from the DOMPurify version installed here, so Node's
 // DOMPurify backstop never needs to remove anything the policy keeps.
 //
+// It also lists the globals the built front end reads (clobberGlobals), so run
+// it again whenever src/public/build changes (a ubiquity build).
+//
 // usage: node scripts/generate-sanitize-policy.cjs
 //        npx prettier --write src/lib/haxcmsSanitizePolicy.json
 // then copy the file to haxcms-php.
@@ -31,6 +34,48 @@ const PLATFORM_ELEMENT_NAMES = [
   "haxcms-site-editor-ui",
   "jwt-login",
 ];
+// Security (SEC-SANITIZE): a browser exposes an element with an id or a name
+// as window.<that value> whenever the page has no property of that name, so
+// page content could stand in for a global the front end reads but nothing
+// has set (an import base path, an "allow" flag). These are the names the
+// built front end reads from globalThis, window or self. Names the page
+// always has (jsdom's window lists them) cannot be shadowed and are left
+// out, and so are all-lowercase names, so ordinary anchor ids keep working.
+const FRONT_END_SCRIPT_FOLDERS = ["src/public/build", "src/boilerplate/site"];
+const GLOBAL_READ_PATTERN =
+  /\b(?:globalThis|window|self)\.([A-Za-z_$][A-Za-z0-9_$]*)/g;
+function collectGlobalReads(folder, names) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return names;
+  }
+  for (const entry of entries) {
+    const target = path.join(folder, entry.name);
+    if (entry.isDirectory()) {
+      collectGlobalReads(target, names);
+    } else if (entry.isFile() && /\.(js|mjs|cjs|html|php)$/.test(entry.name)) {
+      const source = fs.readFileSync(target, "utf8");
+      let match;
+      GLOBAL_READ_PATTERN.lastIndex = 0;
+      while ((match = GLOBAL_READ_PATTERN.exec(source))) {
+        names.add(match[1]);
+      }
+    }
+  }
+  return names;
+}
+function frontEndGlobalNames(window) {
+  const names = new Set();
+  FRONT_END_SCRIPT_FOLDERS.forEach((folder) =>
+    collectGlobalReads(path.join(root, folder), names),
+  );
+  return Array.from(names)
+    .filter((name) => /[A-Z_$]/.test(name) && !(name in window))
+    .sort();
+}
+
 function buildPolicy() {
   const purify = fs.readFileSync(
     path.join(path.dirname(require.resolve("dompurify")), "purify.cjs.js"),
@@ -119,6 +164,7 @@ function buildPolicy() {
     "xmlStandalone",
     "xmlVersion",
   ].forEach((n) => names.add(n));
+  const clobberGlobals = frontEndGlobalNames(window);
   window.close();
 
   const policy = {
@@ -158,6 +204,7 @@ function buildPolicy() {
     clobberNames: Array.from(names)
       .filter((n) => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(n))
       .sort(),
+    clobberGlobals,
   };
   return policy;
 }
@@ -169,7 +216,7 @@ if (require.main === module) {
     JSON.stringify(policy, null, 2) + "\n",
   );
   console.log(
-    `allowed ${policy.allowedTags.length}, removeWithContent ${policy.removeWithContent.length}, clobberNames ${policy.clobberNames.length}`,
+    `allowed ${policy.allowedTags.length}, removeWithContent ${policy.removeWithContent.length}, clobberNames ${policy.clobberNames.length}, clobberGlobals ${policy.clobberGlobals.length}`,
   );
 }
 
