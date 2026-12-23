@@ -55,6 +55,28 @@ function pageRecord(item) {
   };
 }
 
+/**
+ * Who is looking at a page: the user record plugins get as ctx.user, or null for a visitor. A page view carries no
+ * bearer token, so this is the session cookie core checks for itself (signature, expiry, the session store).
+ * Security: it only lets a plugin show a signed-in person something else (maintenance-mode lets them through). It is
+ * never handed to a plugin as a credential, and a page view with a session is never kept in a cache (responseCache).
+ * Mirrored in haxcms-php (HAXCMSPluginRender::pageViewUser).
+ */
+function pageViewUser(HAXCMS, req) {
+  let name;
+  try {
+    name =
+      HAXCMS.isCLI() || HAXCMS.HAXCMS_DISABLE_JWT_CHECKS
+        ? "admin"
+        : HAXCMS.getRequestAuthenticatedUserName(req);
+  } catch {
+    name = "";
+  }
+  return typeof name === "string" && name !== ""
+    ? { id: name, name, displayName: name, roles: ["admin"], avatar: null }
+    : null;
+}
+
 /** The site's theme element name, as the render context carries it. */
 function themeOf(site) {
   const m = (site && site.manifest) || {};
@@ -173,4 +195,4 @@ async function start(site, { item, content, mode, user = null }) {
   }
 }
 
-module.exports = { start, splice, STAGES };
+module.exports = { start, splice, pageViewUser, STAGES };
