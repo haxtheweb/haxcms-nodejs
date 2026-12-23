@@ -75,7 +75,8 @@ function sessionRoute(req, res) {
   return res.json({
     status: 200,
     authenticated: true,
-    jwt: requestedJWT,
+    // Security (SEC-SESSION): the token the caller sent, never one made for it on the way in
+    jwt: req.haxcmsPresentedBearer || requestedJWT,
     user: getAuthenticatedUserName(requestedJWT),
   })
 }

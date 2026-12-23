@@ -87,6 +87,9 @@ const {
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
 const pluginRender = require("./lib/plugins/pluginRender.js");
+const {
+  pluginCredentialMiddleware,
+} = require("./lib/plugins/pluginCredential.js");
 const { upToSiteRoot, rootPageHints } = require("./lib/pageFolderHints.js");
 const {
   stampDashboardBasePath,
@@ -1384,6 +1387,11 @@ app.use((req, res, next) => {
 });
 // translatable API messages: add a `code` next to response messages (issues#3157)
 app.use(apiMessageCodesMiddleware);
+// a bearer token a plugin issued (the oauth plugin's) becomes the person who approved it, before any route checks who
+// is calling (src/lib/plugins/pluginCredential.js)
+app.use(
+  pluginCredentialMiddleware(HAXCMS, require("./lib/plugins/pluginRoutes.js")),
+);
 // an API route that answers 5xx is written to the plugin log (spec/13 section
 // 7a; src/lib/coreLog.js); nothing it answers changes
 app.use((req, res, next) => {

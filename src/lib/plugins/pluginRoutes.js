@@ -15,8 +15,9 @@
 //   GET  .../plugins/<id>/assets/<path>          one of its front-end files (frontend/dist), no credentials
 //   GET  .../plugins/openapi.json|yaml           what the plugins that are on add to the API, for that scope
 //   GET  .../plugins/<id>/openapi.json|yaml      the same for one plugin
-// assets, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
-// take them. PLATFORM_ROUTES below is the list, and src/openapi documents each entry.
+//   GET  /system/api/v1/plugins/<id>/page/<tag>  one of its admin elements on a page of its own, no credentials
+// assets, page, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
+// take them. PLATFORM_ROUTES and SYSTEM_PLATFORM_ROUTES below are the list, and src/openapi documents each entry.
 const pluginSystem = require("./pluginSystem.js");
 const fs = require("fs");
 const path = require("path");
@@ -136,6 +137,16 @@ const PLATFORM_ROUTES = [
   },
 ];
 
+/** The routes core answers itself under .../plugins at system scope only, in the same shape. */
+const SYSTEM_PLATFORM_ROUTES = [
+  {
+    method: "get",
+    path: "/{plugin}/page/{tag}",
+    handler: "page",
+    credentials: false,
+  },
+];
+
 const USER_TOKEN_REQUIRED =
   "X-HAXCMS-User-Token header is required for this endpoint";
 const SITE_TOKEN_REQUIRED =
@@ -223,6 +234,83 @@ function pluginRequestHeaders(headers) {
   return out;
 }
 
+/** The headers for a plugin's own operation: a token a plugin issued (pluginCredential.js) as the caller sent it. */
+function presentedHeaders(req) {
+  const out = pluginRequestHeaders(req.headers);
+  if (req.haxcmsPresentedBearer) {
+    out.authorization = `Bearer ${req.haxcmsPresentedBearer}`;
+  }
+  return out;
+}
+
+/** Finds the operation whose path template matches; scope must match too. */
+function matchOperation(p, method, rest, scope) {
+  for (const [operationId, op] of Object.entries(p.ops)) {
+    if (op.verb !== String(method).toLowerCase() || op.scope !== scope) {
+      continue;
+    }
+    const names = [];
+    const re = new RegExp(
+      "^" +
+        op.path
+          .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+          .replace(/\\?\{([^}]+)\\?\}/g, (m, n) => {
+            names.push(n);
+            return "([^/]+)";
+          }) +
+        "$",
+    );
+    const mm = re.exec(rest);
+    if (mm) {
+      return {
+        operationId,
+        params: Object.fromEntries(
+          names.map((n, i) => [n, decodeURIComponent(mm[i + 1])]),
+        ),
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * The document around one of a plugin's admin elements: a page of its own, for something the dashboard has no place
+ * for (the oauth plugin's approval page). Core writes all of it; the plugin only names the element.
+ */
+function pluginPage(tag, title, src) {
+  const esc = (s) =>
+    String(s).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)}</title>
+<script type="module" src="${esc(src)}"></script>
+</head>
+<body>
+<main><${tag}></${tag}></main>
+</body>
+</html>
+`;
+}
+
+// Security (SEC-HEADERS): a page where someone approves something is never framed, runs only this server's own scripts
+// and talks only to this server.
+const PLUGIN_PAGE_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
 /**
  * @param {object} app      the express app
  * @param {object} deps     functions app.js already has:
@@ -283,33 +371,7 @@ function mountPluginRoutes(app, deps) {
           .json({ status: 404, data: { message: "not found" } });
       }
       // find the operation whose path template matches (scope must match too)
-      let match = null;
-      for (const [operationId, op] of Object.entries(p.ops)) {
-        if (op.verb !== req.method.toLowerCase() || op.scope !== scope) {
-          continue;
-        }
-        const names = [];
-        const re = new RegExp(
-          "^" +
-            op.path
-              .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
-              .replace(/\\?\{([^}]+)\\?\}/g, (m, n) => {
-                names.push(n);
-                return "([^/]+)";
-              }) +
-            "$",
-        );
-        const mm = re.exec(rest);
-        if (mm) {
-          match = {
-            operationId,
-            params: Object.fromEntries(
-              names.map((n, i) => [n, decodeURIComponent(mm[i + 1])]),
-            ),
-          };
-          break;
-        }
-      }
+      const match = matchOperation(p, req.method, rest, scope);
       if (!match) {
         return res
           .status(404)
@@ -325,7 +387,7 @@ function mountPluginRoutes(app, deps) {
           params: match.params,
           query: req.query || {},
           body: req.body || {},
-          headers: pluginRequestHeaders(req.headers),
+          headers: presentedHeaders(req),
         },
         // an anonymous call is counted against the caller's address (spec/05)
         {
@@ -667,6 +729,45 @@ function mountPluginRoutes(app, deps) {
     }
   }
 
+  // GET system/api/v1/plugins/<id>/page/<tag>: one of a plugin's admin elements on a page of its own
+  app.get(
+    `${base}system/api/v1/plugins/:plugin/page/:tag`,
+    async (req, res) => {
+      try {
+        const h = await pluginSystem.systemHost({ user: null });
+        const p = h ? h.get(String(req.params.plugin)) : null;
+        const el =
+          p && p.status === "active"
+            ? h
+                .elements(p)
+                .find((e) => e.role === "admin" && e.tag === req.params.tag)
+            : null;
+        const at = el
+          ? /^frontend\/dist\/([A-Za-z0-9._/-]+)$/.exec(String(el.path))
+          : null;
+        if (!at) {
+          return refuse(res, 404, "not found");
+        }
+        res.set("Content-Type", "text/html; charset=utf-8");
+        res.set("Content-Security-Policy", PLUGIN_PAGE_CSP);
+        res.set("X-Frame-Options", "DENY");
+        res.set("Referrer-Policy", "no-referrer");
+        res.set("Cache-Control", "no-store");
+        return res
+          .status(200)
+          .send(
+            pluginPage(
+              el.tag,
+              p.manifest.title || p.id,
+              `${base}system/api/v1/plugins/${p.id}/assets/${at[1]}`,
+            ),
+          );
+      } catch {
+        return refuse(res, 500, "server error");
+      }
+    },
+  );
+
   // everything else under .../plugins/<id>/ is that plugin's own operations
   app.all(`${base}x/api/v1/plugins/:plugin/*`, handle("site"));
   app.all(
@@ -679,6 +780,9 @@ function mountPluginRoutes(app, deps) {
 module.exports = {
   mountPluginRoutes,
   PLATFORM_ROUTES,
+  SYSTEM_PLATFORM_ROUTES,
   operationAccess,
   pluginRequestHeaders,
+  matchOperation,
+  pluginPage,
 };
