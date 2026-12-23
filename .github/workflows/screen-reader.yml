@@ -50,9 +50,10 @@ jobs:
         run: yarn install --frozen-lockfile --ignore-scripts
         working-directory: .webcomponents
       - name: Install Orca and a virtual desktop
+        timeout-minutes: 10
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends orca at-spi2-core dbus-x11 xvfb openbox xdotool speech-dispatcher speech-dispatcher-espeak-ng
+          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout=20
+          sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -y --no-install-recommends orca at-spi2-core dbus-x11 xvfb openbox xdotool speech-dispatcher speech-dispatcher-espeak-ng
       - name: Do the tasks
         env:
           HAXCMS_WEBCOMPONENTS_ROOT: ${{ inputs.webcomponents && format('{0}/.webcomponents', github.workspace) || '' }}
