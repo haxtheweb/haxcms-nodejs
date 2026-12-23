@@ -210,6 +210,64 @@ describe("createSite route handler", () => {
     assert.deepEqual(manifest.metadata.site.git, {});
   });
 
+  test("the answer carries the new site's token, which is stored nowhere", async (t) => {
+    useTempConfigDirectory(t);
+    const res = stubRes();
+    await createSiteRoute(makeReq({ site: { name: "Token Site" } }), res);
+    assert.equal(res.sent.status, 200);
+    const token = res.sent.data.siteToken;
+    const user = HAXCMS.getActiveUserName();
+    assert.equal(
+      HAXCMS.validateRequestToken(token, `${user}:token-site`),
+      true,
+    );
+    // no other site's token, and no other person's
+    assert.equal(
+      HAXCMS.validateRequestToken(token, `${user}:basic-site`),
+      false,
+    );
+    assert.equal(
+      HAXCMS.validateRequestToken(token, "someone-else:token-site"),
+      false,
+    );
+    assert.equal(
+      fs
+        .readFileSync(
+          path.join(siteDirectoryFor("token-site"), "site.json"),
+          "utf8",
+        )
+        .includes(token),
+      false,
+    );
+  });
+
+  test("the Waypoints the install locks are set on a new site, a bad name reported", async (t) => {
+    const configDir = useTempConfigDirectory(t);
+    fs.ensureDirSync(path.join(configDir, "settings"));
+    fs.writeFileSync(
+      path.join(configDir, "settings", "lockedWaypoints.json"),
+      JSON.stringify({
+        lockedWaypoints: ["gitlab.example.edu#backup", "Not A Name"],
+      }),
+    );
+    const res = stubRes();
+    await createSiteRoute(makeReq({ site: { name: "Locked Site" } }), res);
+    assert.equal(res.sent.status, 200);
+    assert.deepEqual(res.sent.data.warnings, [
+      { type: "waypoint", id: "Not A Name", reason: "invalid-name" },
+    ]);
+    const stored = JSON.parse(
+      fs.readFileSync(
+        path.join(configDir, "siteData", res.sent.data.id, "publishing.json"),
+        "utf8",
+      ),
+    );
+    assert.equal(stored.waypoints.length, 1);
+    assert.equal(stored.waypoints[0].waypoint, "gitlab.example.edu#backup");
+    assert.equal(stored.waypoints[0].mode, "locked");
+    assert.equal(stored.waypoints[0].setBy, "install");
+  });
+
   test("a site domain is written to CNAME and stored on the manifest", async (t) => {
     useTempConfigDirectory(t);
     const res = stubRes();

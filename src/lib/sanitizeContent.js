@@ -28,6 +28,7 @@ const ATTRIBUTE_NAME_RE = new RegExp(POLICY.attributeName);
 const UNSAFE_ATTRIBUTE_VALUE_RE = new RegExp(POLICY.unsafeAttributeValue, "i");
 const CLOBBER_TAG_SET = new Set(POLICY.clobberTags);
 const CLOBBER_NAME_SET = new Set(POLICY.clobberNames);
+const CLOBBER_GLOBAL_SET = new Set(POLICY.clobberGlobals);
 const FORBIDDEN_ATTRIBUTES = new Set(POLICY.forbiddenAttributes);
 const URL_ATTRIBUTE_NAMES = new Set([
   "href",
@@ -723,6 +724,15 @@ function policyAttributeValue(tagName, attributeName, value) {
     (attributeName === "id" || attributeName === "name") &&
     CLOBBER_TAG_SET.has(tagName) &&
     CLOBBER_NAME_SET.has(value)
+  ) {
+    return null;
+  }
+  // Security (SEC-SANITIZE): an id or a name is never the name of a global
+  // the front end reads, on any element: a browser would hand that element
+  // to the code reading the global (POLICY.clobberGlobals)
+  if (
+    (attributeName === "id" || attributeName === "name") &&
+    CLOBBER_GLOBAL_SET.has(value)
   ) {
     return null;
   }

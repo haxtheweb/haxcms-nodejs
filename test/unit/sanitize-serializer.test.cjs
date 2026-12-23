@@ -52,3 +52,13 @@ test("void elements, comments and nested templates serialize as HTML", () => {
     '<!-- note --><p>a<br>b<img src="files/a.png" alt=""></p><template><p title="1&lt;2">t</p></template>';
   assert.equal(sanitizeHTMLForStorage(html), html);
 });
+
+test("escaped text that looks like an attribute stays escaped", () => {
+  for (const html of [
+    '<p>a="&lt;img src=x onerror=alert(1)&gt;"</p>',
+    '<p title="&lt;">a</p>="&lt;b&gt;"',
+    '<!-- it\'s "fine --><p>"&lt;b&gt;"</p>',
+  ]) {
+    assert.equal(sanitizeHTMLForStorage(html), html);
+  }
+});

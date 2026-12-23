@@ -21,6 +21,7 @@ const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
 const { applyKitConfig } = require("../../../lib/kitConfig.js");
 const kitPlugins = require("../../../lib/kitPlugins.js");
+const publishing = require("../../../lib/publishing.js");
 const lineageLib = require("../../../lib/lineage.js");
 const {
   getLicenseCodes,
@@ -1270,6 +1271,15 @@ async function createSite(req, res) {
         schema.plugins = kitResult;
       }
     }
+    // the Waypoints this install sets up for every site (haxtheweb/issues#3422),
+    // written on the install side; the record is private, outside the site
+    // folder. A name left out is reported and the site still made
+    const lockWarnings = await publishing.applyInstallLocks(site, HAXCMS);
+    if (lockWarnings.length > 0) {
+      schema.warnings = (
+        Array.isArray(schema.warnings) ? schema.warnings : []
+      ).concat(lockWarnings);
+    }
     // main site schema doesn't care about publishing settings. NOTE:
     // site.manifest.metadata.site is the SAME object as schema.metadata.site
     // (aliased a few lines up by the `for (var key in schema.metadata)` mirror
@@ -1320,9 +1330,19 @@ async function createSite(req, res) {
       pluginSystem.siteSummary(site),
       pluginOpts,
     );
+    // Security (SEC-SESSION): the new site's token, so the caller can use its
+    // site API without another request. Bound to the person who made this
+    // request, as connectionSettings binds it; on the answer only, never in
+    // the site or its listing record.
+    const siteToken = HAXCMS.getRequestToken(
+      (HAXCMS.getRequestAuthenticatedUserName(req) ||
+        HAXCMS.getActiveUserName()) +
+        ":" +
+        site.manifest.metadata.site.name,
+    );
     res.send({
       status: 200,
-      data: schema,
+      data: Object.assign({}, schema, { siteToken }),
       id: schema.id,
       slug: schema.slug,
       link:
