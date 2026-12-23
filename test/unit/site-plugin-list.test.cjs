@@ -256,6 +256,37 @@ test("a shared deployment never reads the site's list", async (t) => {
   fs.removeSync(listFile(site));
 });
 
+test("a server serving many sites, or one under IAM, never reads the site's list, whatever its profile says", async (t) => {
+  fs.ensureDirSync(path.dirname(listFile(site)));
+  fs.writeFileSync(
+    listFile(site),
+    JSON.stringify({ schemaVersion: 1, enabled: ["top-strip"] }),
+  );
+  forgetRecords(site);
+  const mode = HAXCMS.runtimeServerMode;
+  const iam = HAXCMS.config.iam;
+  t.after(() => {
+    HAXCMS.runtimeServerMode = mode;
+    HAXCMS.config.iam = iam;
+    fs.removeSync(listFile(site));
+    pluginSystem.reset();
+  });
+  // the HAX CLI's on-the-fly config says single-site even when the server it starts serves a folder of sites
+  asProfile(t, "single-site");
+  HAXCMS.runtimeServerMode = "multisite";
+  pluginSystem.reset();
+  assert.equal(sitePluginList.readsSiteLists(), false);
+  assert.equal((await entry(site, "top-strip")).status, "available");
+  HAXCMS.runtimeServerMode = "single-site";
+  pluginSystem.reset();
+  assert.equal(sitePluginList.readsSiteLists(), true);
+  assert.equal((await entry(site, "top-strip")).status, "active");
+  HAXCMS.config.iam = true;
+  pluginSystem.reset();
+  assert.equal(sitePluginList.readsSiteLists(), false);
+  assert.equal((await entry(site, "top-strip")).status, "available");
+});
+
 test("a listed id that isn't installed, static-capable and allowed is skipped with a warning", (t) => {
   t.mock.method(HAXCMS, "getDeploymentProfile", () => "single-site");
   fs.ensureDirSync(path.dirname(listFile(site)));
