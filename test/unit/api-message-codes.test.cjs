@@ -59,6 +59,13 @@ test("the catalog matches the copy bundled with haxcms-elements when present", (
 
 const EXAMPLES = [
   ["invalid request token", "USER_TOKEN_INVALID", {}],
+  // refusals from the optional plugins this backend ships (oauth, page-feedback, quick-poll)
+  ["Only site editors can read feedback", "ACCESS_DENIED", {}],
+  ["Votes can only be sent from this site", "ACCESS_DENIED", {}],
+  ["access_denied", "ACCESS_DENIED", {}],
+  ["this token may not call systemListSites", "ACCESS_DENIED", {}],
+  ["invalid, expired or revoked token", "AUTH_TOKEN_INVALID", {}],
+  ["Sign in to vote in this poll", "AUTH_REQUIRED", {}],
   ["Invalid request", "INVALID_REQUEST", {}],
   [
     'Item not found for idOrSlug "my-page"',
