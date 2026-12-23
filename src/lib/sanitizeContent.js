@@ -496,6 +496,71 @@ function newScratchDocument() {
   return scratchWindow.document.implementation.createHTMLDocument("");
 }
 
+// Elements whose content is serialized as is, so a "<" in it starts no tag.
+const RAW_TEXT_TAGS = new Set([
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
+  "plaintext",
+  "script",
+  "style",
+  "xmp",
+]);
+
+/**
+ * Serialized HTML (innerHTML) in the form both backends store. The HTML serializer
+ * writes < and > in attribute values as &lt; and &gt; (parse5 8, and browsers
+ * since 2025); stored pages and haxcms-php keep them as typed. Only quoted
+ * attribute values are touched: an & there is always &amp;, so this is the
+ * exact inverse, and text, comments and raw text are copied unchanged.
+ * Takes serializer output only, never HTML as received.
+ */
+function storedHTML(html) {
+  if (html.indexOf("&lt;") === -1 && html.indexOf("&gt;") === -1) {
+    return html;
+  }
+  let out = "";
+  // copied up to here
+  let from = 0;
+  let at = html.indexOf("<");
+  while (at !== -1) {
+    if (html.startsWith("<!--", at)) {
+      const end = html.indexOf("-->", at + 4);
+      if (end === -1) {
+        break;
+      }
+      at = html.indexOf("<", end + 3);
+      continue;
+    }
+    // the tag, one quoted value at a time
+    let i = at + 1;
+    while (i < html.length && html[i] !== ">") {
+      if (html[i] === '"') {
+        const close = html.indexOf('"', i + 1);
+        if (close === -1) {
+          return out + html.substring(from);
+        }
+        out +=
+          html.substring(from, i) +
+          html.substring(i, close).replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+        from = close;
+        i = close;
+      }
+      i++;
+    }
+    const name = /^[^\s>]*/.exec(html.substring(at + 1, at + 12))[0];
+    if (RAW_TEXT_TAGS.has(name)) {
+      i = html.indexOf(`</${name}`, i);
+      if (i === -1) {
+        break;
+      }
+    }
+    at = html.indexOf("<", i);
+  }
+  return out + html.substring(from);
+}
+
 function escapeTemplateText(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -518,7 +583,7 @@ function preprocessTextTemplateHosts(document) {
           templateElement.content.querySelector("*")
         ) {
           templateElement.innerHTML = escapeTemplateText(
-            templateElement.innerHTML,
+            storedHTML(templateElement.innerHTML),
           );
         }
       });
@@ -743,7 +808,7 @@ function sanitizeElementTree(rootNode, extraRemove, dropComments) {
           : "";
       if (TEXT_TEMPLATE_HOSTS.has(parentTag)) {
         if (child.content && child.content.querySelector("*")) {
-          child.innerHTML = escapeTemplateText(child.innerHTML);
+          child.innerHTML = escapeTemplateText(storedHTML(child.innerHTML));
         }
       } else if (child.content) {
         sanitizeElementTree(child.content, extraRemove, dropComments);
@@ -859,7 +924,7 @@ function sanitizeHTMLForStorage(html, options = {}) {
   if (typeof clean !== "string") {
     clean = String(clean);
   }
-  return clean;
+  return storedHTML(clean);
 }
 
 module.exports = {
@@ -880,7 +945,7 @@ module.exports = {
     );
     removeMarkupProbeElements(document.body);
     dropLeadingNewlines(document.body);
-    return document.body.innerHTML;
+    return storedHTML(document.body.innerHTML);
   },
   sanitizeAttributeValue,
   hasScriptCapableScheme,
