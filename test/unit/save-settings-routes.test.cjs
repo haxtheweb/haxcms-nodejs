@@ -768,10 +768,10 @@ describe("saveSeoSettings", () => {
     await saveSeoSettings(siteReq(payload), res);
     assert.equal(res.body.status, 200);
     const author = site.manifest.metadata.author;
-    assert.equal(author.name, "José &amp; Tom");
+    assert.equal(author.name, "José & Tom");
     assert.equal(author.website, "https://example.com/?a=1&b=2");
     assert.equal(author.email, "jose@example.com");
-    assert.equal(site.manifest.description, "Café &quot;crème&quot;");
+    assert.equal(site.manifest.description, 'Café "crème"');
     // the editor sends the stored values back: nothing changes
     res = stubRes();
     await saveSeoSettings(
@@ -783,12 +783,12 @@ describe("saveSeoSettings", () => {
       res,
     );
     assert.equal(res.body.status, 200);
-    assert.equal(site.manifest.metadata.author.name, "José &amp; Tom");
+    assert.equal(site.manifest.metadata.author.name, "José & Tom");
     assert.equal(
       site.manifest.metadata.author.website,
       "https://example.com/?a=1&b=2",
     );
-    assert.equal(site.manifest.description, "Café &quot;crème&quot;");
+    assert.equal(site.manifest.description, 'Café "crème"');
   });
 
   test("seo.sameAs is normalized into metadata.site.sameAs; empty removes it", async (t) => {

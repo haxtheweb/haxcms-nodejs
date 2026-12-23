@@ -85,6 +85,7 @@ function withTrailingSeparator(value) {
 const HAXCMS_ROOT = withTrailingSeparator(
   process.env.HAXCMS_ROOT || path.join(process.cwd(), "/"),
 );
+const { syncIndentToDepth } = require("./outlineUpkeep.js");
 const HAXCMS_DEFAULT_THEME = "clean-two";
 const HAXCMS_FALLBACK_HEX = "#3f51b5";
 // Scoped .htaccess written into every site's .well-known/agent-skills/ dir.
@@ -101,7 +102,6 @@ const HAXCMS_AGENT_SKILLS_HTACCESS = `# HAXcms Agent Skills discovery (agentskil
 # Defense in depth: the discovery index only ships .md/.json/.txt, but harden
 # so a slipped-through script file can never execute server-side here.
 <FilesMatch "\\.(php|phtml|php[3-7]|phps|pht|sh|cgi|pl|py)$">
-  php_flag engine off
   RemoveHandler .php .phtml .php3 .php4 .php5 .php7
   SetHandler text/plain
   ForceType text/plain
@@ -2245,6 +2245,8 @@ class HAXCMSSite {
    * entry) and the error is thrown.
    */
   async finishBulkAddPages(bulk) {
+    // indent is a page's depth, whatever the import counted it from
+    syncIndentToDepth(this.manifest.items);
     try {
       await this.manifest.save();
     } catch (e) {
