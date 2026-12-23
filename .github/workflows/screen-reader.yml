@@ -1,0 +1,77 @@
+name: screen-reader
+# Orca does everyday HAXcms tasks by keyboard and reports what was spoken
+# (haxtheweb/issues#3562, test/screen-reader/README.md). Report only: findings
+# go in the job summary. It fails only when it can't run at all.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      webcomponents:
+        description: "webcomponents branch or tag to use, e.g. master (empty: the build committed here)"
+        required: false
+        default: ""
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: screen-reader-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  orca:
+    name: Orca and Chrome
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'screen-reader')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout webcomponents
+        if: ${{ inputs.webcomponents }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: haxtheweb/webcomponents
+          ref: ${{ inputs.webcomponents }}
+          path: .webcomponents
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install
+        run: yarn install --frozen-lockfile
+      - name: Install webcomponents
+        if: ${{ inputs.webcomponents }}
+        run: yarn install --frozen-lockfile --ignore-scripts
+        working-directory: .webcomponents
+      - name: Install Orca and a virtual desktop
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends orca at-spi2-core dbus-x11 xvfb openbox xdotool speech-dispatcher speech-dispatcher-espeak-ng
+      - name: Do the tasks
+        env:
+          HAXCMS_WEBCOMPONENTS_ROOT: ${{ inputs.webcomponents && format('{0}/.webcomponents', github.workspace) || '' }}
+        run: |
+          if [ -n "$HAXCMS_WEBCOMPONENTS_ROOT" ]; then
+            node test/screen-reader/run.cjs --webcomponents "$HAXCMS_WEBCOMPONENTS_ROOT"
+          else
+            node test/screen-reader/run.cjs
+          fi
+      - name: Job summary
+        if: always()
+        run: |
+          [ -f test/screen-reader/results/report.md ] && cat test/screen-reader/results/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: screen-reader-results
+          path: test/screen-reader/results/
+          if-no-files-found: ignore
+          retention-days: 90

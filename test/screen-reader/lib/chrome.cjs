@@ -1,0 +1,121 @@
+"use strict";
+
+// Chrome on that desktop. The tasks never look in here: they go by speech.
+// It answers one question afterwards: did HAX not say it, or did the screen
+// reader not pass it on? For that it notes where focus is and what every live
+// region was changed to.
+
+const fs = require("fs-extra");
+const path = require("path");
+const puppeteer = require("puppeteer-core");
+const { findChromeExecutable } = require("../../e2e/helpers/browser.cjs");
+
+// Runs in the page. Live regions sit in shadow roots, which one
+// MutationObserver can't see across, so this looks again every 150ms.
+function watchLiveRegions() {
+  if (globalThis.__srWatching) return;
+  globalThis.__srWatching = true;
+  const last = new WeakMap();
+  let firstLook = true;
+  const textOf = (el) => {
+    let text = "";
+    const walk = (node) => {
+      if (node.nodeType === 3) text += ` ${node.data}`;
+      if (["STYLE", "SCRIPT"].includes(node.nodeName)) return;
+      if (node.shadowRoot) walk(node.shadowRoot);
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(el);
+    return text.replace(/\s+/g, " ").trim().slice(0, 200);
+  };
+  const look = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      const role = el.getAttribute("role");
+      const live =
+        el.getAttribute("aria-live") ||
+        (["status", "alert", "log"].includes(role) ? role : "");
+      if (live && live !== "off") {
+        const text = textOf(el);
+        // one that arrives with its words already in it counts too
+        if ((last.has(el) || !firstLook) && last.get(el) !== text && text) {
+          globalThis.__srLive(`${el.localName} (${live}): ${text}`);
+        }
+        last.set(el, text);
+      }
+      if (el.shadowRoot) look(el.shadowRoot);
+    }
+  };
+  setInterval(() => {
+    look(document);
+    firstLook = false;
+  }, 150);
+}
+
+function focusedPath() {
+  const steps = [];
+  let el = document.activeElement;
+  while (el) {
+    const name = el.getAttribute("aria-label") || el.label || "";
+    steps.push(
+      `${el.localName}${el.id ? `#${el.id}` : ""}${name ? `[${name}]` : ""}`,
+    );
+    el = el.shadowRoot && el.shadowRoot.activeElement;
+  }
+  return steps.join(" > ");
+}
+
+async function startChrome({ dir, desktop, url }) {
+  const executablePath = findChromeExecutable();
+  if (!executablePath) {
+    throw new Error(
+      "No Chrome found. Install it or set PUPPETEER_EXECUTABLE_PATH.",
+    );
+  }
+  const userDataDir = path.join(dir, "chrome");
+  // the save password bubble takes focus and gets read out
+  await fs.outputJson(path.join(userDataDir, "Default", "Preferences"), {
+    credentials_enable_service: false,
+    profile: { password_manager_enabled: false },
+  });
+  const live = [];
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: false,
+    defaultViewport: null,
+    pipe: true,
+    env: desktop.env,
+    userDataDir,
+    // Puppeteer's own flags turn on a banner and turn off parts of Chrome
+    ignoreDefaultArgs: true,
+    args: [
+      "--no-sandbox",
+      "--test-type", // no banner about --no-sandbox, which Orca would read
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--password-store=basic",
+      "--disable-features=Translate",
+      "--force-renderer-accessibility",
+      "--remote-debugging-pipe",
+      `--user-data-dir=${userDataDir}`,
+      "--window-position=0,0",
+      `--window-size=${desktop.width},${desktop.height}`,
+      // a real page, so the keyboard starts in the page: about:blank puts it
+      // in the address bar
+      "data:text/html,<title>Starting</title>",
+    ],
+  });
+  const [page] = await browser.pages();
+  await page.exposeFunction("__srLive", (text) => live.push(text));
+  await page.evaluateOnNewDocument(watchLiveRegions);
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+
+  return {
+    // live region changes since the last call
+    takeLive: () => live.splice(0),
+    focus: () => page.evaluate(focusedPath).catch(() => "(page is loading)"),
+    screenshot: (file) => page.screenshot({ path: file }).catch(() => {}),
+    stop: () => browser.close().catch(() => {}),
+  };
+}
+
+module.exports = { startChrome };

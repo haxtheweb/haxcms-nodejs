@@ -1,0 +1,144 @@
+"use strict";
+
+// One sitting: a throwaway HAXcms, the desktop, Chrome and Orca together, and
+// how a single step is carried out.
+
+const fs = require("fs-extra");
+const os = require("os");
+const path = require("path");
+const { check, countWords, heard } = require("./speech.cjs");
+
+const SITE = "srtest";
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Run the elements from a webcomponents checkout instead of the build
+// committed here. Must be set before the server is loaded.
+function useWebcomponents(checkout) {
+  process.env.NODE_ENV = "development";
+  process.env.HAXCMS_WEBCOMPONENTS_ROOT = path.resolve(checkout);
+  // the dev server watches that whole monorepo for live reload, which runs
+  // out of file watchers; nothing here needs it
+  process.env.CHOKIDAR_USEPOLLING = "1";
+  process.env.CHOKIDAR_INTERVAL = "3600000";
+}
+
+async function startSession({ webcomponents } = {}) {
+  if (webcomponents) useWebcomponents(webcomponents);
+  const {
+    setupE2ERuntime,
+    teardownE2ERuntime,
+    createSiteViaApi,
+  } = require("../../e2e/helpers/index.cjs");
+  const { startDesktop } = require("./desktop.cjs");
+  const { startChrome } = require("./chrome.cjs");
+  const { createOrca } = require("./orca.cjs");
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "haxcms-sr-"));
+  const running = [() => fs.remove(dir)];
+  const stop = async () => {
+    for (const end of running.splice(0).reverse()) await end();
+  };
+  // Ctrl+C must not leave a desktop running
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.once(signal, () => stop().finally(() => process.exit(130)));
+  }
+  try {
+    // the desktop first: it is what fails on a machine that isn't set up
+    const desktop = await startDesktop({ dir });
+    running.push(desktop.stop);
+    const runtime = await setupE2ERuntime();
+    running.push(() => teardownE2ERuntime(runtime));
+    const created = await createSiteViaApi(runtime, SITE);
+    if (created.status !== 200) {
+      throw new Error(`Could not make the test site: ${created.status}`);
+    }
+    const reader = createOrca(desktop);
+    const chrome = await startChrome({
+      dir,
+      desktop,
+      url: `${runtime.baseUrl}/`,
+    });
+    running.push(chrome.stop);
+    return {
+      reader,
+      chrome,
+      runtime,
+      desktop,
+      siteDir: path.join(runtime.runtimeRoot, "_sites", SITE),
+      stop,
+    };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+// { press: "Tab" }        one key, or several: ["Down", "Return"]
+// { type: "Field trip" }  text. A function gets the session,
+//                         and is reported as `as`, not by what it types
+// { to: "Save" }          Tab until this is spoken. `by` another key to use
+//                         that instead, `max` presses (40 if not set)
+// {}                      just listen
+// Any of them can add `says` and `never` (see speech.cjs), `within` ms to
+// wait for what it `says`, and `why` for the report.
+async function doStep(session, step) {
+  const { reader, chrome } = session;
+  // the first step of a sitting also hears the page load
+  if (!step.fromStart) reader.listen();
+  let keys = 0;
+  let reached = true;
+  if (step.press) {
+    for (const key of [].concat(step.press)) {
+      await reader.press(key);
+      await reader.settle();
+      keys += 1;
+    }
+  } else if (step.type) {
+    const text =
+      typeof step.type === "function" ? step.type(session) : step.type;
+    await reader.type(text);
+    await reader.settle();
+    keys += text.length;
+  } else if (step.to) {
+    const max = step.max || 40;
+    let before = 0;
+    reached = false;
+    while (!reached && keys < max) {
+      await reader.press(step.by || "Tab");
+      await reader.settle();
+      keys += 1;
+      const phrases = reader.spoken();
+      reached = heard(phrases.slice(before), step.to);
+      before = phrases.length;
+    }
+  }
+  const until = Date.now() + (step.within || 15000);
+  let result = check(reader.spoken(), step);
+  while (result.missing.length && Date.now() < until) {
+    await wait(250);
+    result = check(reader.spoken(), step);
+  }
+  await reader.settle();
+  const spoken = reader.spoken();
+  return {
+    step: describe(step),
+    why: step.why || "",
+    keys,
+    reached,
+    spoken,
+    words: countWords(spoken),
+    ...check(spoken, step),
+    focus: await chrome.focus(),
+    live: chrome.takeLive(),
+  };
+}
+
+function describe(step) {
+  if (step.press) return `press ${[].concat(step.press).join(", ")}`;
+  if (step.to) return `${step.by || "Tab"} to "${step.to}"`;
+  if (typeof step.type === "function") return `type ${step.as || "(see task)"}`;
+  if (step.type) return `type "${step.type}"`;
+  return "listen";
+}
+
+module.exports = { startSession, doStep, describe, SITE };
