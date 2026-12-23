@@ -28,6 +28,10 @@ const {
   createExportImageBudget,
 } = require("../../lib/exportImageResolver.js");
 const os = require("os");
+const {
+  CSV_TABLE_SELECTOR,
+  csvElementExportHtml,
+} = require("../../lib/exportCsvTables.js");
 const EPUB = require("epub-gen-memory");
 const { parse } = require("node-html-parser");
 const TurndownService = require("turndown");
@@ -816,7 +820,13 @@ function resolveUrlForEpub(attributeValue, basePath) {
   return basePath + value;
 }
 
-function normalizeHtmlForDocumentExport(html, basePath, items, mode = "epub") {
+function normalizeHtmlForDocumentExport(
+  html,
+  basePath,
+  items,
+  mode = "epub",
+  site = null,
+) {
   if (!html) {
     return "";
   }
@@ -925,6 +935,20 @@ function normalizeHtmlForDocumentExport(html, basePath, items, mode = "epub") {
     } else {
       el.remove();
     }
+  }
+
+  // Tables kept in a .csv file have no rows in the page's HTML: read them
+  // from the site's file so the document carries the table
+  const csvTables = doc.querySelectorAll(CSV_TABLE_SELECTOR);
+  for (let i = 0; i < csvTables.length; i++) {
+    csvTables[i].replaceWith(
+      csvElementExportHtml(
+        csvTables[i],
+        (value) => resolveUrlForEpub(value, basePath),
+        site ? getSiteBasePath(site) : "/",
+        site && site.siteDirectory ? String(site.siteDirectory) : "",
+      ),
+    );
   }
 
   // Process tables - strip inline styles
@@ -1061,8 +1085,8 @@ async function resolveEpubCover(cover, site, imageContext) {
   );
 }
 
-function processHtmlForEpub(html, basePath, items) {
-  return normalizeHtmlForDocumentExport(html, basePath, items, "epub");
+function processHtmlForEpub(html, basePath, items, site = null) {
+  return normalizeHtmlForDocumentExport(html, basePath, items, "epub", site);
 }
 
 async function buildSiteExportEpubBuffer(
@@ -1155,7 +1179,12 @@ async function buildSiteExportEpubBuffer(
       const itemTitle = buildItemExportDocumentTitle(item);
       let itemContent = await getItemContent(site, item);
       if (itemContent) {
-        itemContent = processHtmlForEpub(itemContent, basePath, itemsToExport);
+        itemContent = processHtmlForEpub(
+          itemContent,
+          basePath,
+          itemsToExport,
+          site,
+        );
         itemContent = await resolveEpubImages(itemContent, site, imageContext);
       }
       if (onPage) {
@@ -1210,6 +1239,7 @@ async function buildItemExportEpubBuffer(site, item, basePath = "/") {
         itemContent,
         basePath,
         getOrderedItems(site),
+        site,
       );
       itemContent = await resolveEpubImages(itemContent, site, imageContext);
     }
@@ -1425,6 +1455,7 @@ async function buildSiteExportBinary(site, format, options = {}) {
         getSiteBasePath(site),
         getOrderedItems(site),
         "docx",
+        site,
       );
     } catch {
       // intentionally ignored
@@ -1445,6 +1476,7 @@ async function buildSiteExportBinary(site, format, options = {}) {
       pdfBase,
       getOrderedItems(site),
       "pdf",
+      site,
     );
   } catch {
     // intentionally ignored
@@ -1723,6 +1755,7 @@ async function itemExport(req, res) {
         exportBase,
         getOrderedItems(site),
         format,
+        site,
       );
     } catch {
       // intentionally ignored
