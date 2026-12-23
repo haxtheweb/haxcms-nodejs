@@ -7,7 +7,7 @@
 // in haxcms-php (KitPlugins.php).
 //
 // Invariants:
-// - only a Kit the backend resolved itself names plugins, never the request:
+// - for a Kit, only the one the backend resolved names plugins, never the request:
 //   build.plugins can only narrow the Kit's own list, an id the Kit doesn't
 //   name is skipped (not-in-kit);
 // - with no build.plugins every plugin the Kit names is asked for, as the
@@ -18,6 +18,10 @@
 // - dependencies the Kit also names are turned on first; one the Kit
 //   doesn't name is never turned on for it, the plugin is skipped with the
 //   engine's refusal and its missing dependencies;
+// - an imported site (haxtheweb/issues#3521) carries the ids it had on in its
+//   own _config; the import answers them and the person is asked. Only the ids
+//   build.plugins then names are turned on: with none sent, none is, so
+//   importing alone never turns a plugin on (haxcms-plugins spec/03);
 // - nothing here fails site creation: what can't be turned on is reported
 //   and the site is still made.
 
@@ -203,8 +207,44 @@ async function enableKitPlugins(site, skeleton, requested, opts = {}) {
   return { enabled, skipped };
 }
 
+/**
+ * The plugins an imported site had on, from its own _config/plugins/enabled.json,
+ * to offer to the person importing it.
+ * @param {object} site { siteDirectory, manifest } the import's copy of _config
+ * @returns {string[]|null} null when it names none
+ */
+function importedPlugins(site) {
+  // required lazily: it requires modules that require HAXCMS.js
+  const { ids } = require("./plugins/sitePluginList.js").read(site);
+  return ids.length > 0 ? ids.slice(0, MAX_PLUGINS) : null;
+}
+
+/**
+ * Turn on, for a site just made from an import, the plugins the person kept.
+ * The same enable, order and answer as a Kit's; the request names them,
+ * because the site is the person's own and they could turn each on through
+ * its API.
+ * @param {object} site the new site
+ * @param {string[]|undefined|null} requested build.plugins
+ * @param {object} opts as enableKitPlugins
+ * @returns {Promise<{enabled: string[], skipped: object[]}|null>} null when none were asked for
+ */
+async function enableImportPlugins(site, requested, opts = {}) {
+  if (!Array.isArray(requested) || requested.length === 0) {
+    return null;
+  }
+  return enableKitPlugins(
+    site,
+    { site: { plugins: requested } },
+    requested,
+    opts,
+  );
+}
+
 module.exports = {
   declaredPlugins,
+  importedPlugins,
+  enableImportPlugins,
   validRequest,
   plan,
   dependencyOrder,
