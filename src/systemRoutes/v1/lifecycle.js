@@ -6,6 +6,7 @@ const listSitesRoute = require("./routes/listSites.js");
 const createSiteRoute = require("./routes/createSite.js");
 const cloneSiteRoute = require("./routes/cloneSite.js");
 const archiveSiteRoute = require("./routes/archiveSite.js");
+const renameSiteRoutes = require("./routes/renameSite.js");
 const downloadSiteRoute = require("./routes/downloadSite.js");
 const downloadSiteSkeletonRoute = require("./routes/downloadSiteSkeleton.js");
 const saveSiteAsTemplateRoute = require("./routes/saveSiteAsTemplate.js");
@@ -216,6 +217,22 @@ async function archiveSite(req, res, next) {
   }
 }
 
+async function checkSiteRename(req, res) {
+  applySiteNameFromParams(req);
+  if (!(await enforceSiteAccess(req, res))) {
+    return;
+  }
+  return renameSiteRoutes.checkSiteRename(req, res);
+}
+
+async function renameSite(req, res) {
+  applySiteNameFromParams(req);
+  if (!(await enforceSiteAccess(req, res))) {
+    return;
+  }
+  return renameSiteRoutes.renameSite(req, res);
+}
+
 async function downloadSite(req, res, next) {
   applySiteNameFromParams(req);
   if (!(await enforceSiteAccess(req, res))) {
@@ -251,6 +268,8 @@ module.exports = {
   createSite,
   cloneSite,
   archiveSite,
+  checkSiteRename,
+  renameSite,
   downloadSite,
   downloadSiteSkeleton,
   saveSiteAsTemplate,

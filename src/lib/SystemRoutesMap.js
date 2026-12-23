@@ -85,6 +85,18 @@ addRouteHandler(
 addRouteHandler(
   SystemRoutesMap,
   "get",
+  "sites/:siteName/rename",
+  lifecycleRoutes.checkSiteRename,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "sites/:siteName/rename",
+  lifecycleRoutes.renameSite,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
   "archived-sites",
   archivedSitesRoutes.listArchivedSites,
 );
@@ -631,6 +643,7 @@ const SystemV1AdminRoutes = [
   "sites/:siteName",
   "sites/:siteName/clone",
   "sites/:siteName/archive",
+  "sites/:siteName/rename",
   "sites/:siteName/download",
   "sites/:siteName/download-skeleton",
   "sites/:siteName/save-as-template",
