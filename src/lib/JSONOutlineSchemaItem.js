@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const { v4: uuidv4 } = require("uuid");
 const { resolveContainedPath } = require("./pathConfinement.js");
+const coreLog = require("./coreLog.js");
 /**
  * JSONOutlineSchemaItem - a single item without an outline of items.
  */
@@ -64,6 +65,16 @@ class JSONOutlineSchemaItem {
       const existing = fs.lstatSync(resolved, { throwIfNoEntry: false });
       if (existing && !existing.isFile()) {
         return false;
+      }
+      // a page file made read-only stays refused: the rename below alone
+      // would replace it
+      if (existing) {
+        try {
+          fs.accessSync(resolved, fs.constants.W_OK);
+        } catch (error) {
+          coreLog.writeFailed("writing", resolved, error);
+          return false;
+        }
       }
       // Invariant: a page file write is atomic, like site.json's. A write that
       // fails (a full disk, a quota) answers false and leaves the page visitors
