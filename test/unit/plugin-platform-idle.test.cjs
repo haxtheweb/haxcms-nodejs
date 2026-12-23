@@ -129,4 +129,56 @@ describe("the deployment target decides what an enabled plugin can do (spec/14)"
     delete process.env.HAXCMS_TARGET;
     pluginSystem.reset();
   });
+
+  test("turning on a plugin the target cannot run is refused and nothing is recorded; one already on can be turned off", async (t) => {
+    const { REGISTRY_REFUSALS } = await import(
+      "../../src/lib/plugins/spec/harness/memory-backend.mjs"
+    );
+    if (!REGISTRY_REFUSALS.cannotRunHere) {
+      // the rule comes with the spec copy, which the ubiquity release makes
+      t.skip("the spec copy does not have this rule yet");
+      return;
+    }
+    const record = path.join(testRoot, "_config", "plugins", "fx-exec.json");
+    fs.removeSync(record);
+    process.env.HAXCMS_TARGET = "browser";
+    pluginSystem.reset();
+    try {
+      const before = (await pluginSystem.registry(null, {})).find(
+        (e) => e.id === "fx-exec",
+      );
+      assert.equal(before.status, "available");
+      assert.deepEqual(
+        before.unfit.map((u) => u.key),
+        ["backend.process"],
+      );
+      for (const scope of [null, site]) {
+        const r = await pluginSystem.enable(scope, "fx-exec", {});
+        assert.equal(r.status, 409);
+        assert.equal(r.body.unmet[0].key, "backend.process");
+        assert.match(r.body.error, /cannot run here: Needs running commands/);
+      }
+      assert.equal(fs.existsSync(record), false, "a refused enable was saved");
+
+      // a site that was made where it could run
+      fs.outputJsonSync(record, { enabled: true });
+      pluginSystem.reset();
+      const moved = (await pluginSystem.registry(null, {})).find(
+        (e) => e.id === "fx-exec",
+      );
+      assert.equal(moved.status, "inactive");
+      const off = await pluginSystem.disable(null, "fx-exec", {});
+      assert.equal(off.status, 200);
+
+      // the same plugin where it can run
+      process.env.HAXCMS_TARGET = "server";
+      pluginSystem.reset();
+      const on = await pluginSystem.enable(null, "fx-exec", {});
+      assert.equal(on.status, 200);
+      assert.deepEqual(on.body.unfit, []);
+    } finally {
+      delete process.env.HAXCMS_TARGET;
+      pluginSystem.reset();
+    }
+  });
 });
