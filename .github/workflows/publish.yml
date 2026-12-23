@@ -74,9 +74,15 @@ jobs:
           fi
       - name: Install
         if: steps.check.outputs.skip != 'true'
+        # setup-node's .npmrc names NODE_AUTH_TOKEN, which trusted publishing
+        # leaves unset. npm ignores that; yarn stops, so give it an empty one.
+        env:
+          NODE_AUTH_TOKEN: ""
         run: yarn install --frozen-lockfile --non-interactive
       - name: Build
         if: steps.check.outputs.skip != 'true'
+        env:
+          NODE_AUTH_TOKEN: ""
         run: yarn run build
       - name: Publish
         if: steps.check.outputs.skip != 'true'
