@@ -41,16 +41,29 @@ function storageFor(site) {
   });
 }
 
-/** The deployment reads site lists: a single-site deployment only. */
+/**
+ * The deployment reads site lists: a single-site deployment only.
+ *
+ * Security (SEC-PLUGIN): a site's own list turns plugins on with no record the system keeps, so it is read only
+ * where the site is the whole deployment. A server that is serving many sites never reads it, whatever its profile
+ * says (the HAX CLI's on-the-fly config is single-site even when it then serves a folder of sites), and neither does
+ * one under IAM.
+ */
 function readsSiteLists() {
   try {
     // required lazily: HAXCMS.js requires the modules that require this one
     const { HAXCMS } = require("../HAXCMS.js");
-    return !!(
-      HAXCMS &&
-      typeof HAXCMS.getDeploymentProfile === "function" &&
-      HAXCMS.getDeploymentProfile() === "single-site"
-    );
+    if (
+      !HAXCMS ||
+      typeof HAXCMS.getDeploymentProfile !== "function" ||
+      HAXCMS.getDeploymentProfile() !== "single-site"
+    ) {
+      return false;
+    }
+    if (HAXCMS.runtimeServerMode === "multisite") {
+      return false;
+    }
+    return !(HAXCMS.config && HAXCMS.config.iam);
   } catch {
     return false;
   }
