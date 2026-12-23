@@ -69,6 +69,68 @@ function formatBytes(value = 0) {
   return `${(bytes / mib).toFixed(0)} MiB`;
 }
 
+/**
+ * Free space where sites are saved: { freeBytes, totalBytes }, or null when
+ * the platform can't say. Free is what this process may use, not what is
+ * reserved for root.
+ */
+function readDiskSpace(directory) {
+  try {
+    const stats = fs.statfsSync(directory);
+    const totalBytes = stats.blocks * stats.bsize;
+    return totalBytes > 0
+      ? { freeBytes: stats.bavail * stats.bsize, totalBytes }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The disk space status row, or null when free space is unknown. An error
+ * below 100 MiB free (saves are about to fail), a warning below 1 GiB or 5%.
+ * Kept the same as buildDiskSpaceRow in haxcms-php.
+ */
+function buildDiskSpaceRow(space) {
+  if (
+    !space ||
+    !Number.isFinite(space.freeBytes) ||
+    !Number.isFinite(space.totalBytes) ||
+    space.freeBytes < 0 ||
+    space.totalBytes <= 0
+  ) {
+    return null;
+  }
+  const mib = 1024 * 1024;
+  const gib = 1024 * mib;
+  const size = (bytes) =>
+    bytes >= gib
+      ? `${(bytes / gib).toFixed(1)} GiB`
+      : `${Math.floor(bytes / mib)} MiB`;
+  const percent = Math.floor((space.freeBytes / space.totalBytes) * 100);
+  let tone = "ok";
+  let description = "Free space on the disk that holds your sites.";
+  if (space.freeBytes < 100 * mib) {
+    tone = "error";
+    description =
+      "The disk that holds your sites is full or nearly full, so saving, uploading and making sites will fail. Free up space on the server.";
+  } else if (
+    space.freeBytes < gib ||
+    space.freeBytes / space.totalBytes < 0.05
+  ) {
+    tone = "warning";
+    description =
+      "The disk that holds your sites is running low. Free up space on the server before saves start to fail.";
+  }
+  return {
+    key: "disk-space",
+    tone,
+    title: "Disk space",
+    value: `${size(space.freeBytes)} free of ${size(space.totalBytes)} (${percent}%)`,
+    description,
+  };
+}
+
 function getNodeMemoryLimitLabel() {
   try {
     const heapStats = v8.getHeapStatistics();
@@ -362,6 +424,10 @@ function buildStatusRows(options = {}) {
       },
     ],
   });
+  const diskSpaceRow = buildDiskSpaceRow(options.diskSpace);
+  if (diskSpaceRow) {
+    rows.push(diskSpaceRow);
+  }
   const gitVersion =
     typeof options.gitVersion === "string" ? options.gitVersion : "";
   const gitInstalled = gitVersion !== "";
@@ -554,6 +620,11 @@ async function buildNodeSystemStatusReport(haxcms, req) {
       mediaSettings.serverUploadLimitMb(),
     ),
     uploadLimitHelpUrl: UPLOAD_LIMIT_HELP_URL,
+    // a host-managed install shares its disk with other people's sites, so
+    // its size is the host's business; the browser has no disk to report
+    diskSpace: update.managed
+      ? null
+      : readDiskSpace(path.join(rootPath, sitesDirectoryName)),
     gitVersion: target === "browser" ? "" : detectGitVersion(),
     target,
     releasePageUrl: RELEASES_PAGE_URL,
@@ -585,6 +656,8 @@ module.exports = {
   getRuntimeVersionLabel,
   buildStatusRows,
   uploadLimitTone,
+  buildDiskSpaceRow,
+  readDiskSpace,
   buildVersionRow,
   buildNodeSystemStatusReport,
   fetchLatestReleaseVersion,

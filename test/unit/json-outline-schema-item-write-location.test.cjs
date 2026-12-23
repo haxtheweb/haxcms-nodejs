@@ -12,6 +12,8 @@
 //   - when nothing was written the answer is exactly false
 //   - a missing page file is created when its folder exists (no folders are
 //     made); a directory or a dangling symlink at the location is refused
+//   - a write that fails part-way (a full disk) answers false and leaves the
+//     page as it was, never empty
 //
 // Parity: haxcms-php carries the same scenarios, under the same names, in
 // JSONOutlineSchemaItemWriteLocationTest.php. CommonJS, NO optional
@@ -151,4 +153,50 @@ test("writeLocation: a dangling symlink out of the base path is not followed", a
   );
   assert.equal(result, false);
   assert.equal(fs.existsSync(outsideTarget), false);
+});
+
+test("writeLocation: a write that stops part-way answers false and keeps the page as it was", async (t) => {
+  const dirs = makeSite(t);
+  const folder = path.join(dirs.site, "pages", "a");
+  const original = fs.writeFileSync;
+  let fired = 0;
+  t.mock.method(fs, "writeFileSync", function (target, data, ...rest) {
+    fired++;
+    // opening the file empties it, then the disk is full
+    original.call(this, target, "", ...rest);
+    const error = new Error("ENOSPC: injected");
+    error.code = "ENOSPC";
+    throw error;
+  });
+  const result = await item("pages/a/index.html").writeLocation(
+    "<p>new</p>",
+    dirs.site,
+  );
+  t.mock.restoreAll();
+  assert.equal(fired, 1);
+  assert.equal(result, false);
+  assert.equal(
+    fs.readFileSync(path.join(folder, "index.html"), "utf8"),
+    "<p>old</p>",
+  );
+  assert.deepEqual(fs.readdirSync(folder), ["index.html"]);
+});
+
+test("writeLocation: a read-only page file is refused and keeps its content", async (t) => {
+  if (
+    process.platform === "win32" ||
+    (typeof process.getuid === "function" && process.getuid() === 0)
+  ) {
+    t.skip("file permissions do not restrict this user");
+    return;
+  }
+  const dirs = makeSite(t);
+  const file = path.join(dirs.site, "pages", "a", "index.html");
+  fs.chmodSync(file, 0o444);
+  const result = await item("pages/a/index.html").writeLocation(
+    "<p>new</p>",
+    dirs.site,
+  );
+  assert.equal(result, false);
+  assert.equal(fs.readFileSync(file, "utf8"), "<p>old</p>");
 });

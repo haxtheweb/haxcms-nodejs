@@ -126,3 +126,36 @@ test("the runtime is named with its full version", () => {
   const rows = byKey(buildStatusRows({}));
   assert.equal(rows.runtime.value, "Node.js");
 });
+
+test("disk space row: ok, low and full, and no row when it can't be read", () => {
+  const {
+    buildDiskSpaceRow,
+    readDiskSpace,
+  } = require("../../src/lib/systemStatus.js");
+  const mib = 1024 * 1024;
+  const gib = 1024 * mib;
+  const ok = buildDiskSpaceRow({ freeBytes: 100 * gib, totalBytes: 500 * gib });
+  assert.equal(ok.tone, "ok");
+  assert.equal(ok.value, "100.0 GiB free of 500.0 GiB (20%)");
+  // under 5% of a big disk, and under 1 GiB of a small one
+  assert.equal(
+    buildDiskSpaceRow({ freeBytes: 20 * gib, totalBytes: 500 * gib }).tone,
+    "warning",
+  );
+  assert.equal(
+    buildDiskSpaceRow({ freeBytes: 900 * mib, totalBytes: 10 * gib }).tone,
+    "warning",
+  );
+  const full = buildDiskSpaceRow({ freeBytes: 0, totalBytes: 10 * gib });
+  assert.equal(full.tone, "error");
+  assert.equal(full.value, "0 MiB free of 10.0 GiB (0%)");
+  assert.equal(buildDiskSpaceRow(null), null);
+  assert.equal(readDiskSpace("/no/such/folder"), null);
+  const here = readDiskSpace(__dirname);
+  assert.ok(here.totalBytes > 0 && here.freeBytes >= 0);
+  assert.equal(byKey(buildStatusRows({}))["disk-space"], undefined);
+  assert.equal(
+    byKey(buildStatusRows({ diskSpace: here }))["disk-space"].key,
+    "disk-space",
+  );
+});
