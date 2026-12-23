@@ -17,6 +17,8 @@ const {
   parentOf,
   syncIndentToDepth,
   compactSiblingOrders,
+  rememberPages,
+  keepUnchangedDates,
 } = require("../../../lib/outlineUpkeep.js");
 const siteTrash = require("../../../lib/siteTrash.js");
 const {
@@ -149,6 +151,10 @@ async function saveOutline(req, res) {
           }
         }
         let original = [...site.manifest.items];
+        // the pages as they are now, and the ids of the ones whose content this
+        // save writes: a page the save does not change keeps its "updated" date
+        const pagesBefore = rememberPages(original);
+        const rewritten = new Set();
         let originalLocationMap = {};
         for (let originalKey in original) {
           let originalItem = original[originalKey];
@@ -631,6 +637,7 @@ async function saveOutline(req, res) {
               shouldWriteAlternate = true;
             }
             if (shouldWriteAlternate) {
+              rewritten.add(String(page.id));
               site.writePageAlternateFormats(page, alternateContent);
             }
             // #3043: rebuild page.metadata.files from a content path-scan so
@@ -825,6 +832,7 @@ async function saveOutline(req, res) {
         // indent, outdent, delete or rescued orphan leaves no gap or repeat
         // behind. Only order values change. Same in haxcms-php saveOutline.
         compactSiblingOrders(site.manifest.items);
+        keepUnchangedDates(site.manifest.items, pagesBefore, rewritten);
         site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
         await site.manifest.save();
         // rebuild managed files after manifest changes that may affect generated output

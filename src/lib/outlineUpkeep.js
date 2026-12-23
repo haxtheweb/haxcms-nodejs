@@ -408,7 +408,101 @@ function bulkTooDeep(items = [], entries = []) {
   return false;
 }
 
+/**
+ * What a page says about itself, for telling whether a save changed it:
+ * everything site.json holds for the page except the dates and the file list
+ * a save rebuilds on its own. An absent value and an empty one (false, "",
+ * null, an empty list or object) read the same, so a save that only writes a
+ * default out in full is not a change. Same in haxcms-php
+ * OutlineUpkeep::pageState.
+ * @param {object} page an outline item
+ * @returns {string}
+ */
+function pageState(page) {
+  const tidy = (value) => {
+    if (value === null || value === undefined || value === false) {
+      return null;
+    }
+    if (value === "") {
+      return null;
+    }
+    if (Array.isArray(value)) {
+      return value.length ? value.map(tidy) : null;
+    }
+    if (typeof value === "object") {
+      const out = {};
+      for (const key of Object.keys(value).sort()) {
+        const kept = tidy(value[key]);
+        if (kept !== null) {
+          out[key] = kept;
+        }
+      }
+      return Object.keys(out).length ? out : null;
+    }
+    return String(value);
+  };
+  const metadata = { ...page.metadata };
+  delete metadata.updated;
+  delete metadata.created;
+  delete metadata.files;
+  return JSON.stringify(
+    tidy({
+      title: page.title,
+      slug: page.slug,
+      description: page.description,
+      parent: page.parent,
+      order: page.order || null,
+      indent: page.indent || null,
+      location: page.location,
+      metadata,
+    }),
+  );
+}
+
+/**
+ * The pages as they are before a bulk save: id -> { state, updated }.
+ * @param {Array} items outline items
+ * @returns {Map<string, {state: string, updated: *}>}
+ */
+function rememberPages(items) {
+  const known = new Map();
+  for (const item of items) {
+    known.set(String(item.id), {
+      state: pageState(item),
+      updated: item.metadata ? item.metadata.updated : undefined,
+    });
+  }
+  return known;
+}
+
+/**
+ * A bulk save sends every page, but "updated" says when a page last changed:
+ * a page that comes out of the save as it went in gets its date back
+ * (haxtheweb/issues#3559). Same in haxcms-php
+ * OutlineUpkeep::keepUnchangedDates.
+ * @param {Array} items outline items after the save
+ * @param {Map} known rememberPages() from before it
+ * @param {Set<string>} rewritten ids of pages whose content this save wrote
+ */
+function keepUnchangedDates(items, known, rewritten) {
+  for (const item of items) {
+    const before = known.get(String(item.id));
+    if (
+      before &&
+      before.updated !== undefined &&
+      item.metadata &&
+      !rewritten.has(String(item.id)) &&
+      before.state === pageState(item)
+    ) {
+      item.metadata.updated = before.updated;
+    }
+  }
+}
+
 module.exports = {
+  pageState,
+  rememberPages,
+  keepUnchangedDates,
   bulkTooDeep,
   MAX_MENU_DEPTH,
   levelUnder,

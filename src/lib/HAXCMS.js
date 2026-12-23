@@ -4345,11 +4345,15 @@ class HAXCMSSite {
             String(page.slug).replace(/^\/+/, ""),
         );
       }
-      canonical =
-        '  <link rel="canonical" href="' +
-        escapeHtml(canonicalUrl) +
-        '" />' +
-        "\n";
+      // only an absolute address: an empty or relative one resolves against
+      // the page's <base>, so every page would name the home page as its
+      // canonical (haxtheweb/issues#3559). Same in haxcms-php
+      canonical = /^https?:\/\//i.test(canonicalUrl)
+        ? '  <link rel="canonical" href="' +
+          escapeHtml(canonicalUrl) +
+          '" />' +
+          "\n"
+        : "";
     } else {
       canonical = "";
     }
@@ -4396,7 +4400,11 @@ class HAXCMSSite {
           '" />'
         : "";
     const safeManifestTitle = escapeHtml(this.manifest.title);
-    const safeDomain = escapeHtml(sanitizeUrl(canonicalUrl || domain));
+    // the same rule as the canonical above: an absolute address or no tag
+    const pageUrl = sanitizeUrl(canonicalUrl || domain);
+    const ogUrl = /^https?:\/\//i.test(pageUrl)
+      ? `  <meta name="og:url" property="og:url" content="${escapeHtml(pageUrl)}" />\n`
+      : "";
     // social cards need an absolute image URL; relative paths resolve
     // against the site domain when one is set
     let socialImageUrl = sanitizeUrl(
@@ -4810,8 +4818,7 @@ ${viewTransitionsMarkup()}
   <meta name="og:site_name" property="og:site_name" content="${safeManifestTitle}" />
   <meta name="og:title" property="og:title" content="${safeTitle}" />
   <meta name="og:type" property="og:type" content="${ogType}" />
-  <meta name="og:url" property="og:url" content="${safeDomain}" />
-  <meta name="og:description" property="og:description" content="${safeDescription}" />
+${ogUrl}  <meta name="og:description" property="og:description" content="${safeDescription}" />
 ${
   safeSocialShareImage
     ? `  <meta name="og:image" property="og:image" content="${safeSocialShareImage}" />

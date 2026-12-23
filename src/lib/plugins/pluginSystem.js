@@ -1308,7 +1308,24 @@ async function saveSettings(site, id, values, opts = {}) {
   if (r.status !== 200) {
     return r;
   }
+  await rebuildAfterSettings(site, p, opts);
   return { status: 200, body: h.settingsView(id) };
+}
+
+/**
+ * A site plugin that writes managed files (the feeds plugin's rss.xml) writes them again when its settings change,
+ * not at the next page save. The settings are stored by then, so a failed rebuild never fails the save.
+ */
+async function rebuildAfterSettings(site, p, opts) {
+  const can = (p.manifest && p.manifest.capabilities) || [];
+  if (!site || !can.includes("output:managedFiles")) {
+    return;
+  }
+  try {
+    await rebuild(site, "save", opts);
+  } catch (e) {
+    console.warn(`HAXcms plugins: rebuild failed: ${e && e.message}`);
+  }
 }
 
 /**
