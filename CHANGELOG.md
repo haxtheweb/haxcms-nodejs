@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [26.12.2](https://github.com/haxtheweb/haxcms-nodejs/compare/v26.12.0...v26.12.2) (2026-12-23)
+
+### Features
+
+- **entities:** template metadata (templateType, author) and refuse a shared user scope ([c9b8d7e](https://github.com/haxtheweb/haxcms-nodejs/commit/c9b8d7ea28625138420642801b8497a0192e7fa8)), closes [haxtheweb/issues#2479](https://github.com/haxtheweb/issues/issues/2479)
+- **import:** a site zip import carries its \_config site config and lineage (haxtheweb/issues[#2743](https://github.com/haxtheweb/haxcms-nodejs/issues/2743)) ([e016cfc](https://github.com/haxtheweb/haxcms-nodejs/commit/e016cfc3ccaa474654a996c7be7b3c921596e4e8))
+- **jobs:** job entity, routes and runner for long-running work (haxtheweb/issues[#3460](https://github.com/haxtheweb/haxcms-nodejs/issues/3460)) ([0bb71e4](https://github.com/haxtheweb/haxcms-nodejs/commit/0bb71e45da7cd201867f493f2f9dbcad46b60b6a))
+- **jobs:** site download as a job ([61f163d](https://github.com/haxtheweb/haxcms-nodejs/commit/61f163db4de2ea811a3f9cc9907077e91ee16e66)), closes [haxtheweb/issues#3460](https://github.com/haxtheweb/issues/issues/3460)
+- **kits:** Kits carry regions, templates and theme settings (haxtheweb/issues[#3465](https://github.com/haxtheweb/haxcms-nodejs/issues/3465)) ([92e0218](https://github.com/haxtheweb/haxcms-nodejs/commit/92e021873daa18bd05f484f528a5f780549804a6))
+- **lineage:** attribution is opt in (haxtheweb/issues[#2743](https://github.com/haxtheweb/haxcms-nodejs/issues/2743)) ([1c7d7a0](https://github.com/haxtheweb/haxcms-nodejs/commit/1c7d7a03b9711aff6b1065b35028c36dee6b6ffd))
+- **lineage:** keep a remixed site's lineage and stamp its attribution notice (haxtheweb/issues[#2743](https://github.com/haxtheweb/haxcms-nodejs/issues/2743)) ([bb5edeb](https://github.com/haxtheweb/haxcms-nodejs/commit/bb5edeb70d7403de31d8debe77c674a1e3b46053))
+- **listSites:** report the site a remix came from (haxtheweb/issues[#2743](https://github.com/haxtheweb/haxcms-nodejs/issues/2743)) ([f6b299e](https://github.com/haxtheweb/haxcms-nodejs/commit/f6b299e56d0822760f7c9bd34b37323c785f3f1c))
+- **log:** core writes its failures to the plugin log; log trace mode ([42663f2](https://github.com/haxtheweb/haxcms-nodejs/commit/42663f2c3d58e4f91717573e3164487faa1aa6b4))
+- **log:** core's activity in the log at info ([d033722](https://github.com/haxtheweb/haxcms-nodejs/commit/d0337220a5fcef6f0255efb9a7400ce20e95cee5))
+- **notifications:** the bell shows your jobs ([99ee00b](https://github.com/haxtheweb/haxcms-nodejs/commit/99ee00bd3bf2f28dfae07d7dc60107cdb600f8eb)), closes [haxtheweb/issues#3460](https://github.com/haxtheweb/issues/issues/3460)
+- site publishing settings as a private entity, the site's Waypoint wiring (haxtheweb/issues[#3483](https://github.com/haxtheweb/haxcms-nodejs/issues/3483)) ([21f864c](https://github.com/haxtheweb/haxcms-nodejs/commit/21f864c770f209dc0465ff38e7cfe6edbe8c6f76))
+- **templates:** a template carries the files it uses (haxtheweb/issues[#3499](https://github.com/haxtheweb/haxcms-nodejs/issues/3499)) ([b1efa44](https://github.com/haxtheweb/haxcms-nodejs/commit/b1efa440b81a43b3bcd6f877ce847023173eca41))
+- **themes:** theme settings answer 503 while the site lock is held ([44188de](https://github.com/haxtheweb/haxcms-nodejs/commit/44188de97b48daf759e6c013a963eaa677547cce))
+- **themes:** theme settings as site config (haxtheweb/issues[#3467](https://github.com/haxtheweb/haxcms-nodejs/issues/3467)) ([8c6c2e9](https://github.com/haxtheweb/haxcms-nodejs/commit/8c6c2e94d697998ce1b91377ae89d49b559ee08c))
+
+### Bug Fixes
+
+- **appearance:** a site's own theme can save the rest of Appearance ([0a133c5](https://github.com/haxtheweb/haxcms-nodejs/commit/0a133c5914925202f949c28d1fb66fcbc01ec81e))
+- **config:** a site's own \_config is never the HAXcms-level config ([b7069c4](https://github.com/haxtheweb/haxcms-nodejs/commit/b7069c4705517d3d6728b4c56e128dd9bf295369)), closes [haxtheweb/issues#3447](https://github.com/haxtheweb/issues/issues/3447)
+- content loss on import, split order, plain text settings (e2e passes 7 and 8) ([1839385](https://github.com/haxtheweb/haxcms-nodejs/commit/1839385073b2b2a743566a9fc27f6bc136a3dbbb)), closes [haxtheweb/issues#3559](https://github.com/haxtheweb/issues/issues/3559)
+- CSV tables in document exports; name for the Resume theme ([5b5f526](https://github.com/haxtheweb/haxcms-nodejs/commit/5b5f526e1f238fcd33a9997b56d51112c66164ff)), closes [haxtheweb/issues#3559](https://github.com/haxtheweb/issues/issues/3559)
+- page dates, canonical, feeds setting and upload refusal (e2e pass 6) ([dee0136](https://github.com/haxtheweb/haxcms-nodejs/commit/dee0136b5bee518205c91df2272c14f8b77de80a)), closes [haxtheweb/issues#3559](https://github.com/haxtheweb/issues/issues/3559)
+
 ## [26.12.0](https://github.com/haxtheweb/haxcms-nodejs/compare/v26.8.1...v26.12.0) (2026-12-04)
 
 ### Features
