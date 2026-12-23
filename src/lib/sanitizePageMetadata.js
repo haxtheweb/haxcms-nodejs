@@ -369,7 +369,11 @@ function sanitizePageMetadata(incoming, options = {}) {
       if (value === null || value === undefined || value === "") {
         result.remove.push(key);
       } else if (typeof value === "string" || typeof value === "number") {
-        result.values[key] = sanitizeMetadataString(String(value));
+        // tags are plain text, escaped where they are printed
+        result.values[key] =
+          key === "tags"
+            ? toPlainText(value)
+            : sanitizeMetadataString(String(value));
       } else {
         const clean = sanitizeMetadataNested(value, sanitizeMetadataString);
         if (clean !== undefined) {

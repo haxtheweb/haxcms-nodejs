@@ -1585,6 +1585,33 @@ test("getSiteMetadata flags private sites with robots none and skips the canonic
   assert.ok(canonical.indexOf('<link rel="canonical"') !== -1);
 });
 
+test("getSiteMetadata writes an absolute canonical and og:url or none", async () => {
+  // haxtheweb/issues#3559 S4: an empty or relative one resolves to the site's
+  // home page, so every page named the home page as its canonical
+  const site = await HAXCMS.loadSite("unit-website");
+  const settings = site.manifest.metadata.site.settings;
+  const domain = site.manifest.metadata.site.domain;
+  settings.canonical = true;
+  site.manifest.metadata.site.domain = "";
+  const page = { slug: "about", id: null };
+  for (const given of ["", "/sites/unit-website/about"]) {
+    const metadata = await site.getSiteMetadata(page, given);
+    assert.equal(metadata.indexOf('rel="canonical"'), -1);
+    assert.equal(metadata.indexOf("og:url"), -1);
+  }
+  site.manifest.metadata.site.domain = "https://unit.example";
+  const metadata = await site.getSiteMetadata(page, "");
+  assert.ok(
+    metadata.includes(
+      '<link rel="canonical" href="https://unit.example/about" />',
+    ),
+  );
+  assert.ok(
+    metadata.includes('property="og:url" content="https://unit.example/about"'),
+  );
+  site.manifest.metadata.site.domain = domain;
+});
+
 test("getSiteMetadata resolves author data from manifest metadata and string authors", async () => {
   const site = await HAXCMS.loadSite("unit-website");
   site.manifest.metadata.author = {

@@ -1,4 +1,9 @@
-const { isLocked } = require("../../../lib/outlineUpkeep.js");
+const {
+  isLocked,
+  orderOf,
+  makeRoomFor,
+  compactSiblingOrders,
+} = require("../../../lib/outlineUpkeep.js");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const path = require("path");
 const { reserveSlugRoutes } = require("../../../lib/slugRules.js");
@@ -275,8 +280,18 @@ async function saveNode(req, res) {
                 data: { message: "Invalid node location" },
               });
             }
-            // add the item back into the outline schema
+            // add the item back into the outline schema; pages after a split
+            // move down one place for it
+            if (!data["attributes"]["item-id"]) {
+              compactSiblingOrders(site.manifest.items);
+              item.order = orderOf(postedPage) + addedAfter;
+            }
             site.manifest.addItem(item);
+            const placed = site.loadNode(item.id);
+            if (!data["attributes"]["item-id"] && placed) {
+              makeRoomFor(site.manifest.items, placed);
+              compactSiblingOrders(site.manifest.items);
+            }
             await site.manifest.save();
             await site.gitCommit(
               "Page added: " + item.title + " (" + item.id + ")",
@@ -519,9 +534,7 @@ async function saveNode(req, res) {
               data["attributes"]["tags"] &&
               data["attributes"]["tags"] != ""
             ) {
-              page.metadata.tags = sanitizeMetadataValue(
-                data["attributes"]["tags"],
-              );
+              page.metadata.tags = toPlainText(data["attributes"]["tags"]);
             }
             // they sent across nothing but we had something previously
             else if (page.metadata.tags) {

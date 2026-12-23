@@ -331,3 +331,32 @@ test("a system key saved while a site is loaded reaches that site", async () => 
   await pluginSystem.disable(null, "giphy", { user: admin });
   await pluginSystem.disable(site, "giphy", { user: admin });
 });
+
+test("saving the feeds settings rewrites the feeds, and later saves keep them (haxtheweb/issues#3559 S9)", async () => {
+  writeSitePlugins(undefined);
+  const site = await makeSite("Scopes Feeds");
+  for (const title of ["Second", "Third"]) {
+    await site.addPage(null, title, "html", title.toLowerCase());
+  }
+  const opts = { user: admin };
+  await pluginSystem.enable(site, "feeds", opts);
+  const rss = () =>
+    fs
+      .readFileSync(path.join(site.siteDirectory, "rss.xml"), "utf8")
+      .split("<item>").length - 1;
+  await site.updateAlternateFormats();
+  assert.ok(rss() > 1);
+  const saved = await pluginSystem.saveSettings(
+    site,
+    "feeds",
+    { limit: 1 },
+    opts,
+  );
+  assert.equal(saved.status, 200);
+  assert.equal(rss(), 1);
+  // a page saved later, in another request
+  pluginSystem.reset();
+  const later = await HAXCMS.loadSite("scopes-feeds");
+  await later.updateAlternateFormats();
+  assert.equal(rss(), 1);
+});

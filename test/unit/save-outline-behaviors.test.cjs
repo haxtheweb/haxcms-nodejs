@@ -720,3 +720,88 @@ test("delete: a deleted page is committed as 'Page deleted: <title> (<id>)'", as
     JSON.stringify(commits),
   );
 });
+
+// ---------------------------------------------------------------------------
+// metadata.updated: when a page last changed (haxtheweb/issues#3559 S3)
+// ---------------------------------------------------------------------------
+
+// stamp every page with an old date, as if it was last changed long ago
+function agePages(siteName) {
+  const file = path.join(siteDir(siteName), "site.json");
+  const manifest = fs.readJsonSync(file);
+  manifest.items.forEach((item) => {
+    item.metadata.updated = 1000000;
+  });
+  fs.writeJsonSync(file, manifest);
+}
+
+function updatedDates(siteName) {
+  const out = {};
+  readItems(siteName).forEach((item) => {
+    out[item.title] = item.metadata.updated === 1000000 ? "kept" : "new";
+  });
+  return out;
+}
+
+test("updated: a save that changes nothing keeps every page's date", async (t) => {
+  await buildTwoPageSite(t, "beh-updated-none", { pathauto: true });
+  agePages("beh-updated-none");
+  const res = await save(
+    "beh-updated-none",
+    readItems("beh-updated-none").map((item) => sent(item)),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(updatedDates("beh-updated-none"), { A: "kept", B: "kept" });
+});
+
+test("updated: only the page a save renames gets a new date", async (t) => {
+  await buildTwoPageSite(t, "beh-updated-name", { pathauto: true });
+  agePages("beh-updated-name");
+  const items = readItems("beh-updated-name").map((item) =>
+    sent(item, item.title === "B" ? { title: "Renamed" } : {}),
+  );
+  const res = await save("beh-updated-name", items);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(updatedDates("beh-updated-name"), {
+    A: "kept",
+    Renamed: "new",
+  });
+});
+
+test("updated: a moved page and a page given new content get a new date", async (t) => {
+  await buildTwoPageSite(t, "beh-updated-move", { pathauto: false });
+  const siteName = "beh-updated-move";
+  agePages(siteName);
+  const a = byTitle(siteName, "A");
+  const b = byTitle(siteName, "B");
+  let res = await save(siteName, [
+    sent(a),
+    sent(b, { parent: a.id, indent: 1, order: 0 }),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(updatedDates(siteName), { A: "kept", B: "new" });
+  agePages(siteName);
+  res = await save(siteName, [
+    sent(byTitle(siteName, "A"), { contents: "<p>Rewritten</p>" }),
+    sent(byTitle(siteName, "B")),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(updatedDates(siteName), { A: "new", B: "kept" });
+});
+
+test("updated: adding a page dates the new page and leaves the others", async (t) => {
+  await buildTwoPageSite(t, "beh-updated-add", { pathauto: true });
+  agePages("beh-updated-add");
+  const res = await save(
+    "beh-updated-add",
+    readItems("beh-updated-add")
+      .map((item) => sent(item))
+      .concat([newPage("c", "C", { order: 2 })]),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(updatedDates("beh-updated-add"), {
+    A: "kept",
+    B: "kept",
+    C: "new",
+  });
+});

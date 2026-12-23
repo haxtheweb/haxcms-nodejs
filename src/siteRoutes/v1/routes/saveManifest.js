@@ -11,6 +11,7 @@ const {
   settingBoolean,
 } = require("../../../lib/sanitizeContent.js");
 const { stripTags } = require("../../../lib/phpStrings.js");
+const { toPlainText } = require("../../../lib/sanitizePageMetadata.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const {
   rebuildAlternateFormatsLogged,
@@ -333,16 +334,16 @@ async function saveManifest(req, res) {
             site.manifest.metadata.author.image,
             "",
           );
-          site.manifest.metadata.author.name = sanitizeSettingText(
+          site.manifest.metadata.author.name = toPlainText(
             req.body["manifest"]["author"]["manifest-metadata-author-name"],
           );
           site.manifest.metadata.author.email = sanitizeEmailChars(
             req.body["manifest"]["author"]["manifest-metadata-author-email"],
           );
-          site.manifest.metadata.author.phone = sanitizeSettingText(
+          site.manifest.metadata.author.phone = toPlainText(
             req.body["manifest"]["author"]["manifest-metadata-author-phone"],
           );
-          site.manifest.metadata.author.location = sanitizeSettingText(
+          site.manifest.metadata.author.location = toPlainText(
             req.body["manifest"]["author"]["manifest-metadata-author-location"],
           );
           site.manifest.metadata.author.website = sanitizeURLChars(

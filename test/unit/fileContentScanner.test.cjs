@@ -74,6 +74,15 @@ describe('FileContentScanner — Phase 2 (#3043)', () => {
       assert.deepEqual(refs, ['files/hero.jpg'])
     })
 
+    test('extracts the file a csv-render draws (haxtheweb/issues#3559 S5)', () => {
+      assert.deepEqual(
+        FileContentScanner.extractFileReferences(
+          '<csv-render csv-file="files/scores.csv" caption="Scores"></csv-render>'
+        ),
+        ['files/scores.csv']
+      )
+    })
+
     test('extracts video-player source and poster', () => {
       const html =
         '<video-player source="files/intro.mp4" poster="files/poster.jpg"></video-player>'

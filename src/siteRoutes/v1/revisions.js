@@ -8,6 +8,7 @@ const {
   sanitizeURLValue,
   sanitizeHTMLForStorage,
 } = require("../../lib/sanitizeContent.js");
+const FileContentScanner = require("../../lib/FileContentScanner.js");
 // Security (SEC-ROUTE): client-safe exception text (no paths / stack internals)
 const { clientSafeErrorDetail } = require("../../lib/clientErrorMessage.js");
 const {
@@ -1111,6 +1112,8 @@ async function restoreItemRevision(req, res) {
     ) {
       page.metadata = {};
     }
+    // the files the restored content uses, not the ones it replaced
+    await FileContentScanner.rebuildPageFilesUuids(site, page, revisionContent);
     const now = Math.floor(Date.now() / 1000);
     page.metadata.updated = now;
     if (

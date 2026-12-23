@@ -33,9 +33,10 @@ class FileContentScanner {
     // Collect every src="...", href="...", source="...", and poster="..."
     // value. Match single and double-quoted attribute values
     // (case-insensitive tag/attr names). source= covers media-image and
-    // video-player; poster= covers video-player poster frames.
+    // video-player; poster= covers video-player poster frames; csv-file=
+    // is the table csv-render draws.
     const regex =
-      /\b(?:src|href|source|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+      /\b(?:src|href|source|poster|csv-file)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
     const paths = [];
     let match;
     while ((match = regex.exec(htmlStr)) !== null) {

@@ -496,7 +496,7 @@ describe("SEC-SANITIZE: sanitizePageMetadata", () => {
       themes: THEMES,
     });
     assert.deepEqual(remove.sort(), ["image", "linkUrl", "theme"]);
-    assert.equal(values.tags, "&lt;b&gt;x&lt;/b&gt;");
+    assert.equal(values.tags, "x");
     assert.equal(values.icon, "icons:check");
     assert.equal(values.accentColor, "blue&quot;&gt;&lt;script&gt;");
     assert.equal(values.linkTarget, "_blank");
@@ -556,7 +556,7 @@ describe("SEC-SANITIZE: sanitizePageMetadata", () => {
       themes: THEMES,
     });
     assert.deepEqual(page.metadata, first);
-    assert.equal(page.metadata.tags, "Tom &amp; Jerry&#039;s");
+    assert.equal(page.metadata.tags, "Tom & Jerry's");
     // the single-argument form keeps its historical (double-encoding) behaviour
     assert.equal(sanitizeMetadataValue("&amp;"), "&amp;amp;");
     assert.equal(sanitizeMetadataValue("&amp; &", false), "&amp; &amp;");
@@ -679,7 +679,7 @@ describe("SEC-SANITIZE: saveOutline metadata and title", () => {
     assert.equal(saved.metadata.linkUrl, undefined);
     assert.equal(saved.metadata.image, undefined);
     assert.equal(saved.metadata.theme, undefined);
-    assert.equal(saved.metadata.tags, "&lt;script&gt;x&lt;/script&gt;");
+    assert.equal(saved.metadata.tags, "x");
     assert.equal(saved.metadata.locked, true);
     assert.equal(saved.metadata.polluted, undefined);
     assert.equal({}.polluted, undefined);

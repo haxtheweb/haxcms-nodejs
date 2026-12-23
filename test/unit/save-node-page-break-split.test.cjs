@@ -141,6 +141,39 @@ test("page-break: an appended id-less page-break makes a new page and leaves the
   assert.doesNotMatch(s.content(added[0]), /Edited words/);
 });
 
+test("page-break: a split page goes before the pages that followed, and no order is shared", async (t) => {
+  // haxtheweb/issues#3559 S31
+  const s = await build(t, "pb-split-order");
+  await s.save(
+    `<page-break item-id="${s.ids.a}" title="Rerun page" published="published"></page-break><p>1</p>` +
+      '<page-break title="Split off" published="published"></page-break><p>2</p>',
+  );
+  const under = s
+    .items()
+    .filter((i) => i.parent === s.ids.p)
+    .sort((a, b) => a.order - b.order)
+    .map((i) => [i.title, i.order]);
+  assert.deepEqual(under, [
+    ["Rerun page", 0],
+    ["Split off", 1],
+    ["Sibling", 2],
+  ]);
+});
+
+test("tags: a tag with an ampersand is stored as typed, save after save", async (t) => {
+  // haxtheweb/issues#3559 S55
+  const s = await build(t, "pb-tag-amp");
+  let tags = "Quality & taste";
+  for (let i = 0; i < 3; i++) {
+    await s.save(
+      `<page-break item-id="${s.ids.a}" title="Rerun page" tags="${tags.replace(/&/g, "&amp;")}" published="published"></page-break><p>1</p>`,
+    );
+    const page = s.items().find((item) => item.id === s.ids.a);
+    assert.deepEqual(page.metadata.tags, ["Quality & taste"]);
+    tags = page.metadata.tags.join(",");
+  }
+});
+
 test("page-break: a title-less split page gets the default title, the page keeps its own", async (t) => {
   const s = await build(t, "pb-split-untitled");
   // the page's own page-break has no id either: the first id-less one is it

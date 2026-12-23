@@ -6,6 +6,7 @@ const {
   sanitizeURLChars,
   sanitizeEmailChars,
 } = require("../../../lib/sanitizeContent.js");
+const { toPlainText } = require("../../../lib/sanitizePageMetadata.js");
 const { isUnsafeRelativePath } = require("../../../lib/pathConfinement.js");
 const { normalizeSameAsList } = require("../../../lib/sameAs.js");
 const {
@@ -153,7 +154,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorNameValue !== "undefined") {
-      site.manifest.metadata.author.name = sanitizeSettingText(authorNameValue);
+      site.manifest.metadata.author.name = toPlainText(authorNameValue);
     }
 
     let authorEmailValue;
@@ -178,8 +179,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorPhoneValue !== "undefined") {
-      site.manifest.metadata.author.phone =
-        sanitizeSettingText(authorPhoneValue);
+      site.manifest.metadata.author.phone = toPlainText(authorPhoneValue);
     }
 
     let authorLocationValue;
@@ -191,8 +191,7 @@ async function saveSeoSettings(req, res) {
       );
     }
     if (typeof authorLocationValue !== "undefined") {
-      site.manifest.metadata.author.location =
-        sanitizeSettingText(authorLocationValue);
+      site.manifest.metadata.author.location = toPlainText(authorLocationValue);
     }
 
     let authorWebsiteValue;
@@ -272,7 +271,7 @@ async function saveSeoSettings(req, res) {
       descriptionValue = normalizeString(manifestSeo["manifest.description"]);
     }
     if (typeof descriptionValue !== "undefined") {
-      site.manifest.description = sanitizeSettingText(descriptionValue);
+      site.manifest.description = toPlainText(descriptionValue);
     }
 
     let logoValue;

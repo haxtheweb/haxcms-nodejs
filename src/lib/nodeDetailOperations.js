@@ -8,6 +8,7 @@ const {
 const { platformAllows } = require("./platformFeatures.js");
 const FileContentScanner = require("./FileContentScanner.js");
 const {
+  toPlainText,
   isBlankPageTitle,
   DEFAULT_PAGE_TITLE,
 } = require("./sanitizePageMetadata.js");
@@ -159,7 +160,7 @@ function applyMetadataMutation(
       ensureMetadataObject(page);
       if (Object.prototype.hasOwnProperty.call(details, "tags")) {
         if (details.tags !== "" && details.tags !== null) {
-          page.metadata.tags = sanitizeMetadataValue(details.tags);
+          page.metadata.tags = toPlainText(details.tags);
         } else {
           delete page.metadata.tags;
         }

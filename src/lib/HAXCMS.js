@@ -85,6 +85,7 @@ function withTrailingSeparator(value) {
 const HAXCMS_ROOT = withTrailingSeparator(
   process.env.HAXCMS_ROOT || path.join(process.cwd(), "/"),
 );
+const { syncIndentToDepth } = require("./outlineUpkeep.js");
 const HAXCMS_DEFAULT_THEME = "clean-two";
 const HAXCMS_FALLBACK_HEX = "#3f51b5";
 // Scoped .htaccess written into every site's .well-known/agent-skills/ dir.
@@ -101,7 +102,6 @@ const HAXCMS_AGENT_SKILLS_HTACCESS = `# HAXcms Agent Skills discovery (agentskil
 # Defense in depth: the discovery index only ships .md/.json/.txt, but harden
 # so a slipped-through script file can never execute server-side here.
 <FilesMatch "\\.(php|phtml|php[3-7]|phps|pht|sh|cgi|pl|py)$">
-  php_flag engine off
   RemoveHandler .php .phtml .php3 .php4 .php5 .php7
   SetHandler text/plain
   ForceType text/plain
@@ -2245,6 +2245,8 @@ class HAXCMSSite {
    * entry) and the error is thrown.
    */
   async finishBulkAddPages(bulk) {
+    // indent is a page's depth, whatever the import counted it from
+    syncIndentToDepth(this.manifest.items);
     try {
       await this.manifest.save();
     } catch (e) {
@@ -4345,11 +4347,15 @@ class HAXCMSSite {
             String(page.slug).replace(/^\/+/, ""),
         );
       }
-      canonical =
-        '  <link rel="canonical" href="' +
-        escapeHtml(canonicalUrl) +
-        '" />' +
-        "\n";
+      // only an absolute address: an empty or relative one resolves against
+      // the page's <base>, so every page would name the home page as its
+      // canonical (haxtheweb/issues#3559). Same in haxcms-php
+      canonical = /^https?:\/\//i.test(canonicalUrl)
+        ? '  <link rel="canonical" href="' +
+          escapeHtml(canonicalUrl) +
+          '" />' +
+          "\n"
+        : "";
     } else {
       canonical = "";
     }
@@ -4396,7 +4402,11 @@ class HAXCMSSite {
           '" />'
         : "";
     const safeManifestTitle = escapeHtml(this.manifest.title);
-    const safeDomain = escapeHtml(sanitizeUrl(canonicalUrl || domain));
+    // the same rule as the canonical above: an absolute address or no tag
+    const pageUrl = sanitizeUrl(canonicalUrl || domain);
+    const ogUrl = /^https?:\/\//i.test(pageUrl)
+      ? `  <meta name="og:url" property="og:url" content="${escapeHtml(pageUrl)}" />\n`
+      : "";
     // social cards need an absolute image URL; relative paths resolve
     // against the site domain when one is set
     let socialImageUrl = sanitizeUrl(
@@ -4810,8 +4820,7 @@ ${viewTransitionsMarkup()}
   <meta name="og:site_name" property="og:site_name" content="${safeManifestTitle}" />
   <meta name="og:title" property="og:title" content="${safeTitle}" />
   <meta name="og:type" property="og:type" content="${ogType}" />
-  <meta name="og:url" property="og:url" content="${safeDomain}" />
-  <meta name="og:description" property="og:description" content="${safeDescription}" />
+${ogUrl}  <meta name="og:description" property="og:description" content="${safeDescription}" />
 ${
   safeSocialShareImage
     ? `  <meta name="og:image" property="og:image" content="${safeSocialShareImage}" />

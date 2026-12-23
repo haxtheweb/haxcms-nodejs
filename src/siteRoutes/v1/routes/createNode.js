@@ -440,6 +440,22 @@ async function createNode(req, res) {
           let page;
           // verify we actually have the id of an item that we just created
           if ((page = site.loadNode(item.id))) {
+            // the copy keeps what the page says about itself, unless the
+            // request says otherwise. Same list in haxcms-php
+            const from = nodeToDuplicate.metadata || {};
+            const copied = [
+              "tags",
+              "icon",
+              "image",
+              "accentColor",
+              "pageType",
+            ].filter((detail) => from[detail] && !page.metadata[detail]);
+            copied.forEach((detail) => {
+              page.metadata[detail] = from[detail];
+            });
+            if (copied.length) {
+              await site.manifest.save();
+            }
             // write it to the file system
             // this all seems round about but it's more secure
             alternateContent = sanitizeHTMLForStorage(content);
