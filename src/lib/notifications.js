@@ -769,7 +769,10 @@ function jobItem(job) {
     });
   }
   if (job.state === "done") {
-    const name = job.result && job.result.name ? String(job.result.name) : "";
+    // the site by its title, as every other message names it (an older job
+    // has only the file's name)
+    const result = job.result || {};
+    const name = String(result.title || result.name || "");
     const href = job.result && job.result.link ? String(job.result.link) : "";
     return Object.assign(base, {
       severity: "info",

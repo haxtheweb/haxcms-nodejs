@@ -413,7 +413,9 @@ function bulkTooDeep(items = [], entries = []) {
  * everything site.json holds for the page except the dates and the file list
  * a save rebuilds on its own. An absent value and an empty one (false, "",
  * null, an empty list or object) read the same, so a save that only writes a
- * default out in full is not a change. Same in haxcms-php
+ * default out in full is not a change. Its order among its siblings and its
+ * depth (which follows from its parent) are left out: a page added above it
+ * moves it down without changing it. Same in haxcms-php
  * OutlineUpkeep::pageState.
  * @param {object} page an outline item
  * @returns {string}
@@ -451,8 +453,6 @@ function pageState(page) {
       slug: page.slug,
       description: page.description,
       parent: page.parent,
-      order: page.order || null,
-      indent: page.indent || null,
       location: page.location,
       metadata,
     }),

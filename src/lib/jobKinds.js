@@ -10,7 +10,8 @@
 // - Input is { siteName } only. Who may download the site was checked by the
 //   route that started the job; the job runs as the person who started it.
 // - Steps: collect (load the site), zip (build the archive).
-// - Result: { link, name }, the same as the download route's direct answer.
+// - Result: { link, name, title }: link and name as in the download route's
+//   direct answer, and the site's title, which is what the bell calls it.
 // - The archive keeps its unguessable name and is swept like any other
 //   download (lib/uploadSecurity.js); removing the job removes it too.
 //
@@ -66,7 +67,11 @@ jobs.registerKind("site-download", {
         extra: { format: "zip" },
       },
     );
-    return { link: archive.link, name: archive.name };
+    return {
+      link: archive.link,
+      name: archive.name,
+      title: String(site.manifest.title || ""),
+    };
   },
   cleanup(job) {
     const file = archivePathFromLink(job && job.result && job.result.link);

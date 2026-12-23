@@ -789,6 +789,41 @@ test("updated: a moved page and a page given new content get a new date", async 
   assert.deepEqual(updatedDates(siteName), { A: "new", B: "kept" });
 });
 
+test("updated: a page added at the top leaves the pages it moves down", async (t) => {
+  const siteName = "beh-updated-top";
+  await buildTwoPageSite(t, siteName, { pathauto: true });
+  agePages(siteName);
+  const res = await save(siteName, [
+    newPage("c", "C", { order: 0 }),
+    sent(byTitle(siteName, "A"), { order: 1 }),
+    sent(byTitle(siteName, "B"), { order: 2 }),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(byTitle(siteName, "A").order, 1);
+  assert.equal(byTitle(siteName, "B").order, 2);
+  assert.deepEqual(updatedDates(siteName), { A: "kept", B: "kept", C: "new" });
+});
+
+test("tags sent as a list are kept as plain text", async (t) => {
+  const siteName = "beh-tags-list";
+  await buildTwoPageSite(t, siteName, { pathauto: true });
+  const tags = ["Quality & taste", "Tom's", "a < b"];
+  const a = sent(byTitle(siteName, "A"));
+  a.metadata = { ...a.metadata, tags };
+  let res = await save(siteName, [a, sent(byTitle(siteName, "B"))]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(byTitle(siteName, "A").metadata.tags, tags);
+  // a rename elsewhere sends them back, and leaves the page alone
+  agePages(siteName);
+  res = await save(siteName, [
+    sent(byTitle(siteName, "A")),
+    sent(byTitle(siteName, "B"), { title: "Renamed" }),
+  ]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(byTitle(siteName, "A").metadata.tags, tags);
+  assert.deepEqual(updatedDates(siteName), { A: "kept", Renamed: "new" });
+});
+
 test("updated: adding a page dates the new page and leaves the others", async (t) => {
   await buildTwoPageSite(t, "beh-updated-add", { pathauto: true });
   agePages("beh-updated-add");
