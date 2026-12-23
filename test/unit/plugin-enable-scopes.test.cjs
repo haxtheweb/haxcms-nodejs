@@ -235,3 +235,99 @@ test("a list says which settings its scope saves, and saving agrees", async () =
   );
   await pluginSystem.disable(null, "log", { user: admin });
 });
+
+test("a site that is the whole HAXcms sets a system API key; on a shared one it can't", async () => {
+  writeSitePlugins(undefined);
+  const site = await makeSite("Single Key");
+  const saved = {
+    mode: HAXCMS.runtimeServerMode,
+    iam: HAXCMS.config.iam,
+    dir: HAXCMS.configDirectory,
+    profile: HAXCMS.config.deploymentProfile,
+  };
+  const editable = async () =>
+    entry(await pluginSystem.registry(site, { user: admin }), "flickr")
+      .settingsEditable;
+  const save = (key) =>
+    pluginSystem.saveSettings(site, "flickr", { apiKey: key }, { user: admin });
+  try {
+    assert.equal(
+      (await pluginSystem.enable(site, "flickr", { user: admin })).status,
+      200,
+    );
+    // many sites
+    assert.equal(await editable(), false);
+    assert.equal((await save("no")).status, 409);
+    // one site on its own, sharing a config folder whose profile is multi-site
+    HAXCMS.runtimeServerMode = "single-site";
+    assert.equal(await editable(), true);
+    // HAXiam: a site owner is not the administrator
+    HAXCMS.config.iam = true;
+    assert.equal(await editable(), false);
+    assert.equal((await save("no")).status, 409);
+    HAXCMS.config.iam = saved.iam;
+    HAXCMS.config.deploymentProfile = "haxiam-managed";
+    assert.equal(await editable(), false);
+    HAXCMS.config.deploymentProfile = saved.profile;
+    // a config folder inside the site would be published with it
+    HAXCMS.configDirectory = path.join(site.siteDirectory, "_config");
+    assert.equal(
+      entry(await pluginSystem.registry(site, { user: admin }), "flickr")
+        .settingsEditable,
+      false,
+    );
+    HAXCMS.configDirectory = saved.dir;
+    const r = await save("k-123");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.status, "active");
+    assert.deepEqual(r.body.values.apiKey, { secret: true, set: true });
+    // kept with the system's secrets, nowhere in the site's folder
+    const file = path.join(configRoot, "plugins", "secrets", "flickr.json");
+    assert.equal(fs.readJsonSync(file).apiKey, "k-123");
+    const walk = (dir) =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+        const p = path.join(dir, d.name);
+        return d.isDirectory() ? walk(p) : d.isFile() ? [p] : [];
+      });
+    assert.deepEqual(
+      walk(site.siteDirectory).filter((p) =>
+        fs.readFileSync(p, "utf8").includes("k-123"),
+      ),
+      [],
+    );
+  } finally {
+    HAXCMS.runtimeServerMode = saved.mode;
+    HAXCMS.config.iam = saved.iam;
+    HAXCMS.config.deploymentProfile = saved.profile;
+    HAXCMS.configDirectory = saved.dir;
+    pluginSystem.reset();
+    await pluginSystem.disable(site, "flickr", { user: admin });
+  }
+});
+
+test("a system key saved while a site is loaded reaches that site", async () => {
+  const site = await makeSite("Loaded Key");
+  await pluginSystem.enable(site, "giphy", { user: admin });
+  await pluginSystem.enable(null, "giphy", { user: admin });
+  assert.equal(
+    entry(await pluginSystem.registry(site, { user: admin }), "giphy").status,
+    "inactive",
+  );
+  assert.equal(
+    (
+      await pluginSystem.saveSettings(
+        null,
+        "giphy",
+        { apiKey: "g-1" },
+        { user: admin },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    entry(await pluginSystem.registry(site, { user: admin }), "giphy").status,
+    "active",
+  );
+  await pluginSystem.disable(null, "giphy", { user: admin });
+  await pluginSystem.disable(site, "giphy", { user: admin });
+});
