@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const url = require("url");
 const YAML = require("yaml");
+const { isRenameEnabled } = require("../../../lib/siteAddress.js");
 const { shouldEmbedBypassJwt } = require("../../../lib/listenHost.js");
 const { setUncachedResponseHeaders } = require("../../../lib/responseCache.js");
 
@@ -347,6 +348,11 @@ async function buildConnectionSettings(req, referer) {
   // getting a 400. Same as haxcms-php HAXCMS::appJWTConnectionSettings.
   if (HAXCMS.isIAMEnabled()) {
     returnDataObj.sharedUserScope = true;
+  }
+  // haxtheweb/issues#3548: the workbench offers "Change address" only where
+  // this server allows it. Same as haxcms-php.
+  if (isRenameEnabled(HAXCMS)) {
+    returnDataObj.siteRename = true;
   }
   const returnData = JSON.stringify(returnDataObj);
   let after = "";

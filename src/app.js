@@ -120,6 +120,7 @@ const {
   renderMissingSitePage,
   isPageAddress,
 } = require("./lib/missingSitePage.js");
+const siteAddress = require("./lib/siteAddress.js");
 const {
   sendRouteHandlerError,
   guardApiRouteHandler,
@@ -2005,6 +2006,25 @@ const appReady = systemStructureContext().then((site) => {
             `./${multisiteRequestPath.substring(1)}/${querySuffix}`,
           );
           return;
+        }
+        // haxtheweb/issues#3548: a renamed site's old address goes to the new
+        // one, files included. Never stored by the browser: the old name can
+        // be given to another site later
+        if (req.method === "GET" || req.method === "HEAD") {
+          const newAddress = siteAddress.redirectFor(
+            HAXCMS,
+            path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory),
+            multisiteRequestPath,
+          );
+          if (newAddress !== "") {
+            const queryIndex = req.url.indexOf("?");
+            res.set("Cache-Control", "no-store");
+            res.redirect(
+              301,
+              `./${newAddress.substring(2)}${queryIndex === -1 ? "" : req.url.substring(queryIndex)}`,
+            );
+            return;
+          }
         }
         let pageOwnsPath = false;
         if (

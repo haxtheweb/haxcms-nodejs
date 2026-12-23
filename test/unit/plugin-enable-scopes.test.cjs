@@ -208,3 +208,30 @@ test("a sitePlugins map turns off only what it names, and a malformed file offer
   assert.equal(entry(list, "giphy").offered, true);
   writeSitePlugins(undefined);
 });
+
+test("a list says which settings its scope saves, and saving agrees", async () => {
+  writeSitePlugins(undefined);
+  const site = await makeSite("Scopes Settings");
+  await pluginSystem.enable(null, "log", { user: admin });
+  await pluginSystem.enable(site, "feeds", { user: admin });
+  const list = await pluginSystem.registry(site, { user: admin });
+  const sys = await pluginSystem.registry(null, { user: admin });
+  // log keeps its settings for the system, feeds for each site
+  assert.equal(entry(list, "log").settingsForm, true);
+  assert.equal(entry(list, "log").settingsEditable, false);
+  assert.equal(entry(sys, "log").settingsEditable, true);
+  assert.equal(entry(list, "feeds").settingsEditable, true);
+  assert.equal(entry(sys, "feeds").settingsEditable, false);
+  // no settings form, nothing to save
+  assert.equal(entry(list, "glossary").settingsEditable, false);
+  const opts = { user: admin };
+  const refused = await pluginSystem.saveSettings(site, "log", {}, opts);
+  assert.equal(refused.status, 409);
+  const saved = await pluginSystem.saveSettings(site, "feeds", {}, opts);
+  assert.equal(saved.status, 200);
+  assert.equal(
+    (await pluginSystem.saveSettings(null, "log", {}, opts)).status,
+    200,
+  );
+  await pluginSystem.disable(null, "log", { user: admin });
+});
