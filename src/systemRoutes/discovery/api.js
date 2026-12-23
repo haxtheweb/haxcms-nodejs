@@ -71,11 +71,26 @@ function buildLinkMap(apiBasePath = '') {
   };
 }
 
-// The instance's MCP policy (config.mcp, defaulted in HAXCMS.js: disabled on
+// The instance's MCP policy: the mcp plugin's when it is on (haxcms-plugins
+// spec/12), else config.mcp (defaulted in HAXCMS.js: disabled on
 // haxiam-managed deployments, read-only unless readOnly is set false). Published on
 // this open route so MCP clients (haxcms-mcp) can refuse to operate, or stay
 // read-only, before they authenticate. Exposes only the two booleans.
-function getMcpPolicy() {
+async function getMcpPolicy() {
+  try {
+    const h = await require("../../lib/plugins/pluginSystem.js").systemHost({
+      user: null,
+    });
+    const p = h ? h.get("mcp") : null;
+    if (p && p.status === "active") {
+      return {
+        enabled: true,
+        readOnly: h.effectiveSettings(p).readOnly !== false,
+      };
+    }
+  } catch {
+    // no plugin engine: the config below is the policy
+  }
   const enabled =
     typeof HAXCMS.isMcpEnabled === "function"
       ? HAXCMS.isMcpEnabled() === true
@@ -110,7 +125,7 @@ async function systemDiscoveryApi(req, res) {
         source: 'systemRoutes/openapi/system-spec.yaml',
         routeDriven: true,
       },
-      mcp: getMcpPolicy(),
+      mcp: await getMcpPolicy(),
     },
   });
 }

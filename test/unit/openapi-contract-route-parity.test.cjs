@@ -54,6 +54,7 @@ const siteOpenapi = require("../../src/siteRoutes/discovery/openapi.js");
 const {
   mountPluginRoutes,
   PLATFORM_ROUTES,
+  SYSTEM_PLATFORM_ROUTES,
 } = require("../../src/lib/plugins/pluginRoutes.js");
 
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete"];
@@ -284,8 +285,14 @@ describe("OpenAPI contract: plugin platform routes vs both specs", () => {
     { name: "system", spec: systemSpec, base: SYSTEM_PLUGINS_BASE },
     { name: "site", spec: siteSpec, base: SITE_PLUGINS_BASE },
   ];
+  const routesOf = (base) =>
+    base === SYSTEM_PLUGINS_BASE
+      ? PLATFORM_ROUTES.concat(SYSTEM_PLATFORM_ROUTES)
+      : PLATFORM_ROUTES;
   const listed = (base) =>
-    PLATFORM_ROUTES.map((r) => r.method + " " + base + r.path).sort();
+    routesOf(base)
+      .map((r) => r.method + " " + base + r.path)
+      .sort();
 
   cases.forEach((c) => {
     test(
@@ -304,7 +311,7 @@ describe("OpenAPI contract: plugin platform routes vs both specs", () => {
       () => {
         const token =
           c.name === "system" ? "userTokenHeader" : "siteTokenHeader";
-        PLATFORM_ROUTES.forEach((r) => {
+        routesOf(c.base).forEach((r) => {
           const op = c.spec.paths[c.base + r.path][r.method];
           const label = r.method + " " + c.base + r.path;
           if (r.credentials) {
@@ -341,10 +348,13 @@ describe("OpenAPI contract: plugin platform routes vs both specs", () => {
       "/x/api/v1/plugins",
       "/_sites/*/x/api/v1/plugins",
     ].forEach((prefix) => {
-      PLATFORM_ROUTES.forEach((r) => {
+      routesOf(prefix).forEach((r) => {
         const expressPath =
           prefix +
-          r.path.replace("{plugin}", ":plugin").replace("{assetPath}", "*");
+          r.path
+            .replace("{plugin}", ":plugin")
+            .replace("{tag}", ":tag")
+            .replace("{assetPath}", "*");
         assert.ok(
           mounted.indexOf(r.method + " " + expressPath) !== -1,
           r.method + " " + expressPath,
