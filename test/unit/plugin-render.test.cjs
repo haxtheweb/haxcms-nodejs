@@ -279,3 +279,31 @@ test("a page miss or the shell without a page runs no plugin", async () => {
     null,
   );
 });
+
+test("a page view tells plugins who is looking only when core's own session check does", () => {
+  const { pageViewUser } = require("../../src/lib/plugins/pluginRender.js");
+  const core = (name) => ({
+    isCLI: () => false,
+    HAXCMS_DISABLE_JWT_CHECKS: false,
+    getRequestAuthenticatedUserName: () => name,
+  });
+  assert.equal(pageViewUser(core(""), {}), null, "a visitor is nobody");
+  assert.deepEqual(pageViewUser(core("ada"), {}), {
+    id: "ada",
+    name: "ada",
+    displayName: "ada",
+    roles: ["admin"],
+    avatar: null,
+  });
+  const broken = {
+    isCLI: () => false,
+    getRequestAuthenticatedUserName: () => {
+      throw new Error("no");
+    },
+  };
+  assert.equal(
+    pageViewUser(broken, {}),
+    null,
+    "a failed check is a visitor, never an error on the page",
+  );
+});

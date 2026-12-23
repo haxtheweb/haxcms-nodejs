@@ -4853,6 +4853,7 @@ async function renderDynamicSiteIndexResponse(
           item,
           content: pageContent,
           mode: "dynamic",
+          user: pluginRender.pageViewUser(HAXCMS, req),
         })
       : null;
   if (rendered && typeof rendered.respond === "string") {
