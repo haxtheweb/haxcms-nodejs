@@ -74,6 +74,7 @@ const {
   STATIC_HOST_LIVE_ONLY,
   WEBMCP_FILE,
   OPENAPI_FILE,
+  REGION_INDEX_FILE,
   MAX_PAGE_BYTES,
   capDrawnWeight,
   lightPageTitle,
@@ -800,7 +801,7 @@ test("llms.txt is the static-host copy: no x/api routes", async () => {
   const llms = byPath(pages, "llms.txt");
   assert.ok(llms, "llms.txt is returned");
   // after it the WebMCP script, the discovery catalog, the description of
-  // the site's files and the API catalog that names it
+  // the site's files, the API catalog that names it and the region index
   assert.deepEqual(
     pages.slice(pages.indexOf(llms) + 1).map((page) => page.path),
     [
@@ -808,6 +809,7 @@ test("llms.txt is the static-host copy: no x/api routes", async () => {
       ".well-known/ard.json",
       OPENAPI_FILE,
       ".well-known/api-catalog",
+      REGION_INDEX_FILE,
     ],
   );
   assert.equal(llms.html.indexOf("x/api"), -1);
@@ -2430,6 +2432,50 @@ test("a site's own openapi.json is never replaced, and nothing points at one", a
     }
   } finally {
     fs.removeSync(own);
+  }
+});
+
+// haxtheweb/issues#3550: site-region asks for the region index on every page
+test("a site with no region records gets an empty region index", async () => {
+  // tests above save region records
+  fs.removeSync(path.join(site.siteDirectory, "_config", "entities"));
+  // published at a domain, in a subfolder, or with no known address
+  for (const options of [
+    {},
+    { domain: "https://static.example.com/" },
+    { domain: "https://org.github.io/other-folder/" },
+  ]) {
+    const index = byPath(
+      await renderStaticPages(site, options),
+      REGION_INDEX_FILE,
+    );
+    assert.ok(index, "the index is returned");
+    assert.deepEqual(JSON.parse(index.html), { items: [] });
+  }
+  const domain = site.manifest.metadata.site.domain;
+  site.manifest.metadata.site.domain = "";
+  try {
+    assert.ok(byPath(await renderStaticPages(site), REGION_INDEX_FILE));
+  } finally {
+    site.manifest.metadata.site.domain = domain;
+  }
+  // it is only in the copy: the site itself is left as it is
+  assert.equal(
+    fs.existsSync(path.join(site.siteDirectory, REGION_INDEX_FILE)),
+    false,
+  );
+});
+
+test("a site's own region index is never replaced", async () => {
+  const own = path.join(site.siteDirectory, REGION_INDEX_FILE);
+  fs.outputFileSync(own, '{"items":[{"id":"footer"}]}');
+  try {
+    assert.equal(
+      byPath(await renderStaticPages(site), REGION_INDEX_FILE),
+      undefined,
+    );
+  } finally {
+    fs.removeSync(path.join(site.siteDirectory, "_config", "entities"));
   }
 });
 
