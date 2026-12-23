@@ -15,8 +15,6 @@
 const pluginSystem = require("./pluginSystem.js");
 
 const JWT_SHAPE = /^[^.\s]+\.[^.\s]+\.[^.\s]+$/;
-const API_PATH =
-  /^(?:.*?\/(?:_sites|sites)\/([^/]+))?(?:.*?)(\/(?:system|x)\/api\/.*)$/;
 // the session answers a client needs to work as the person; every other one signs in, out or hands out tokens
 const SESSION_READS = new Set([
   "v1/session",
@@ -26,10 +24,27 @@ const SESSION_READS = new Set([
 
 /** The API path without the site's folder or the install's own, and the site named in it. */
 function apiPathOf(url) {
-  const m = API_PATH.exec(String(url || "").split("?")[0]);
-  return m
-    ? { path: m[2], site: m[1] ? decodeURIComponent(m[1]) : null }
-    : null;
+  const full = String(url || "").split("?")[0];
+  const starts = ["/system/api/", "/x/api/"]
+    .map((s) => full.indexOf(s))
+    .filter((i) => i !== -1);
+  if (!starts.length) {
+    return null;
+  }
+  const at = Math.min(...starts);
+  // .../_sites/<site>/x/api/...
+  const before = full.slice(0, at).split("/");
+  const folder = before.findIndex((s) => s === "_sites" || s === "sites");
+  const site = folder === -1 ? "" : before[folder + 1] || "";
+  try {
+    return {
+      path: full.slice(at),
+      site: site ? decodeURIComponent(site) : null,
+    };
+  } catch {
+    // no site has a name that does not decode
+    return null;
+  }
 }
 
 /** The plugin operation a path is, when it is one: { plugin, operationId } with a null operationId for any other route

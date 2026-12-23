@@ -164,6 +164,7 @@ test("the site is read from the address", () => {
     path: "/system/api/v1/sites",
     site: null,
   });
+  assert.equal(apiPathOf("/_sites/%E0/x/api/v1/items"), null);
   assert.equal(apiPathOf("/index.html"), null);
 });
 
