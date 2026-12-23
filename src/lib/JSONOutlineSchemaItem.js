@@ -1,8 +1,6 @@
 const fs = require("fs-extra");
 const { v4: uuidv4 } = require("uuid");
 const { resolveContainedPath } = require("./pathConfinement.js");
-const traceRecorder = require("./plugins/traceRecorder.js");
-const coreLog = require("./coreLog.js");
 /**
  * JSONOutlineSchemaItem - a single item without an outline of items.
  */
@@ -47,11 +45,10 @@ class JSONOutlineSchemaItem {
     if (body == "") {
       body = "<p></p>";
     }
-    let resolved = false;
     try {
       // Security (SEC-PATH), PHP parity: the destination must stay inside basePath
       // (mirrors PHP JSONOutlineSchemaItem::writeLocation).
-      resolved = resolveContainedPath(basePath, this.location);
+      const resolved = resolveContainedPath(basePath, this.location);
       if (resolved === false) {
         return false;
       }
@@ -68,13 +65,14 @@ class JSONOutlineSchemaItem {
       if (existing && !existing.isFile()) {
         return false;
       }
-      fs.writeFileSync(resolved, body);
-      traceRecorder.file("write", resolved);
+      // Invariant: a page file write is atomic, like site.json's. A write that
+      // fails (a full disk, a quota) answers false and leaves the page visitors
+      // see exactly as it was, never empty or cut short. Mirrors haxcms-php.
+      // Required here because JSONOutlineSchema requires this file.
+      require("./JSONOutlineSchema.js").writeFileAtomic(resolved, body);
       return true;
-    } catch (error) {
-      if (resolved) {
-        coreLog.writeFailed("writing", resolved, error);
-      }
+    } catch {
+      // writeFileAtomic logged a failed write
       return false;
     }
   }

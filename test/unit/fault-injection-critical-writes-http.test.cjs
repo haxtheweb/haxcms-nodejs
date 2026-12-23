@@ -313,6 +313,15 @@ function failFs(t, method, matches, code) {
   return calls;
 }
 
+// a page file itself, or the temp file next to it that an atomic write
+// makes first (.index.html.<hex>.tmp)
+function isWriteOf(file) {
+  const prefix = path.join(path.dirname(file), "." + path.basename(file) + ".");
+  return (target) =>
+    target === file ||
+    (target.indexOf(prefix) === 0 && /\.[0-9a-f]+\.tmp$/.test(target));
+}
+
 // site.json itself, or the temp file next to it that
 // JSONOutlineSchema.writeFileAtomic writes first (.site.json.<hex>.tmp):
 // a full disk fails that write
@@ -386,7 +395,7 @@ test("FI-OUT-02 EACCES writing a page file: 500 envelope, that page file unchang
   const first = siteItems(siteName)[0];
   const pageFile = path.join(siteDir(siteName), first.location);
   const pageBefore = fs.readFileSync(pageFile, "utf8");
-  failFs(t, "writeFileSync", (target) => target === pageFile, "EACCES");
+  failFs(t, "writeFileSync", isWriteOf(pageFile), "EACCES");
   const result = await siteRequest(siteName, "PATCH", "site/outline", {
     items: outlineFromDisk(siteName, () => ({
       title: "Renamed",
@@ -558,7 +567,7 @@ test("FI-NODE-01 EACCES saving page content: 500 envelope, page file unchanged, 
   const pageFile = path.join(siteDir(siteName), page.location);
   const before = fs.readFileSync(pageFile, "utf8");
   const siteJsonBefore = readSiteJson(siteName);
-  failFs(t, "writeFileSync", (target) => target === pageFile, "EACCES");
+  failFs(t, "writeFileSync", isWriteOf(pageFile), "EACCES");
   const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
     body: '<page-break title="Edited"></page-break><p>edited</p>',
   });
@@ -566,6 +575,41 @@ test("FI-NODE-01 EACCES saving page content: 500 envelope, page file unchanged, 
   assertErrorEnvelope(result, 500);
   assert.equal(fs.readFileSync(pageFile, "utf8"), before);
   assert.equal(readSiteJson(siteName), siteJsonBefore);
+  await assertStillServing(siteName);
+});
+
+test("FI-NODE-05 a page content write that stops part-way (full disk): 500 envelope, the page keeps its content, no temp file left", async (t) => {
+  const siteName = await freshSite("fi-node-05");
+  const page = siteItems(siteName)[0];
+  const pageFile = path.join(siteDir(siteName), page.location);
+  const before = fs.readFileSync(pageFile, "utf8");
+  assert.notEqual(before, "");
+  const siteJsonBefore = readSiteJson(siteName);
+  const matches = isWriteOf(pageFile);
+  const original = fs.writeFileSync;
+  let fired = 0;
+  t.mock.method(fs, "writeFileSync", function (target, data, ...rest) {
+    if (!matches(String(target))) {
+      return original.call(this, target, data, ...rest);
+    }
+    fired++;
+    // opening the file empties it, half the bytes land, then the disk is full
+    const text = String(data);
+    original.call(this, target, text.slice(0, text.length / 2), ...rest);
+    throw errnoError("ENOSPC", "write");
+  });
+  const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
+    body: '<page-break title="Edited"></page-break><p>edited</p>',
+  });
+  t.mock.restoreAll();
+  assert.ok(fired > 0, "the fault fired");
+  assertErrorEnvelope(result, 500);
+  assert.equal(fs.readFileSync(pageFile, "utf8"), before);
+  assert.equal(readSiteJson(siteName), siteJsonBefore);
+  assert.deepEqual(
+    fs.readdirSync(path.dirname(pageFile)).filter((f) => /\.tmp$/.test(f)),
+    [],
+  );
   await assertStillServing(siteName);
 });
 
@@ -830,7 +874,7 @@ test("FI-LOG-01 a failed page write and its 500 reach the log plugin, with the t
   const siteName = await freshSite("fi-log-01");
   const page = siteItems(siteName)[0];
   const pageFile = path.join(siteDir(siteName), page.location);
-  failFs(t, "writeFileSync", (target) => target === pageFile, "EACCES");
+  failFs(t, "writeFileSync", isWriteOf(pageFile), "EACCES");
   const result = await siteRequest(siteName, "PATCH", "content/" + page.id, {
     body: '<page-break title="Edited"></page-break><p>edited</p>',
   });
