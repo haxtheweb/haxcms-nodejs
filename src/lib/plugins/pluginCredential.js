@@ -11,7 +11,11 @@
 // - the access token made for the rest of the request never leaves the server. The one route that answers with the
 //   caller's own token gives back the one the caller sent, and the routes that hand out new ones are refused;
 // - the request keeps no cookie, so a session that came along with it can never add to what the token allows;
-// - a deployment with IAM (HAXiam) accepts no plugin token.
+// - a deployment with IAM (HAXiam) accepts no plugin token;
+// - what is decided on is what the router serves. Routes are also mounted under <sites folder>/*, where * spans
+//   slashes and letter case does not count, so an address that names both APIs (/x/api/.../system/api/...) could be
+//   read here as a site route and served as a system route: it is refused. The site is the folder the site API itself
+//   reads from the address (the first one after the sites folder), or none.
 const pluginSystem = require("./pluginSystem.js");
 
 const JWT_SHAPE = /^[^.\s]+\.[^.\s]+\.[^.\s]+$/;
@@ -22,19 +26,35 @@ const SESSION_READS = new Set([
   "v1/session/connection-settings",
 ]);
 
-/** The API path without the site's folder or the install's own, and the site named in it. */
-function apiPathOf(url) {
+// every /system/api or /x/api an address names, in any letter case: the router matches in any case
+const API_MARK = /\/(?:system|x)\/api(?=\/|$)/gi;
+
+/**
+ * The API path without the site's folder or the install's own, and the site named in it. null for an address that
+ * names no API, { ambiguous: true } for one that names more than one.
+ * @param {string} url
+ * @param {string} [sitesDirectory] the install's sites folder; both usual names when not given
+ */
+function apiPathOf(url, sitesDirectory) {
   const full = String(url || "").split("?")[0];
-  const starts = ["/system/api/", "/x/api/"]
-    .map((s) => full.indexOf(s))
-    .filter((i) => i !== -1);
-  if (!starts.length) {
+  const marks = [...full.matchAll(API_MARK)];
+  if (!marks.length) {
     return null;
   }
-  const at = Math.min(...starts);
-  // .../_sites/<site>/x/api/...
-  const before = full.slice(0, at).split("/");
-  const folder = before.findIndex((s) => s === "_sites" || s === "sites");
+  // Security (SEC-ROUTE): one address, one API
+  if (marks.length > 1) {
+    return { ambiguous: true };
+  }
+  const at = marks[0].index;
+  // .../_sites/<site>/x/api/...: the same folder the site API reads (getSiteNameFromSiteApiRequestPath in app.js)
+  const folders = sitesDirectory
+    ? [String(sitesDirectory)]
+    : ["_sites", "sites"];
+  const before = full
+    .slice(0, at)
+    .split("/")
+    .filter((s) => s !== "");
+  const folder = before.findIndex((s) => folders.includes(s));
   const site = folder === -1 ? "" : before[folder + 1] || "";
   try {
     return {
@@ -86,7 +106,7 @@ function pluginCredentialMiddleware(HAXCMS, routes) {
     ) {
       return next();
     }
-    const api = apiPathOf(req.originalUrl || req.url);
+    const api = apiPathOf(req.originalUrl || req.url, HAXCMS.sitesDirectory);
     if (!api) {
       return next();
     }
@@ -100,6 +120,9 @@ function pluginCredentialMiddleware(HAXCMS, routes) {
       const h = await pluginSystem.systemHost({ user: null });
       if (!h || !h.plugins.some((p) => p.status === "active")) {
         return next();
+      }
+      if (api.ambiguous) {
+        return refuse(400, "this address names more than one API");
       }
       const method = String(req.method || "GET").toUpperCase();
       // routes match in any letter case, so what is decided on is one spelling; ids and names keep theirs
