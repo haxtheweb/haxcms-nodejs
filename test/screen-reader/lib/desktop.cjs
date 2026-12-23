@@ -67,6 +67,12 @@ runpy.run_path("/usr/bin/orca", run_name="__main__")
 
 // Orca needs the Python its gi module was built for. /usr/bin/python3 can
 // point at another one, and CI images put a tool cache Python first.
+const CAN_RUN_ORCA = `
+import gi, orca
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+`;
+
 function findOrcaPython() {
   const names = fs
     .readdirSync("/usr/bin")
@@ -76,7 +82,7 @@ function findOrcaPython() {
     .map((name) => path.join("/usr/bin", name))
     .find(
       (python) =>
-        spawnSync(python, ["-c", "import gi, pyatspi"], {
+        spawnSync(python, ["-c", CAN_RUN_ORCA], {
           env: { PATH: "/usr/bin:/bin" },
         }).status === 0,
     );
