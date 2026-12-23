@@ -1071,14 +1071,69 @@ function sitesUsing(root, config, sitesDirectory) {
 }
 
 /**
+ * Whether this site is the whole HAXcms (spec/03, Single-site settings): one site served on its own, with no system
+ * screen to keep system settings in, so Site Settings saves them. What the running server serves wins over the
+ * config's profile, which may describe the multi-site HAXcms the same config folder is also used for. Never on
+ * HAXiam, where a site owner is not the administrator.
+ *
+ * Security (haxtheweb/issues#3447): never when the system config folder is inside the site's own folder. That folder
+ * is committed and published, and system settings include API keys.
+ */
+function siteIsSystem(site, root) {
+  let haxcms = null;
+  try {
+    // required lazily: HAXCMS.js requires the modules that require this one
+    haxcms = require("../HAXCMS.js").HAXCMS;
+  } catch {
+    return false;
+  }
+  if (!haxcms || !site || !site.siteDirectory) {
+    return false;
+  }
+  const profile =
+    typeof haxcms.getDeploymentProfile === "function"
+      ? haxcms.getDeploymentProfile()
+      : "";
+  if ((haxcms.config && haxcms.config.iam) || profile === "haxiam-managed") {
+    return false;
+  }
+  const mode = haxcms.runtimeServerMode;
+  if (mode ? mode !== "single-site" : profile !== "single-site") {
+    return false;
+  }
+  const real = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const inside = path.relative(
+    real(site.siteDirectory),
+    real(configDirOf(root)),
+  );
+  return (
+    inside !== "" &&
+    (inside.split(path.sep)[0] === ".." || path.isAbsolute(inside))
+  );
+}
+
+/**
+ * Whether a scope saves a plugin's settings: the system saves system settings, a site its own (settingsScope site or
+ * both), and a site that is the whole HAXcms saves both kinds.
+ */
+function savesSettingsIn(site, manifest, root) {
+  const scope = (manifest && manifest.settingsScope) || "system";
+  if (!site) {
+    return scope !== "site";
+  }
+  return scope !== "system" || siteIsSystem(site, root);
+}
+
+/**
  * The registry for the system (site null) or for one site: one entry per installed plugin with its status, what it
  * needs from a backend, how it fits each target and what is limited here (spec/03, spec/14).
  */
-// a system screen saves system settings; a site saves its own only when settingsScope is site or both
-const savesSettingsIn = (site, manifest) =>
-  ((manifest && manifest.settingsScope) || "system") !==
-  (site ? "system" : "site");
-
 async function registry(site, opts = {}) {
   const root = haxRootOf(opts.root);
   const h = site ? await host(site, opts) : await systemHost(opts);
@@ -1103,7 +1158,7 @@ async function registry(site, opts = {}) {
       // whether this scope saves its settings form, so a screen only offers one it can save (spec/03)
       settingsEditable:
         e.settingsForm === true &&
-        savesSettingsIn(site, (h.get(e.id) || {}).manifest),
+        savesSettingsIn(site, (h.get(e.id) || {}).manifest, opts.root),
     };
     if (!site) {
       entry.sites = using[e.id] || [];
@@ -1276,7 +1331,8 @@ async function settings(site, id, opts = {}) {
 
 /**
  * Save a plugin's settings. The system saves system-scope settings; a site saves its own only for a plugin whose
- * settingsScope is site or both. Validation and the config hooks run in the engine; a secret left out or sent
+ * settingsScope is site or both, unless the site is the whole HAXcms (siteIsSystem). System settings go to the system
+ * config folder either way. Validation and the config hooks run in the engine; a secret left out or sent
  * empty keeps its stored value.
  */
 async function saveSettings(site, id, values, opts = {}) {
@@ -1286,7 +1342,7 @@ async function saveSettings(site, id, values, opts = {}) {
   if (!p || p.status === "available" || p.status === "refused") {
     return { status: 404, body: { error: refusals.notInstalled } };
   }
-  if (!savesSettingsIn(site, p.manifest)) {
+  if (!savesSettingsIn(site, p.manifest, opts.root)) {
     return { status: 409, body: { error: refusals.settingsScope } };
   }
   if (site) {
@@ -1308,7 +1364,13 @@ async function saveSettings(site, id, values, opts = {}) {
   if (r.status !== 200) {
     return r;
   }
-  return { status: 200, body: h.settingsView(id) };
+  const body = h.settingsView(id);
+  // every loaded site's engine holds a copy of the system settings: load them again, so a key set for everyone works
+  // on each site at once
+  if (!site || (p.manifest.settingsScope || "system") === "system") {
+    reset();
+  }
+  return { status: 200, body };
 }
 
 /**
