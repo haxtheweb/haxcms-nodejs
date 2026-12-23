@@ -210,6 +210,63 @@ test("the site is the folder the site API itself reads from the address", () => 
   assert.equal(read("/x/apis/v1/items"), null);
 });
 
+test("the shipped MCP plugin keeps a site-bound token to its own site on real addresses", async () => {
+  const mcp = (
+    await import(
+      "../../src/lib/plugins/spec/optional-plugins/mcp/src/nodejs/index.js"
+    )
+  ).default;
+  const check = mcp.contracts["oauth.resource"].check;
+  const ctx = {
+    settings: { readOnly: false, serverUrl: "https://mcp.example" },
+    site: null,
+    plugins: { operations: async () => [] },
+  };
+  const grant = { scopes: ["mcp:read", "mcp:write"], site: "site-a" };
+  const ask = async (method, url) => {
+    const at = apiPathOf(url, "_sites");
+    assert.ok(at && !at.ambiguous, url);
+    const out = await check(ctx, {
+      grant,
+      request: {
+        method,
+        path: at.path,
+        plugin: null,
+        operationId: null,
+        site: at.site,
+      },
+    });
+    return !out || out.allow !== false;
+  };
+  // its own site, and who it is
+  assert.equal(await ask("GET", "/_sites/site-a/x/api/v1/items"), true);
+  assert.equal(await ask("POST", "/_sites/site-a/x/api/v1/items"), true);
+  assert.equal(await ask("GET", "/_sites/Site-A/x/api/v1/items"), true);
+  assert.equal(await ask("GET", "/system/api/v1/session"), true);
+  assert.equal(await ask("GET", "/system/api/v1/sites/site-a"), true);
+  // every other site, the list of sites, and anything that writes to the system
+  assert.equal(await ask("GET", "/_sites/site-b/x/api/v1/items"), false);
+  assert.equal(
+    await ask("GET", "/_sites/site-b/pages/site-a/x/api/v1/items"),
+    false,
+  );
+  assert.equal(await ask("GET", "/system/api/v1/sites"), false);
+  assert.equal(await ask("GET", "/system/api/v1/sites/site-b"), false);
+  assert.equal(await ask("GET", "/system/api/v1/sites/site-ab"), false);
+  assert.equal(await ask("GET", "/system/api/v1/sites/site-b/download"), false);
+  assert.equal(await ask("POST", "/system/api/v1/sites/site-a/archive"), false);
+  assert.equal(await ask("GET", "/system/api/v1/users"), false);
+  // an address that names no site cannot be the token's site
+  assert.equal(await ask("GET", "/x/api/v1/items"), false);
+  // and one that names two APIs never reaches a plugin
+  assert.deepEqual(
+    apiPathOf("/_sites/site-b/x/api/v1/items/system/api/v1/session", "_sites"),
+    {
+      ambiguous: true,
+    },
+  );
+});
+
 test("plugins are not asked about a JWT, about pages, or where IAM signs people in", async () => {
   await send("GET", "/system/api/v1/sites", { token: "aa.bb.cc" });
   await send("GET", "/_sites/course/index.html");
