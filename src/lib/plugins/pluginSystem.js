@@ -1074,6 +1074,11 @@ function sitesUsing(root, config, sitesDirectory) {
  * The registry for the system (site null) or for one site: one entry per installed plugin with its status, what it
  * needs from a backend, how it fits each target and what is limited here (spec/03, spec/14).
  */
+// a system screen saves system settings; a site saves its own only when settingsScope is site or both
+const savesSettingsIn = (site, manifest) =>
+  ((manifest && manifest.settingsScope) || "system") !==
+  (site ? "system" : "site");
+
 async function registry(site, opts = {}) {
   const root = haxRootOf(opts.root);
   const h = site ? await host(site, opts) : await systemHost(opts);
@@ -1095,6 +1100,10 @@ async function registry(site, opts = {}) {
         : own.includes(e.id)
           ? "site"
           : null,
+      // whether this scope saves its settings form, so a screen only offers one it can save (spec/03)
+      settingsEditable:
+        e.settingsForm === true &&
+        savesSettingsIn(site, (h.get(e.id) || {}).manifest),
     };
     if (!site) {
       entry.sites = using[e.id] || [];
@@ -1277,8 +1286,7 @@ async function saveSettings(site, id, values, opts = {}) {
   if (!p || p.status === "available" || p.status === "refused") {
     return { status: 404, body: { error: refusals.notInstalled } };
   }
-  const scope = p.manifest.settingsScope || "system";
-  if (site ? scope === "system" : scope === "site") {
+  if (!savesSettingsIn(site, p.manifest)) {
     return { status: 409, body: { error: refusals.settingsScope } };
   }
   if (site) {
