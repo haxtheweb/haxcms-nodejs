@@ -45,14 +45,15 @@ function siteZipImportEnabled() {
 // The site config a downloaded site keeps in its public _config travels with
 // the zip (json-outline-schema ENTITIES.md, "Importing a site zip carries its
 // site config"): the site-scope region and template records, the active
-// theme's settings and the lineage. Only these files are read, each name
+// theme's settings, the lineage and the list of plugins the site had on (ids
+// only, offered to the person; nothing here turns one on). Only these files are read, each name
 // checked against its storage's own pattern; they are copied into a fresh
 // folder and read back through the same storage classes a site uses, so the
 // result is exactly what saving that site as a Kit would carry. Nothing from
 // the zip is written into a site here: createSite saves it through the
 // entity layer, checked like any save.
 const CONFIG_FILE =
-  /^_config\/(?:entities\/(?:regions|templates)\.json|(?:regions|templates)\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.html|themes\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.json|lineage\.json)$/;
+  /^_config\/(?:entities\/(?:regions|templates)\.json|(?:regions|templates)\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.html|themes\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.json|plugins\/enabled\.json|lineage\.json)$/;
 
 async function readSiteConfig(zip, root, siteJson, stagingRoot) {
   const names = [];
@@ -65,7 +66,7 @@ async function readSiteConfig(zip, root, siteJson, stagingRoot) {
     }
   });
   if (names.length === 0) {
-    return { config: null, lineage: null };
+    return { config: null, lineage: null, plugins: null };
   }
   await fs.ensureDir(stagingRoot);
   const folder = await fs.mkdtemp(path.join(stagingRoot, "site-config-"));
@@ -91,8 +92,10 @@ async function readSiteConfig(zip, root, siteJson, stagingRoot) {
       config = null;
     }
     const entries = lineageLib.entriesOf(site);
+    const { importedPlugins } = require("./kitPlugins.js");
     return {
       config,
+      plugins: importedPlugins(site),
       lineage:
         entries.length > 0 && lineageLib.lineageProblem(entries) === null
           ? entries
@@ -236,7 +239,7 @@ function themeFormPaths(siteJson) {
  * Read an uploaded HAXcms site zip.
  * @param {Buffer} buffer the upload
  * @param {string} stagingRoot bulk-import staging root
- * @returns {Promise<{items: Array, files: Object, siteFiles: Object, site: Object, filename: string, config: Object|null, lineage: Array|null}>}
+ * @returns {Promise<{items: Array, files: Object, siteFiles: Object, site: Object, filename: string, config: Object|null, lineage: Array|null, plugins: string[]|null}>}
  */
 async function readSiteZip(buffer, stagingRoot) {
   if (!hasZipSignature(buffer)) {
@@ -396,6 +399,7 @@ async function readSiteZip(buffer, stagingRoot) {
     filename,
     config: carried.config,
     lineage: carried.lineage,
+    plugins: carried.plugins,
     site: {
       title,
       description:

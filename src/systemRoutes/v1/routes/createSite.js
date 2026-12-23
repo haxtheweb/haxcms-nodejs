@@ -1259,7 +1259,8 @@ async function createSite(req, res) {
     }
     // the plugins the Kit turns on (haxtheweb/issues#3521), once its pages,
     // theme and config are in place and before the first commit, so what
-    // the plugins set up is part of it; only a Kit resolved here names them
+    // the plugins set up is part of it; only a Kit resolved here names them,
+    // except for an import, where only the ones the person kept are turned on
     if (useTrustedSkeleton) {
       const kitResult = await kitPlugins.enableKitPlugins(
         site,
@@ -1269,6 +1270,15 @@ async function createSite(req, res) {
       );
       if (kitResult) {
         schema.plugins = kitResult;
+      }
+    } else if (build && build.structure === "import") {
+      const importResult = await kitPlugins.enableImportPlugins(
+        site,
+        req.body["build"]["plugins"],
+        { user: pluginOpts.user },
+      );
+      if (importResult) {
+        schema.plugins = importResult;
       }
     }
     // the Waypoints this install sets up for every site (haxtheweb/issues#3422),

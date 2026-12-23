@@ -202,6 +202,56 @@ test("a Kit that names no plugins answers without data.plugins", async () => {
   assert.equal(res.sent.data.plugins, undefined);
 });
 
+test("an import turns on only what the person kept, and reports the rest", async () => {
+  const res = await create("Import Plugins Picked", {
+    structure: "import",
+    items: [],
+    plugins: ["log", "not-a-real-plugin", "Bad_Id"],
+  });
+  assert.equal(res.sent.status, 200);
+  assert.deepEqual(res.sent.data.plugins, {
+    enabled: ["log"],
+    skipped: [
+      { id: "Bad_Id", reason: "invalid-id" },
+      { id: "not-a-real-plugin", reason: "not-installed" },
+    ],
+  });
+  assert.deepEqual(await enabledOn("import-plugins-picked"), ["log"]);
+});
+
+test("an import with no build.plugins, or an empty one, turns nothing on", async () => {
+  for (const [name, plugins] of [
+    ["Import Plugins Absent", undefined],
+    ["Import Plugins Empty", []],
+  ]) {
+    const res = await create(name, { structure: "import", items: [], plugins });
+    assert.equal(res.sent.status, 200);
+    assert.equal(res.sent.data.plugins, undefined);
+    assert.deepEqual(
+      await enabledOn(name.toLowerCase().replace(/ /g, "-")),
+      [],
+    );
+  }
+});
+
+test("a plugin system administrators don't offer stays refused for an import", async () => {
+  const list = path.join(configRoot, "settings", "sitePlugins.json");
+  fs.writeJsonSync(list, { sitePlugins: ["feeds"] });
+  pluginSystem.reset();
+  try {
+    const res = await create("Import Plugins Not Offered", {
+      structure: "import",
+      items: [],
+      plugins: ["log"],
+    });
+    assert.deepEqual(res.sent.data.plugins.enabled, []);
+    assert.equal(res.sent.data.plugins.skipped[0].reason, "refused");
+  } finally {
+    fs.removeSync(list);
+    pluginSystem.reset();
+  }
+});
+
 test("build.plugins that isn't a list of strings is refused before anything is made", async () => {
   writeKit("log-kit-bad", ["log"]);
   for (const plugins of ["log", [1], { log: true }]) {

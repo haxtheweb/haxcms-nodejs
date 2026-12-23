@@ -238,6 +238,36 @@ describe("a site zip import carries what its _config kept", () => {
     assert.ok(res.body.data.config, "the rest still comes back");
   });
 
+  test("the plugins the site had on come back as ids; a list that isn't one is left out", async () => {
+    const withList = async (name, doc) => {
+      const dir = await siteFolder(name, {
+        extra(d) {
+          fs.outputJsonSync(
+            path.join(d, "_config", "plugins", "enabled.json"),
+            doc,
+          );
+        },
+      });
+      return (await importZip(await zipOf(dir))).body.data.plugins;
+    };
+    assert.deepEqual(
+      await withList("plugged", {
+        schemaVersion: 1,
+        enabled: ["quick-poll", "comments", "comments"],
+      }),
+      ["comments", "quick-poll"],
+    );
+    assert.equal(
+      await withList("badly-plugged", {
+        schemaVersion: 1,
+        enabled: ["../../x"],
+      }),
+      null,
+    );
+    const none = await importZip(await zipOf(await siteFolder("unplugged")));
+    assert.equal(none.body.data.plugins, null);
+  });
+
   test("only the site config files are read: private and unknown _config files are not", async () => {
     const dir = await siteFolder("private", {
       extra(d) {
