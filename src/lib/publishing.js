@@ -28,12 +28,17 @@
 
 const EntityRegistry = require("./EntityRegistry.js");
 const ConfigStorage = require("./ConfigStorage.js");
+const { systemConfigStorage } = require("./systemConfigStore.js");
 
 const KEY = "publishing";
-// waypoint-schema: a supplier machineName and a Waypoint id, each
-// [A-Za-z0-9][A-Za-z0-9._-]{0,63}, joined by #
-const PART = "[A-Za-z0-9][A-Za-z0-9._-]{0,63}";
-const WAYPOINT = new RegExp(`^${PART}#${PART}$`);
+// waypoint-schema's own rules: a supplier machineName
+// (waypoint-supplier.schema.json), # and a Waypoint id
+const WAYPOINT =
+  /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?#[a-z0-9][a-z0-9-]{0,62}$/;
+// waypoint-schema's job id (job.schema.json)
+const JOB_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/;
 const SETTING_FIELDS = ["waypoint", "mode", "setBy", "on"];
 
 class PublishingError extends Error {
@@ -67,6 +72,28 @@ function isSafeAddress(value) {
   }
 }
 
+// an RFC 3339 date-time that names a real day and time
+function isDateTime(value) {
+  const m = typeof value === "string" ? DATE_TIME.exec(value) : null;
+  if (!m) {
+    return false;
+  }
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return (
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= days[month - 1] &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59 &&
+    Number(m[7] || 0) <= 23 &&
+    Number(m[8] || 0) <= 59
+  );
+}
+
 // the rules beyond the value schema; null when the document keeps them
 function publishingProblem(doc) {
   const waypoints = doc.waypoints;
@@ -89,6 +116,12 @@ function publishingProblem(doc) {
     }
     if (row.address != null && !isSafeAddress(row.address)) {
       return `${where} has an address that is not a plain http or https address`;
+    }
+    if (row.job != null && !JOB_ID.test(row.job)) {
+      return `${where} has a job id that is not a waypoint-schema job id`;
+    }
+    if (row.updated != null && !isDateTime(row.updated)) {
+      return `${where} has an updated that is not a date-time`;
     }
   }
   if (doc.canonical != null) {
@@ -255,6 +288,55 @@ async function setLocked(site, locked) {
   return stored;
 }
 
+/**
+ * Lock the Waypoints this install sets up for every new site: the
+ * lockedWaypoints system setting (<systemConfig>/settings/lockedWaypoints.json,
+ * { "lockedWaypoints": ["<supplier>#<id>", ...] }). createSite calls it; no
+ * setting means nothing is locked and nothing is written. A name that breaks
+ * the rules is left out and reported, so one typo never drops the others.
+ * @param {object} site a HAXCMSSite
+ * @param {object} haxcms the HAXCMS instance (its configDirectory)
+ * @returns {Promise<object[]>} what was left out, [{ type, id, reason }]
+ */
+async function applyInstallLocks(site, haxcms) {
+  const warnings = [];
+  const doc = systemConfigStorage(haxcms).read("lockedWaypoints");
+  const list =
+    isObject(doc) && Array.isArray(doc.lockedWaypoints)
+      ? doc.lockedWaypoints
+      : [];
+  const names = [];
+  for (const name of list) {
+    if (typeof name !== "string" || !WAYPOINT.test(name)) {
+      warnings.push({
+        type: "waypoint",
+        id: typeof name === "string" ? name.slice(0, 317) : "",
+        reason: "invalid-name",
+      });
+    } else if (!names.includes(name)) {
+      names.push(name);
+    }
+  }
+  if (names.length > 0) {
+    try {
+      await setLocked(
+        site,
+        names.map((waypoint) => ({ waypoint, setBy: "install" })),
+      );
+    } catch (e) {
+      if (!e || typeof e.code !== "string") {
+        throw e;
+      }
+      warnings.push({
+        type: "waypoint",
+        id: "lockedWaypoints",
+        reason: e.code,
+      });
+    }
+  }
+  return warnings;
+}
+
 /** The stored document, or null. */
 function load(site) {
   const doc = storageFor(site).read(KEY);
@@ -269,6 +351,7 @@ function settingsFor(site) {
 module.exports = {
   KEY,
   PublishingError,
+  applyInstallLocks,
   isSafeAddress,
   load,
   save,

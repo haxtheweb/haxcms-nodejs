@@ -347,7 +347,13 @@ describe("magicLinks store", () => {
       // mints until this process stops it (15 s cap if it never does)
       const end = Date.now() + 15000;
       process.stdout.write('go');
-      while (Date.now() < end) ml.issueMagicLink(h, { user: 'bob' });
+      // a short pause between mints: with none, a slow runner can leave the
+      // other process waiting for the lock until it gives up as busy
+      const cell = new Int32Array(new SharedArrayBuffer(4));
+      while (Date.now() < end) {
+        ml.issueMagicLink(h, { user: 'bob' });
+        Atomics.wait(cell, 0, 0, 3);
+      }
     `;
     const child = spawn(process.execPath, ["-e", script]);
     const exited = new Promise((resolve) => child.on("exit", resolve));

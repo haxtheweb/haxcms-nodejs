@@ -28,6 +28,7 @@ const ATTRIBUTE_NAME_RE = new RegExp(POLICY.attributeName);
 const UNSAFE_ATTRIBUTE_VALUE_RE = new RegExp(POLICY.unsafeAttributeValue, "i");
 const CLOBBER_TAG_SET = new Set(POLICY.clobberTags);
 const CLOBBER_NAME_SET = new Set(POLICY.clobberNames);
+const CLOBBER_GLOBAL_SET = new Set(POLICY.clobberGlobals);
 const FORBIDDEN_ATTRIBUTES = new Set(POLICY.forbiddenAttributes);
 const URL_ATTRIBUTE_NAMES = new Set([
   "href",
@@ -496,6 +497,93 @@ function newScratchDocument() {
   return scratchWindow.document.implementation.createHTMLDocument("");
 }
 
+// ---- HTML5 serialization ------------------------------------------
+// Written here rather than read from innerHTML: < and > in an attribute value
+// are stored escaped (as the HTML standard and current browsers write them),
+// while jsdom's own serializer only does so from parse5 8.1. Every install
+// must store the same bytes, whichever parse5 it resolves. Mirrors haxcms-php
+// SanitizeContent::serializeNode.
+const VOID_ELEMENTS = new Set([
+  "area",
+  "base",
+  "basefont",
+  "bgsound",
+  "br",
+  "col",
+  "embed",
+  "frame",
+  "hr",
+  "img",
+  "input",
+  "keygen",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+const RAW_TEXT_ELEMENTS = new Set([
+  "style",
+  "script",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "plaintext",
+]);
+
+function escapeSerializedText(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/\u00A0/g, "&nbsp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeSerializedAttribute(value) {
+  return escapeSerializedText(value).replace(/"/g, "&quot;");
+}
+
+function serializeNode(node, parentName) {
+  if (node.nodeType === 3 || node.nodeType === 4) {
+    return RAW_TEXT_ELEMENTS.has(parentName)
+      ? node.data
+      : escapeSerializedText(node.data);
+  }
+  if (node.nodeType === 8) {
+    return "<!--" + node.data + "-->";
+  }
+  if (node.nodeType !== 1) {
+    return "";
+  }
+  const name = node.localName;
+  let out = "<" + name;
+  for (const attribute of node.attributes) {
+    out +=
+      " " +
+      attribute.name +
+      '="' +
+      escapeSerializedAttribute(attribute.value) +
+      '"';
+  }
+  out += ">";
+  if (VOID_ELEMENTS.has(name)) {
+    return out;
+  }
+  return out + serializeChildren(node) + "</" + name + ">";
+}
+
+function serializeChildren(node) {
+  const source =
+    node.localName === "template" && node.content ? node.content : node;
+  let out = "";
+  for (let n = source.firstChild; n; n = n.nextSibling) {
+    out += serializeNode(n, node.localName);
+  }
+  return out;
+}
+
 function escapeTemplateText(value) {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -518,7 +606,7 @@ function preprocessTextTemplateHosts(document) {
           templateElement.content.querySelector("*")
         ) {
           templateElement.innerHTML = escapeTemplateText(
-            templateElement.innerHTML,
+            serializeChildren(templateElement),
           );
         }
       });
@@ -639,6 +727,15 @@ function policyAttributeValue(tagName, attributeName, value) {
   ) {
     return null;
   }
+  // Security (SEC-SANITIZE): an id or a name is never the name of a global
+  // the front end reads, on any element: a browser would hand that element
+  // to the code reading the global (POLICY.clobberGlobals)
+  if (
+    (attributeName === "id" || attributeName === "name") &&
+    CLOBBER_GLOBAL_SET.has(value)
+  ) {
+    return null;
+  }
   return sanitizeAttributeValue(attributeName, value);
 }
 
@@ -743,7 +840,7 @@ function sanitizeElementTree(rootNode, extraRemove, dropComments) {
           : "";
       if (TEXT_TEMPLATE_HOSTS.has(parentTag)) {
         if (child.content && child.content.querySelector("*")) {
-          child.innerHTML = escapeTemplateText(child.innerHTML);
+          child.innerHTML = escapeTemplateText(serializeChildren(child));
         }
       } else if (child.content) {
         sanitizeElementTree(child.content, extraRemove, dropComments);
@@ -830,7 +927,7 @@ function sanitizeHTMLForStorage(html, options = {}) {
   sanitizeElementTree(document.body, new Set(extraForbiddenTags), dropComments);
   removeMarkupProbeElements(document.body);
   dropLeadingNewlines(document.body);
-  const policyHTML = document.body.innerHTML;
+  const policyHTML = serializeChildren(document.body);
   if (policyHTML === "") {
     // DOMPurify turns empty input into an empty comment
     return "";
@@ -839,7 +936,7 @@ function sanitizeHTMLForStorage(html, options = {}) {
   // 2. DOMPurify as a backstop. It keeps what the policy kept (same tags,
   // custom elements, comments, every attribute as is), so on policy output it
   // changes nothing; test/unit/sanitize-parity.test.cjs holds it to that.
-  let clean = getDOMPurify().sanitize(policyHTML, {
+  const clean = getDOMPurify().sanitize(policyHTML, {
     ALLOWED_TAGS: POLICY.allowedTags.concat(["#text", "#comment"]),
     FORBID_TAGS: POLICY.removeWithContent.concat(
       FORBIDDEN_TAGS,
@@ -849,6 +946,8 @@ function sanitizeHTMLForStorage(html, options = {}) {
     // parse as body content, so a leading comment or <template> is not
     // moved into <head> and lost
     FORCE_BODY: true,
+    // the cleaned <body>, so it is serialized here (see serializeChildren)
+    RETURN_DOM: true,
     ALLOW_UNKNOWN_PROTOCOLS: false,
     CUSTOM_ELEMENT_HANDLING: {
       tagNameCheck: CUSTOM_ELEMENT_NAME_RE,
@@ -856,10 +955,8 @@ function sanitizeHTMLForStorage(html, options = {}) {
       allowCustomizedBuiltInElements: false,
     },
   });
-  if (typeof clean !== "string") {
-    clean = String(clean);
-  }
-  return clean;
+  // DOMPurify answers null when it could not parse; store nothing then
+  return clean ? serializeChildren(clean) : "";
 }
 
 module.exports = {
@@ -880,7 +977,7 @@ module.exports = {
     );
     removeMarkupProbeElements(document.body);
     dropLeadingNewlines(document.body);
-    return document.body.innerHTML;
+    return serializeChildren(document.body);
   },
   sanitizeAttributeValue,
   hasScriptCapableScheme,

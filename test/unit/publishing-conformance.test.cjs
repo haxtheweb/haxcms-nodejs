@@ -94,6 +94,22 @@ describe("conformance: publishing", () => {
               case "setLocked":
                 await publishing.setLocked(site, step.locked);
                 break;
+              case "applyInstallLocks": {
+                const file = path.join(
+                  system,
+                  "settings",
+                  "lockedWaypoints.json",
+                );
+                fs.rmSync(file, { force: true });
+                if (step.setting) {
+                  fs.mkdirSync(path.dirname(file), { recursive: true });
+                  fs.writeFileSync(file, JSON.stringify(step.setting));
+                }
+                answer = {
+                  warnings: await publishing.applyInstallLocks(site, HAXCMS),
+                };
+                break;
+              }
               case "load":
                 answer = { value: publishing.load(site) };
                 break;
