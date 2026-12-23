@@ -497,69 +497,91 @@ function newScratchDocument() {
   return scratchWindow.document.implementation.createHTMLDocument("");
 }
 
-// Elements whose content is serialized as is, so a "<" in it starts no tag.
-const RAW_TEXT_TAGS = new Set([
+// ---- HTML5 serialization ------------------------------------------
+// Written here rather than read from innerHTML: < and > in an attribute value
+// are stored escaped (as the HTML standard and current browsers write them),
+// while jsdom's own serializer only does so from parse5 8.1. Every install
+// must store the same bytes, whichever parse5 it resolves. Mirrors haxcms-php
+// SanitizeContent::serializeNode.
+const VOID_ELEMENTS = new Set([
+  "area",
+  "base",
+  "basefont",
+  "bgsound",
+  "br",
+  "col",
+  "embed",
+  "frame",
+  "hr",
+  "img",
+  "input",
+  "keygen",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+const RAW_TEXT_ELEMENTS = new Set([
+  "style",
+  "script",
+  "xmp",
   "iframe",
   "noembed",
   "noframes",
-  "noscript",
   "plaintext",
-  "script",
-  "style",
-  "xmp",
 ]);
 
-/**
- * Serialized HTML (innerHTML) in the form both backends store. The HTML serializer
- * writes < and > in attribute values as &lt; and &gt; (parse5 8, and browsers
- * since 2025); stored pages and haxcms-php keep them as typed. Only quoted
- * attribute values are touched: an & there is always &amp;, so this is the
- * exact inverse, and text, comments and raw text are copied unchanged.
- * Takes serializer output only, never HTML as received.
- */
-function storedHTML(html) {
-  if (html.indexOf("&lt;") === -1 && html.indexOf("&gt;") === -1) {
-    return html;
+function escapeSerializedText(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/\u00A0/g, "&nbsp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeSerializedAttribute(value) {
+  return escapeSerializedText(value).replace(/"/g, "&quot;");
+}
+
+function serializeNode(node, parentName) {
+  if (node.nodeType === 3 || node.nodeType === 4) {
+    return RAW_TEXT_ELEMENTS.has(parentName)
+      ? node.data
+      : escapeSerializedText(node.data);
   }
+  if (node.nodeType === 8) {
+    return "<!--" + node.data + "-->";
+  }
+  if (node.nodeType !== 1) {
+    return "";
+  }
+  const name = node.localName;
+  let out = "<" + name;
+  for (const attribute of node.attributes) {
+    out +=
+      " " +
+      attribute.name +
+      '="' +
+      escapeSerializedAttribute(attribute.value) +
+      '"';
+  }
+  out += ">";
+  if (VOID_ELEMENTS.has(name)) {
+    return out;
+  }
+  return out + serializeChildren(node) + "</" + name + ">";
+}
+
+function serializeChildren(node) {
+  const source =
+    node.localName === "template" && node.content ? node.content : node;
   let out = "";
-  // copied up to here
-  let from = 0;
-  let at = html.indexOf("<");
-  while (at !== -1) {
-    if (html.startsWith("<!--", at)) {
-      const end = html.indexOf("-->", at + 4);
-      if (end === -1) {
-        break;
-      }
-      at = html.indexOf("<", end + 3);
-      continue;
-    }
-    // the tag, one quoted value at a time
-    let i = at + 1;
-    while (i < html.length && html[i] !== ">") {
-      if (html[i] === '"') {
-        const close = html.indexOf('"', i + 1);
-        if (close === -1) {
-          return out + html.substring(from);
-        }
-        out +=
-          html.substring(from, i) +
-          html.substring(i, close).replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-        from = close;
-        i = close;
-      }
-      i++;
-    }
-    const name = /^[^\s>]*/.exec(html.substring(at + 1, at + 12))[0];
-    if (RAW_TEXT_TAGS.has(name)) {
-      i = html.indexOf(`</${name}`, i);
-      if (i === -1) {
-        break;
-      }
-    }
-    at = html.indexOf("<", i);
+  for (let n = source.firstChild; n; n = n.nextSibling) {
+    out += serializeNode(n, node.localName);
   }
-  return out + html.substring(from);
+  return out;
 }
 
 function escapeTemplateText(value) {
@@ -584,7 +606,7 @@ function preprocessTextTemplateHosts(document) {
           templateElement.content.querySelector("*")
         ) {
           templateElement.innerHTML = escapeTemplateText(
-            storedHTML(templateElement.innerHTML),
+            serializeChildren(templateElement),
           );
         }
       });
@@ -818,7 +840,7 @@ function sanitizeElementTree(rootNode, extraRemove, dropComments) {
           : "";
       if (TEXT_TEMPLATE_HOSTS.has(parentTag)) {
         if (child.content && child.content.querySelector("*")) {
-          child.innerHTML = escapeTemplateText(storedHTML(child.innerHTML));
+          child.innerHTML = escapeTemplateText(serializeChildren(child));
         }
       } else if (child.content) {
         sanitizeElementTree(child.content, extraRemove, dropComments);
@@ -905,7 +927,7 @@ function sanitizeHTMLForStorage(html, options = {}) {
   sanitizeElementTree(document.body, new Set(extraForbiddenTags), dropComments);
   removeMarkupProbeElements(document.body);
   dropLeadingNewlines(document.body);
-  const policyHTML = document.body.innerHTML;
+  const policyHTML = serializeChildren(document.body);
   if (policyHTML === "") {
     // DOMPurify turns empty input into an empty comment
     return "";
@@ -914,7 +936,7 @@ function sanitizeHTMLForStorage(html, options = {}) {
   // 2. DOMPurify as a backstop. It keeps what the policy kept (same tags,
   // custom elements, comments, every attribute as is), so on policy output it
   // changes nothing; test/unit/sanitize-parity.test.cjs holds it to that.
-  let clean = getDOMPurify().sanitize(policyHTML, {
+  const clean = getDOMPurify().sanitize(policyHTML, {
     ALLOWED_TAGS: POLICY.allowedTags.concat(["#text", "#comment"]),
     FORBID_TAGS: POLICY.removeWithContent.concat(
       FORBIDDEN_TAGS,
@@ -924,6 +946,8 @@ function sanitizeHTMLForStorage(html, options = {}) {
     // parse as body content, so a leading comment or <template> is not
     // moved into <head> and lost
     FORCE_BODY: true,
+    // the cleaned <body>, so it is serialized here (see serializeChildren)
+    RETURN_DOM: true,
     ALLOW_UNKNOWN_PROTOCOLS: false,
     CUSTOM_ELEMENT_HANDLING: {
       tagNameCheck: CUSTOM_ELEMENT_NAME_RE,
@@ -931,10 +955,8 @@ function sanitizeHTMLForStorage(html, options = {}) {
       allowCustomizedBuiltInElements: false,
     },
   });
-  if (typeof clean !== "string") {
-    clean = String(clean);
-  }
-  return storedHTML(clean);
+  // DOMPurify answers null when it could not parse; store nothing then
+  return clean ? serializeChildren(clean) : "";
 }
 
 module.exports = {
@@ -955,7 +977,7 @@ module.exports = {
     );
     removeMarkupProbeElements(document.body);
     dropLeadingNewlines(document.body);
-    return storedHTML(document.body.innerHTML);
+    return serializeChildren(document.body);
   },
   sanitizeAttributeValue,
   hasScriptCapableScheme,
