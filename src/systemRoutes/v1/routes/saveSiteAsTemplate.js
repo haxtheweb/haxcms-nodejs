@@ -79,15 +79,15 @@ async function saveSiteAsTemplate(req, res) {
       `${JSON.stringify(skeleton, null, 2)}\n`,
       "utf8",
     );
-    const baseAPIPath = `${HAXCMS.basePath}${HAXCMS.systemRequestBase}/`;
-    const templateLink = `${baseAPIPath}v1/skeletons/${encodeURIComponent(machineName)}`;
+    // systemRequestBase ends in a slash
+    const templateLink = `${HAXCMS.basePath}${HAXCMS.systemRequestBase}v1/skeletons/${encodeURIComponent(machineName)}`;
+    // Security (SEC-ROUTE): answers never carry a path on the server
     return res.send({
       status: 200,
       data: {
         saved: true,
         name: machineName,
         filename: fileName,
-        path: filePath,
         link: templateLink,
       },
     });

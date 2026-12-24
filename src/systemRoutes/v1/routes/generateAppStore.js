@@ -49,6 +49,26 @@ function resolveProviderForApp(app, providerConnectionMap) {
   return "";
 }
 
+// Sources that are plugins and need no key. Their search still goes through
+// this server, as it did when they were in core. A plugin whose source needs a
+// key has its own way to reach the provider.
+const PLUGIN_PROVIDERS = ["nasa", "sketchfab", "dailymotion", "ccmixter"];
+
+/**
+ * The app with its search sent through this server, when it is a known
+ * provider (and one of `only`, when given); otherwise the app as it is.
+ */
+function brokerApp(app, providerConnectionMap, req, only = null) {
+  const provider = resolveProviderForApp(app, providerConnectionMap);
+  if (!provider || (only && !only.includes(provider))) {
+    return app;
+  }
+  return {
+    ...app,
+    connection: rewriteConnectionToBroker(app.connection, provider, req),
+  };
+}
+
 function parseConnectionUrl(urlString = "") {
   try {
     let parseTarget = `${urlString || ""}`.trim();
@@ -231,23 +251,9 @@ async function generateAppStore(req, res) {
       }
     }
     let appStore = AppStoreService.loadBaseAppStore(loadKeys);
-    const rewrittenApps = [];
-    for (let i = 0; i < appStore.length; i++) {
-      const app = appStore[i];
-      if (!app || typeof app !== "object") {
-        continue;
-      }
-      const provider = resolveProviderForApp(app, providerConnectionMap);
-      if (provider && app.connection && typeof app.connection === "object") {
-        rewrittenApps.push({
-          ...app,
-          connection: rewriteConnectionToBroker(app.connection, provider, req),
-        });
-      } else {
-        rewrittenApps.push(app);
-      }
-    }
-    appStore = rewrittenApps;
+    appStore = appStore
+      .filter((app) => app && typeof app === "object")
+      .map((app) => brokerApp(app, providerConnectionMap, req));
     // pull in the core one we supply, though only upload works currently
     let tmp = HAXCMS.siteConnectionJSON(siteToken, siteName, req);
     appStore.push(tmp);
@@ -266,6 +272,9 @@ async function generateAppStore(req, res) {
     // A plugin's blocks are on while the plugin is; the block chooser lists core blocks only
     const site = await HAXCMS.loadSite(siteName);
     const fe = await frontEndFor(HAXCMS, req, site, { siteToken });
+    const pluginApps = (fe.apps || []).map((app) =>
+      brokerApp(app, providerConnectionMap, req, PLUGIN_PROVIDERS),
+    );
     return res.json(
       mergeAppStore(
         {
@@ -274,7 +283,7 @@ async function generateAppStore(req, res) {
           stax: staxList,
           autoloader: finalAutoloaderList,
         },
-        fe,
+        { ...fe, apps: pluginApps },
       ),
     );
   }

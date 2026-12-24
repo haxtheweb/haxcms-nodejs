@@ -132,3 +132,49 @@ test("an enabled plugin's block, app, Merlin options and elements reach the fron
     "a static copy has no API to answer it",
   );
 });
+
+// haxtheweb/issues#3567: NASA, Sketchfab, Dailymotion and CC Mixter are plugins. Core no longer lists them; with the
+// plugin on each is listed once and its search goes through this server, as it did when it was in core.
+test("a media source plugin's app is listed once and searches through this server", async (t) => {
+  const generateAppStore = require("../../src/systemRoutes/v1/routes/generateAppStore.js");
+  t.mock.method(HAXCMS, "getRequestOrigin", () => ({
+    protocol: "https",
+    domain: "haxcms.example.edu",
+  }));
+  t.mock.method(HAXCMS, "validateRequestToken", () => true);
+  const listed = async () => {
+    pluginSystem.reset();
+    const res = stubRes();
+    await generateAppStore(
+      {
+        ...req,
+        headers: { ...req.headers, "x-haxcms-site-token": "tok" },
+        query: { siteName: "front-end-demo" },
+      },
+      res,
+    );
+    return res.body.apps;
+  };
+  const sources = {
+    nasa: "NASA",
+    sketchfab: "Sketchfab",
+    dailymotion: "Dailymotion",
+    ccmixter: "CC Mixter",
+  };
+  const off = (await listed()).map((a) => a.details.title);
+  for (const [id, title] of Object.entries(sources)) {
+    assert.ok(!off.includes(title), `${title} is listed with its plugin off`);
+    const on = await pluginSystem.enable(null, id, {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+  }
+  const apps = await listed();
+  for (const [id, title] of Object.entries(sources)) {
+    const found = apps.filter((a) => a.details.title === title);
+    assert.equal(found.length, 1, title);
+    const c = found[0].connection;
+    assert.equal(c.protocol, "https", title);
+    assert.match(c.operations.browse.endPoint, new RegExp(`/${id}/search$`));
+    assert.equal(c.headers["X-HAXCMS-Site-Token"], "tok");
+  }
+  assert.equal(apps.filter((a) => a.details.title === "Wikipedia").length, 1);
+});

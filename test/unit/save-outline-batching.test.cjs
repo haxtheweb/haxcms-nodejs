@@ -252,9 +252,10 @@ test("saveOutline saves and rebuilds once per request, not once per item", async
     results[4],
     "cost does not grow with item count",
   );
-  // the checkpoint after the structure pass (1), rebuildManagedFiles()
-  // refreshing llms.txt (1) and the final full rebuild (1)
-  assert.equal(results[12].alternateFormats, 3);
+  // the checkpoint after the structure pass (1) and the final full rebuild
+  // (1); llms.txt inside rebuildManagedFiles() is not one, so plugins are not
+  // told an extra time (haxtheweb/issues#3565)
+  assert.equal(results[12].alternateFormats, 2);
   assert.ok(results[12].manifestSave <= 4, "fixed number of site.json saves");
 });
 
@@ -276,7 +277,7 @@ test("deleting a parent costs a fixed number of rebuilds too", async (t) => {
   // as above, plus the deleted page's own rebuild in deleteNode (1) and one
   // rebuild for all the children that moved up (1), so a failure after that
   // pass leaves feeds that match site.json
-  assert.equal(results[12].alternateFormats, 5);
+  assert.equal(results[12].alternateFormats, 4);
 });
 
 // haxtheweb/issues#3293: each deleted page used to rebuild every generated
@@ -347,7 +348,7 @@ test("deleting many pages rebuilds once, with the same files and commits as rebu
   );
   // one rebuild for every deleted page together (the legacy replay also
   // rebuilds per edited page, from before #3114)
-  assert.equal(batched.counts.alternateFormats, 4);
+  assert.equal(batched.counts.alternateFormats, 3);
   assert.ok(
     legacy.counts.alternateFormats >=
       batched.counts.alternateFormats + doomed.length - 1,

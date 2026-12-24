@@ -71,6 +71,7 @@ function site(settings) {
     },
     async gitCommit() {},
     async rebuildManagedFiles() {},
+    async rebuildPluginFiles() {},
     async updateAlternateFormats() {},
   };
 }
