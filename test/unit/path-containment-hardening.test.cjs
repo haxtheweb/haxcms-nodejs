@@ -16,7 +16,10 @@ const sharp = require("sharp");
 const { HAXCMS, HAXCMSSite } = require("../../src/lib/HAXCMS.js");
 const HAXCMSFile = require("../../src/lib/HAXCMSFile.js");
 const FilesDataStore = require("../../src/lib/FilesDataStore.js");
-const { isUnsafeRelativePath } = require("../../src/lib/pathConfinement.js");
+const {
+  isUnsafeRelativePath,
+  resolveContainedPath,
+} = require("../../src/lib/pathConfinement.js");
 const saveSeoSettings = require("../../src/siteRoutes/v1/routes/saveSeoSettings.js");
 const saveManifest = require("../../src/siteRoutes/v1/routes/saveManifest.js");
 
@@ -533,4 +536,38 @@ test("pathWithinBase handles very long runs of trailing slashes in linear time",
   assert.equal(pathWithinBase("/a/b" + slashes, "/a/b"), true);
   assert.equal(pathWithinBase("/a/bc", "/a/b" + slashes), false);
   assert.ok(Date.now() - start < 1000);
+});
+
+test("resolveContainedPath gives fs.realpathSync's answer and refuses every symlink out", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "contain-"));
+  t.after(() => fs.removeSync(root));
+  const outside = path.join(root, "outside");
+  const site = path.join(root, "site");
+  fs.outputFileSync(path.join(outside, "secret.html"), "secret");
+  fs.outputFileSync(path.join(site, "pages/a/index.html"), "a");
+  fs.symlinkSync(outside, path.join(site, "pages/out"), "dir");
+  fs.symlinkSync(
+    path.join(site, "pages/a"),
+    path.join(site, "pages/in"),
+    "dir",
+  );
+  // the site folder itself may be reached through a symlink (HAXiam does this)
+  const linked = path.join(root, "linked");
+  fs.symlinkSync(site, linked, "dir");
+  for (const base of [site, linked]) {
+    for (const inside of ["pages/a/index.html", "pages/in/index.html"]) {
+      assert.equal(
+        resolveContainedPath(base, inside),
+        fs.realpathSync(path.join(base, inside)),
+        base + " " + inside,
+      );
+    }
+    assert.equal(resolveContainedPath(base, "pages/out/secret.html"), false);
+    // not there yet: allowed inside, refused through the link that leaves
+    assert.equal(
+      resolveContainedPath(base, "pages/new/index.html"),
+      path.resolve(base, "pages/new/index.html"),
+    );
+    assert.equal(resolveContainedPath(base, "pages/out/new.html"), false);
+  }
 });

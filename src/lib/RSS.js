@@ -1,6 +1,9 @@
 const fs = require('fs-extra')
 const { escapeXMLValue } = require('./sanitizeContent.js')
 const { resolveContainedPath } = require('./pathConfinement.js')
+// loaded on first use (siteRouteUtils requires HAXCMS, which requires this
+// module), then kept: isPublished runs for every page in every feed
+let publishedRule = null
 // simple RSS / Atom feed generator from a JSON outline schema object
 class FeedMe
 {
@@ -321,9 +324,10 @@ class FeedMe
      */
     isPublished(item)
     {
-        // lazy require: siteRouteUtils requires HAXCMS, which requires this module
-        const { isItemPublished } = require('../siteRoutes/v1/siteRouteUtils.js')
-        return isItemPublished(item)
+        if (publishedRule === null) {
+            publishedRule = require('../siteRoutes/v1/siteRouteUtils.js').isItemPublished
+        }
+        return publishedRule(item)
     }
     /**
      * Generate a sitemap.xml file.

@@ -41,6 +41,27 @@ describe('GitPlus construction and gitTest()', () => {
   })
 })
 
+describe('GitPlus asks git for its version only when nobody has', () => {
+  // count real probes through the method the constructor calls
+  class Counted extends GitPlus {
+    async gitTest() {
+      Counted.probes++
+    }
+  }
+  test('a passed version is kept and not probed again', () => {
+    Counted.probes = 0
+    const instance = new Counted({ dir: os.tmpdir(), cliVersion: 'git version 2.0.0' })
+    assert.equal(Counted.probes, 0)
+    assert.equal(instance.cliVersion, 'git version 2.0.0')
+  })
+  test('no version, or a failed one, is still probed', () => {
+    Counted.probes = 0
+    new Counted({ dir: os.tmpdir() })
+    new Counted({ dir: os.tmpdir(), cliVersion: null })
+    assert.equal(Counted.probes, 2)
+  })
+})
+
 describe('GitPlus.revert(count) guard logic', () => {
   function instanceWithStubbedExec(dir) {
     const instance = new GitPlus({ dir: dir })

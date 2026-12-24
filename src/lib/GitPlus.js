@@ -6,7 +6,11 @@ class GitPlus extends Git {
   constructor(options) {
     super(options);
     this.cliVersion = options.cliVersion || null;
-    this.gitTest();
+    // callers that already know the version pass it (HAXCMS.gitTest keeps it
+    // for the process); only ask git when nobody has
+    if (!this.cliVersion) {
+      this.gitTest();
+    }
   }
   async gitTest() {
     try {
