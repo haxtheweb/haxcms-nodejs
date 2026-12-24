@@ -59,7 +59,10 @@
 // - a drawn theme whose site-active-title drew the page's h1 in the theme's
 //   own shadow root gets a text copy of it as light DOM, in a slot no theme
 //   has (lightPageTitle): a reader that skips shadow roots finds the h1,
-//   while browsers render nothing new and assistive technology meets one h1
+//   while browsers render nothing new and assistive technology meets one h1.
+//   It is written first in the theme (the first heading in the page's
+//   order) and a script moves it after the content as the browser reads the
+//   page (PAGE_TITLE_PLACE_SCRIPT)
 // - the files a static copy ships are its readable data, and openapi.json
 //   says how to read them (getStaticOpenApi: site.json, each page's
 //   markdown, llms.txt, llms-full.txt, the search index; GET only, no
@@ -373,6 +376,23 @@ function reflectedAttributes(reflected, written) {
 // theme's own h1 stays the one people see and hear.
 const PAGE_TITLE_OPEN = '<h1 slot="haxcms-page-title" data-haxcms-page-title>';
 
+// Where the copy goes. It is written first in the theme, so a reader that
+// takes the document in order meets the page's h1 before the headings of
+// its content (after them, the first heading it met was an h2 and the page
+// read as having no title at its top). The page content must keep its first
+// and last children and the element before it all the same (themes style
+// :first-child, and base styles such as "h1 + p"), so this script, written
+// right after the content, moves the copy there as the browser reads the
+// page: once it has run, the theme's children are the content, the copy,
+// then the tool forms. The theme is not shown before that
+// (FONT_HOLD_SCRIPT). Without JavaScript the copy stays first, ahead of the
+// theme's other scripts, which stay too: a script is still what comes right
+// before the content, as it was.
+const PAGE_TITLE_PLACE_SCRIPT =
+  "<script data-haxcms-page-title-place>(function(s){var t=s.parentNode;" +
+  'var h=t&&t.querySelector(":scope>h1[data-haxcms-page-title]");' +
+  "if(h){s.replaceWith(h)}else{s.remove()}})(document.currentScript)</script>";
+
 /**
  * Markup with every <template>…</template> taken out, nested ones included
  * (a shadow root's styles are not text a reader sees). Read tag by tag; an
@@ -482,7 +502,8 @@ function withoutElements(markup, names) {
  * title's text is copied into the theme's light DOM as an h1 assigned to a
  * slot no theme has (PAGE_TITLE_OPEN): the drawing is not changed, nothing
  * new is shown, and assistive technology still meets one h1. Returns the
- * markup to write after the shadow root, or "" when there is nothing to copy.
+ * markup to write as the theme's light DOM (see PAGE_TITLE_PLACE_SCRIPT for
+ * where), or "" when there is nothing to copy.
  * The text keeps the markup's escaping; tags, scripts, styles and shadow
  * roots inside the heading are left out.
  * @param {string} shadow the theme's whole shadow root markup
@@ -653,8 +674,9 @@ function fontPreloads(css, page) {
 }
 
 /**
- * The script a drawn theme carries as its first child, before its shadow
- * root, so its first paint has the layout its code will give it
+ * The script a drawn theme carries before its shadow root (only the page
+ * title's unrendered copy comes before it), so its first paint has the
+ * layout its code will give it
  * (haxtheweb/issues#3431): a theme sizes itself from its width
  * (responsive-size, responsive-width, with the theme's breakpoints), and
  * one with the mobile menu opens it from md up (menu-open), all in
@@ -723,8 +745,9 @@ function sizingScript(responsive) {
 // unwrapped and moved when the font arrived. A font is only fetched once
 // text that uses it is laid out, and the page content comes after the
 // shadow root, so the wait covers both:
-// - FONT_HOLD_SCRIPT, the theme's first child (with the sizing script,
-//   before its shadow root), hides the theme before any of it paints;
+// - FONT_HOLD_SCRIPT, with the sizing script before the theme's shadow root
+//   (only the page title's unrendered copy comes before them), hides the
+//   theme before any of it paints;
 // - FONT_SHOW_SCRIPT, the theme's last child, lays it out once (which
 //   starts every font its shadow root and its content use) and shows it
 //   when those are in, or at once when none are loading.
@@ -1736,11 +1759,13 @@ async function renderStaticPages(site, options = {}) {
             shell.element +
             attributeMarkup(shell.attributes) +
             ">" +
+            // first, for a reader that takes the page in order; the script
+            // after the content moves it there, so no content element's
+            // place among its siblings changes
+            lightTitle +
             shell.shadow +
             pageContent +
-            // after the content, so no content element's place among its
-            // siblings changes (themes style :first-child and the like)
-            lightTitle +
+            (lightTitle !== "" ? PAGE_TITLE_PLACE_SCRIPT : "") +
             tools +
             shell.closing +
             "</" +

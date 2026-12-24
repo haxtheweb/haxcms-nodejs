@@ -113,6 +113,17 @@ async function startChrome({ dir, desktop, url }) {
     // live region changes since the last call
     takeLive: () => live.splice(0),
     focus: () => page.evaluate(focusedPath).catch(() => "(page is loading)"),
+    // open a page as someone who isn't signed in
+    async visit(url) {
+      const client = await page.createCDPSession();
+      await client.send("Network.clearBrowserCookies");
+      await client.send("Storage.clearDataForOrigin", {
+        origin: new URL(url).origin,
+        storageTypes: "all",
+      });
+      await client.detach();
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+    },
     screenshot: (file) => page.screenshot({ path: file }).catch(() => {}),
     stop: () => browser.close().catch(() => {}),
   };

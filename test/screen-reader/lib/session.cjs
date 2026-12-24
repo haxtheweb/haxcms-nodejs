@@ -78,6 +78,7 @@ async function startSession({ webcomponents } = {}) {
 //                         and is reported as `as`, not by what it types
 // { to: "Save" }          Tab until this is spoken. `by` another key to use
 //                         that instead, `max` presses (40 if not set)
+// { visit: "_sites/x" }   open that address, signed out
 // {}                      just listen
 // Any of them can add `says` and `never` (see speech.cjs), `within` ms to
 // wait for what it `says`, and `why` for the report.
@@ -87,7 +88,10 @@ async function doStep(session, step) {
   if (!step.fromStart) reader.listen();
   let keys = 0;
   let reached = true;
-  if (step.press) {
+  if (step.visit) {
+    await chrome.visit(new URL(step.visit, `${session.runtime.baseUrl}/`).href);
+    await reader.settle();
+  } else if (step.press) {
     for (const key of [].concat(step.press)) {
       await reader.press(key);
       await reader.settle();
@@ -134,6 +138,7 @@ async function doStep(session, step) {
 }
 
 function describe(step) {
+  if (step.visit) return `visit ${step.visit}`;
   if (step.press) return `press ${[].concat(step.press).join(", ")}`;
   if (step.to) return `${step.by || "Tab"} to "${step.to}"`;
   if (typeof step.type === "function") return `type ${step.as || "(see task)"}`;

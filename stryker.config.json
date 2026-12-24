@@ -18,9 +18,9 @@
     "src/lib/JSONOutlineSchema.js:259-582",
     "src/lib/JSONOutlineSchemaItem.js:44-89",
     "src/lib/outlineIndex.js",
-    "src/lib/HAXCMS.js:3535-3550",
-    "src/lib/HAXCMS.js:5456-5555",
-    "src/lib/HAXCMS.js:5573-5648"
+    "src/lib/HAXCMS.js:3538-3553",
+    "src/lib/HAXCMS.js:5459-5558",
+    "src/lib/HAXCMS.js:5576-5651"
   ],
   "ignorePatterns": [
     "/*",
