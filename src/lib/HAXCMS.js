@@ -17,7 +17,9 @@ const {
 const {
   discoverConfigPath,
   createdOnTheFly: configCreatedOnTheFly,
+  isFallbackConfig,
 } = require("./discoverConfigPath.js");
+const { isStarterConfig, inMultisiteInstall } = require("./starterConfig.js");
 const {
   applyManagedPolicy,
   getManagedFilePolicy,
@@ -6557,12 +6559,17 @@ class HAXCMSClass {
     // the build that publishes it. The same holds when this CLI run made the
     // config folder itself (a static host's fresh build, where
     // discoverConfigPath copies that boilerplate config.json before this
-    // check runs). A config.json that was already there wins, and a server
-    // (not the CLI) keeps the setup profile.
+    // check runs), and when an earlier run made it and nobody has edited it
+    // since (haxtheweb/issues#3568), or a second build would drop the site's
+    // plugins. A config.json someone set up wins, a multi-site install keeps
+    // its profile, and so does a server (not the CLI).
     if (
       this.isCLI() &&
       (configCreatedOnTheFly ||
-        !fs.existsSync(path.join(this.configDirectory, "config.json")))
+        !fs.existsSync(path.join(this.configDirectory, "config.json")) ||
+        (isFallbackConfig &&
+          isStarterConfig(this.configDirectory) &&
+          !inMultisiteInstall(process.cwd(), this.sitesDirectory)))
     ) {
       this.config.deploymentProfile = "single-site";
     }

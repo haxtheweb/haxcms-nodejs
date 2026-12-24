@@ -138,11 +138,11 @@ test('from inside a multi-site site folder, the HAXcms root _config is still fou
 // home config never exists yet) is a single-site deployment, so the site's
 // own plugin list (_config/plugins/enabled.json) is read. The config.json
 // discoverConfigPath copies in that run is the server-setup boilerplate and
-// must not turn it into self-hosted-multi-site. A config folder that was
-// already there keeps its profile, and a server keeps the setup profile.
+// must not turn it into self-hosted-multi-site. A config.json someone edited
+// keeps its profile, and a server keeps the setup profile.
 const HAXCMS_LIB = path.resolve(__dirname, '..', '..', 'src', 'lib', 'HAXCMS.js')
 
-function profileIn(home, cli) {
+function profileIn(home, cli, cwd = home) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, VERCEL_ENV: '' }
   if (cli) {
     env.haxcms_middleware = 'node-cli'
@@ -155,21 +155,82 @@ function profileIn(home, cli) {
       '-e',
       `const d=require(${JSON.stringify(DISCOVER)});const {HAXCMS}=require(${JSON.stringify(HAXCMS_LIB)});process.stdout.write(JSON.stringify({fresh:d.createdOnTheFly,profile:HAXCMS.config.deploymentProfile}));process.exit(0)`,
     ],
-    { cwd: home, env, encoding: 'utf8', timeout: 60000 },
+    { cwd, env, encoding: 'utf8', timeout: 60000 },
   )
   assert.equal(res.status, 0, res.stderr)
   return JSON.parse(res.stdout.slice(res.stdout.lastIndexOf('{')))
 }
 
-test('a fresh CLI run is single-site; an existing config keeps its profile', () => {
+// haxtheweb/issues#3568: the file an earlier run wrote is still nobody's setup
+test('every CLI run on the starter config is single-site, not only the first', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-cli-'))
   try {
+    const file = path.join(home, '.haxcmsconfig', 'config.json')
     assert.deepEqual(profileIn(home, true), { fresh: true, profile: 'single-site' })
-    // the folder is there now: its config.json names the profile
-    assert.deepEqual(profileIn(home, true), { fresh: false, profile: 'self-hosted-multi-site' })
+    const written = fs.readFileSync(file, 'utf8')
+    assert.deepEqual(profileIn(home, true), { fresh: false, profile: 'single-site' })
+    assert.equal(fs.readFileSync(file, 'utf8'), written, 'the file is left as it was')
+    // a server on the same config keeps the setup profile
+    assert.deepEqual(profileIn(home, false), { fresh: false, profile: 'self-hosted-multi-site' })
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }
+})
+
+test('a config.json someone edited keeps its profile', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-own-'))
+  try {
+    profileIn(home, true)
+    const file = path.join(home, '.haxcmsconfig', 'config.json')
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'))
+    config.mcp.enabled = true
+    fs.writeFileSync(file, JSON.stringify(config))
+    assert.equal(profileIn(home, true).profile, 'self-hosted-multi-site')
+    config.deploymentProfile = 'haxiam-managed'
+    fs.writeFileSync(file, JSON.stringify(config))
+    assert.equal(profileIn(home, true).profile, 'haxiam-managed')
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('the CLI inside a multi-site install keeps the setup profile', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'haxcms-discover-ms-'))
+  try {
+    const home = path.join(root, 'home')
+    const install = path.join(root, 'install')
+    const site = path.join(install, '_sites', 'mysite')
+    const standalone = path.join(root, 'mysite')
+    for (const dir of [home, site, standalone]) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+    for (const dir of [site, standalone]) {
+      fs.writeFileSync(path.join(dir, 'site.json'), '{}')
+    }
+    profileIn(home, true)
+    // the server's config is the home folder's: its root and its sites
+    assert.equal(profileIn(home, true, install).profile, 'self-hosted-multi-site')
+    assert.equal(profileIn(home, true, site).profile, 'self-hosted-multi-site')
+    // a site in a folder of its own
+    assert.equal(profileIn(home, true, standalone).profile, 'single-site')
+    // an install with its own _config, even an unedited starter one
+    fs.renameSync(path.join(home, '.haxcmsconfig'), path.join(root, '_config'))
+    assert.equal(profileIn(home, true, standalone).profile, 'self-hosted-multi-site')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the shipped starter config is one of the known ones', () => {
+  const { STARTER_CONFIG_DIGESTS, configDigest } = require('../../src/lib/starterConfig.js')
+  const digest = configDigest(
+    fs.readFileSync(path.resolve(__dirname, '../../src/boilerplate/systemsetup/config.json'), 'utf8'),
+  )
+  assert.ok(
+    STARTER_CONFIG_DIGESTS.includes(digest),
+    `boilerplate/systemsetup/config.json changed: add "${digest}" to the end of STARTER_CONFIG_DIGESTS in src/lib/starterConfig.js`,
+  )
+  assert.equal(configDigest('{ not json'), '')
 })
 
 test('a fresh server run keeps the server-setup profile', () => {

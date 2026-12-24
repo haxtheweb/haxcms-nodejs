@@ -103,4 +103,10 @@ if (!fs.pathExistsSync(path.join(discoverConfigPath, 'tmp/'))) {
 if (!fs.pathExistsSync(path.join(discoverConfigPath, 'settings/'))) {
     fs.mkdirSync(path.join(discoverConfigPath, 'settings/'));
 }
-module.exports = { discoverConfigPath, createdOnTheFly };
+// true when no _config was found above the working directory, so this is the
+// home folder's config (or the packaged one, when no home folder can be made)
+const isFallbackConfig = [
+    path.join(baseConfigPath, '.haxcmsconfig'),
+    path.join(__dirname, '/../boilerplate/systemsetup/'),
+].some((folder) => path.resolve(folder) === path.resolve(discoverConfigPath));
+module.exports = { discoverConfigPath, createdOnTheFly, isFallbackConfig };
