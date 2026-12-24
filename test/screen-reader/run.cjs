@@ -32,6 +32,7 @@ function pickTasks(ids, tasks = TASKS) {
 async function runTask(session, task, out) {
   const result = { id: task.id, title: task.title, finished: false, steps: [] };
   let lost = false;
+  if (task.setup) await task.setup(session);
   for (const step of task.steps) {
     const heard = await doStep(session, step);
     result.steps.push(heard);

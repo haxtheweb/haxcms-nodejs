@@ -585,6 +585,7 @@ const MANAGED_TEMPLATE_TEXT_FORMATS = {
 // Security (SEC-SANITIZE): every value an html managed template prints is
 // escaped, matching PHP where Twig's html autoescape covers all of them
 const MANAGED_HTML_TEMPLATE_KEYS = [
+  "lang",
   "hexCode",
   "metaDescription",
   "socialImage",
@@ -1478,7 +1479,9 @@ class HAXCMSSite {
       serviceWorkerScript: this.getServiceWorkerScript(this.getPWAScopePath()),
       bodyAttrs: this.getSitePageAttributes(),
       metadata: await this.getSiteMetadata(),
-      // manifest.json "lang", as haxcms-php passes it (haxtheweb/issues#3394)
+      // the page's <html lang> (index.html, ghpages.html), which is also what
+      // the front end translates into, and manifest.json "lang"
+      // (haxtheweb/issues#3394); the same in haxcms-php
       lang: this.getLanguage(),
       logo512x512: await this.getLogoSize("512", "512"),
       logo256x256: await this.getLogoSize("256", "256"),
