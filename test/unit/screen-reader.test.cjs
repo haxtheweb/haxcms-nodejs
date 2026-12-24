@@ -85,7 +85,7 @@ test("a task brings along the ones it needs, in order", () => {
 });
 
 test("every task is well formed", () => {
-  const kinds = ["press", "type", "to", "fromStart"];
+  const kinds = ["press", "type", "to", "visit", "fromStart"];
   for (const task of TASKS) {
     assert.ok(task.id && task.title && task.steps.length, task.id);
     if (task.needs) {
