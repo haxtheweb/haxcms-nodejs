@@ -186,3 +186,6 @@ test/fuzz/results/
 
 # tutorial clips (haxtheweb/issues#3474): videos never go in git
 test/tutorials/out/
+
+# screen reader task results (haxtheweb/issues#3562)
+test/screen-reader/results/

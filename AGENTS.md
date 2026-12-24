@@ -89,7 +89,7 @@ Before starting any work, check the unified issue queue:
 
 ### Testing Instructions
 
-This repository has three test tiers. Run the one(s) relevant to the area you changed.
+This repository has four test tiers. Run the one(s) relevant to the area you changed.
 
 - **E2E UI workflow tests** (drive the real app-hax dashboard + site editor through a headless browser; validates login, create/archive/export site, edit & save content, and page management):
 
@@ -101,6 +101,14 @@ This repository has three test tiers. Run the one(s) relevant to the area you ch
   - Each test boots an isolated haxcms-nodejs server in a temp dir on an ephemeral port with JWT auth enabled, then drives the UI via puppeteer-core + system Chrome.
   - Visual diffs WARN but do not fail; review `[visual] potential visual regression` notices. Regenerate baselines after intentional UI changes: `npm run test:e2e:update`.
   - Full details, prerequisites, and debugging instructions: `test/e2e/README.md`.
+
+- **Screen reader tasks** (Orca on Ubuntu signs in, opens a site, adds a page and adds an image by keyboard, and reports what was spoken; report only):
+
+  ```bash
+  npm run test:screen-reader
+  ```
+
+  - Linux only, needs a few packages. Run it after changing focus, labels or live regions. Details: `test/screen-reader/README.md`.
 
 - **API conformance tests** (validate the v1 system + site API routes against the OpenAPI specs):
 
