@@ -313,3 +313,49 @@ test("an import with no loose text is unchanged", async () => {
     '<p>One</p><img src="a.png" alt=""><ul><li>x</li></ul>',
   );
 });
+
+// an import splits at headings; nothing in the source may go missing
+const LOSSLESS = {
+  "text before the first heading":
+    "<p>WORDA</p><ul><li>WORDB</li></ul><h1>One</h1><p>WORDC</p><h1>Two</h1><p>WORDD</p>",
+  "smaller headings before the first top one":
+    "<h3>WORDA</h3><p>WORDB</p><h1>One</h1><h2>WORDC</h2><p>WORDD</p>",
+  "loose text first": "WORDA<br>WORDB<h2>One</h2>WORDC<p>WORDD</p>",
+  "a heading inside a header":
+    "<p>WORDA</p><header><p>WORDB</p><h1>One</h1></header><p>WORDC</p><div>WORDD</div>",
+  "sections around headings":
+    "<section><h1>One</h1><p>WORDA</p></section><p>WORDB</p><section><p>WORDC</p><h1>Two</h1><h2>Sub</h2></section><p>WORDD</p>",
+};
+for (const [name, html] of Object.entries(LOSSLESS)) {
+  for (const method of ["site", "branch", "page"]) {
+    test(`${method} import keeps every word once: ${name}`, async () => {
+      const items = await importHtmlToItems(html, { ...SITE_OPTS, method });
+      const all = items.map((i) => `${i.title}\n${i.contents}`).join("\n");
+      for (const word of ["WORDA", "WORDB", "WORDC", "WORDD"]) {
+        assert.equal(all.split(word).length - 1, 1, `${word} in ${all}`);
+      }
+    });
+  }
+}
+
+test("text before the first heading opens the first page", async () => {
+  const html = "<p></p><p>Lead</p><h1>One</h1><p>Body</p><h1>Two</h1>";
+  for (const method of ["site", "branch"]) {
+    const items = await importHtmlToItems(html, { ...SITE_OPTS, method });
+    assert.deepEqual(
+      items.map((i) => [i.title, i.contents]),
+      [
+        ["One", "<p>Lead</p><p>Body</p>"],
+        ["Two", "<p></p>"],
+      ],
+    );
+  }
+});
+
+test("blank paragraphs before the first heading keep the starter content", async () => {
+  const items = await importHtmlToItems("<p> </p><h1>One</h1>", {
+    ...SITE_OPTS,
+    type: "course",
+  });
+  assert.match(items[0].contents, /^<p>Welcome to the lesson\.<\/p>/);
+});
