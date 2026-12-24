@@ -7,11 +7,12 @@
 // `says` and `never` are for what a person needs to hear, or must not have to
 // sit through. Keep them to a few words that any screen reader would say.
 // `done` looks at the saved files, so a task only counts as finished when it
-// really happened.
+// really happened. `setup` puts files in place before the first step.
 
 module.exports = [
   require("./sign-in.cjs"),
   require("./open-site.cjs"),
   require("./add-page.cjs"),
   require("./add-image.cjs"),
+  require("./read-site.cjs"),
 ];
