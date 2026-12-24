@@ -413,7 +413,10 @@ function bulkTooDeep(items = [], entries = []) {
  * everything site.json holds for the page except the dates and the file list
  * a save rebuilds on its own. An absent value and an empty one (false, "",
  * null, an empty list or object) read the same, so a save that only writes a
- * default out in full is not a change. Same in haxcms-php
+ * default out in full is not a change. Its order and its depth (which follows
+ * from its parent) are left out: a page added above it moves it down without
+ * changing it. A page that itself changed place is found by movedAmongSiblings.
+ * Same in haxcms-php
  * OutlineUpkeep::pageState.
  * @param {object} page an outline item
  * @returns {string}
@@ -451,40 +454,116 @@ function pageState(page) {
       slug: page.slug,
       description: page.description,
       parent: page.parent,
-      order: page.order || null,
-      indent: page.indent || null,
       location: page.location,
       metadata,
     }),
   );
 }
 
+// the pages in the sequence a reader sees them: by order, then by position in
+// the items array
+function inReadingOrder(items) {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => orderOf(a.item) - orderOf(b.item) || a.index - b.index)
+    .map((entry) => entry.item);
+}
+
+// for each entry, the length of the longest rising run (gaps allowed) that
+// ends with it
+function risingLengths(values) {
+  const tails = [];
+  return values.map((value) => {
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (tails[middle] < value) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    tails[low] = value;
+    return low + 1;
+  });
+}
+
 /**
- * The pages as they are before a bulk save: id -> { state, updated }.
+ * The pages that changed place among their siblings, not counting the ones
+ * that only made room: of the pages that were under the same parent before,
+ * those outside the longest run still in its old sequence. When that run can
+ * be chosen in more than one way (two neighbors traded places), nothing says
+ * which one was moved, so each page in doubt counts as moved. Same in
+ * haxcms-php OutlineUpkeep::movedAmongSiblings.
+ * @param {Array} items outline items after the save
+ * @param {Map} known rememberPages() from before it
+ * @returns {Set<string>} page ids
+ */
+function movedAmongSiblings(items, known) {
+  const groups = new Map();
+  for (const item of inReadingOrder(items)) {
+    const before = known.get(String(item.id));
+    const parent = parentOf(item);
+    if (before && before.parent === parent) {
+      if (!groups.has(parent)) {
+        groups.set(parent, []);
+      }
+      groups.get(parent).push({ id: String(item.id), place: before.place });
+    }
+  }
+  const moved = new Set();
+  for (const pages of groups.values()) {
+    const places = pages.map((page) => page.place);
+    const upTo = risingLengths(places);
+    const from = risingLengths(places.map((place) => -place).reverse());
+    from.reverse();
+    const longest = upTo.reduce((most, length) => Math.max(most, length), 0);
+    const choices = new Map();
+    pages.forEach((page, i) => {
+      if (upTo[i] + from[i] - 1 === longest) {
+        choices.set(upTo[i], (choices.get(upTo[i]) || 0) + 1);
+      }
+    });
+    pages.forEach((page, i) => {
+      if (upTo[i] + from[i] - 1 !== longest || choices.get(upTo[i]) !== 1) {
+        moved.add(page.id);
+      }
+    });
+  }
+  return moved;
+}
+
+/**
+ * The pages as they are before a bulk save: id -> { state, parent, place,
+ * updated }, where place is its position in reading order.
  * @param {Array} items outline items
- * @returns {Map<string, {state: string, updated: *}>}
+ * @returns {Map<string, {state: string, parent: *, place: number, updated: *}>}
  */
 function rememberPages(items) {
   const known = new Map();
-  for (const item of items) {
+  inReadingOrder(items).forEach((item, place) => {
     known.set(String(item.id), {
       state: pageState(item),
+      parent: parentOf(item),
+      place,
       updated: item.metadata ? item.metadata.updated : undefined,
     });
-  }
+  });
   return known;
 }
 
 /**
  * A bulk save sends every page, but "updated" says when a page last changed:
- * a page that comes out of the save as it went in gets its date back
- * (haxtheweb/issues#3559). Same in haxcms-php
+ * a page that comes out of the save as it went in, in the same place among its
+ * siblings, gets its date back (haxtheweb/issues#3559). Same in haxcms-php
  * OutlineUpkeep::keepUnchangedDates.
  * @param {Array} items outline items after the save
  * @param {Map} known rememberPages() from before it
  * @param {Set<string>} rewritten ids of pages whose content this save wrote
  */
 function keepUnchangedDates(items, known, rewritten) {
+  const moved = movedAmongSiblings(items, known);
   for (const item of items) {
     const before = known.get(String(item.id));
     if (
@@ -492,6 +571,7 @@ function keepUnchangedDates(items, known, rewritten) {
       before.updated !== undefined &&
       item.metadata &&
       !rewritten.has(String(item.id)) &&
+      !moved.has(String(item.id)) &&
       before.state === pageState(item)
     ) {
       item.metadata.updated = before.updated;
@@ -502,6 +582,7 @@ function keepUnchangedDates(items, known, rewritten) {
 module.exports = {
   pageState,
   rememberPages,
+  movedAmongSiblings,
   keepUnchangedDates,
   bulkTooDeep,
   MAX_MENU_DEPTH,

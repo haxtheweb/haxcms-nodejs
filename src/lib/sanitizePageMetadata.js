@@ -374,6 +374,12 @@ function sanitizePageMetadata(incoming, options = {}) {
           key === "tags"
             ? toPlainText(value)
             : sanitizeMetadataString(String(value));
+      } else if (key === "tags" && Array.isArray(value)) {
+        // the outline sends a page's tags as a list: the same plain text rule
+        // as the comma separated string
+        result.values[key] = value
+          .filter((tag) => typeof tag === "string" || Number.isFinite(tag))
+          .map((tag) => toPlainText(tag));
       } else {
         const clean = sanitizeMetadataNested(value, sanitizeMetadataString);
         if (clean !== undefined) {

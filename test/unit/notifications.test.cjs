@@ -664,6 +664,19 @@ describe("notifications: your jobs", () => {
     );
     assert.equal(item.id, "core.jobs/job-0123456789abcdef0123");
     assert.equal(item.title, "ist256.zip is ready");
+    // a job that knows the site's title is named by it
+    const titled = notifications.jobItem({
+      id: "job-0123456789abcdef0123",
+      kind: "site-download",
+      state: "done",
+      result: {
+        link: "/_published/ist256-abc.zip",
+        name: "ist256.zip",
+        title: "IST 256",
+      },
+    });
+    assert.equal(titled.title, "IST 256 is ready");
+    assert.equal(titled.i18n.params.name, "IST 256");
     assert.equal(item.toast, true);
     assert.equal(item.dismiss, "forever");
     assert.equal(item.fingerprint, "done");
