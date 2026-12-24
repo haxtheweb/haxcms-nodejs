@@ -279,3 +279,49 @@ describe("Kits carry site config", () => {
     });
   });
 });
+
+// haxtheweb/issues#3566
+test("save-as-template names the file, never its path, and its link returns the Kit", async (t) => {
+  const saveSiteAsTemplate = require("../../src/systemRoutes/v1/routes/saveSiteAsTemplate.js");
+  const settingsRoutes = require("../../src/systemRoutes/v1/settings.js");
+  const configDirectory = useTempConfigDirectory(t);
+  t.mock.method(HAXCMS, "validateRequestToken", () => true);
+  t.mock.method(HAXCMS, "getActiveUserName", () => "tester");
+  assert.ok(await HAXCMS.loadSite("chess-club", true));
+  const res = stubRes();
+  await saveSiteAsTemplate(
+    { headers: {}, query: {}, body: { site: { name: "chess-club" } } },
+    res,
+  );
+  const data = res.sent && res.sent.data;
+  assert.ok(data && data.saved, JSON.stringify(res));
+  assert.deepEqual(Object.keys(data).sort(), [
+    "filename",
+    "link",
+    "name",
+    "saved",
+  ]);
+  const text = JSON.stringify(res.sent);
+  assert.ok(!text.includes(testRoot) && !text.includes(configDirectory), text);
+  assert.equal(data.link, "/system/api/v1/skeletons/chess-club");
+  assert.ok(
+    fs.pathExistsSync(
+      path.join(configDirectory, "user", "skeletons", data.filename),
+    ),
+  );
+  const kit = stubRes();
+  await settingsRoutes.getSkeleton(
+    {
+      headers: {},
+      query: { user_token: "x" },
+      params: { skeletonName: data.link.split("/").pop() },
+      get: () => undefined,
+    },
+    kit,
+  );
+  const answer = kit.sent || kit.body;
+  assert.ok(
+    JSON.stringify(answer).includes('"machineName":"chess-club"'),
+    JSON.stringify(answer).slice(0, 300),
+  );
+});

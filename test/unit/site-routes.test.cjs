@@ -118,6 +118,7 @@ function makeFakeSite(overrides) {
     async gitCommit(message) {
       calls.gitCommits.push(message);
     },
+    async rebuildPluginFiles() {},
     async rebuildManagedFiles() {
       calls.rebuildManagedFiles++;
     },

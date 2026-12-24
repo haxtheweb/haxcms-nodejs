@@ -1217,6 +1217,32 @@ describe("outline saves and new pages fire the page hooks", () => {
     );
   });
 
+  // haxtheweb/issues#3565: the hooks fire for the full rebuilds (after the changed pages, and at the end), not for
+  // the llms.txt step inside the managed files
+  test("saveOutline: the rebuild hooks fire once per full rebuild", async (t) => {
+    t.mock.method(HAXCMS, "validateRequestToken", () => true);
+    const reasons = [];
+    const real = pluginSystem.rebuild;
+    t.mock.method(pluginSystem, "rebuild", async (site, reason, opts) => {
+      reasons.push(reason);
+      return real(site, reason, opts);
+    });
+    const s = await outlineSite();
+    const items = JSON.parse(JSON.stringify(s.manifest.items));
+    items[0].title = "Renamed for rebuild count";
+    reasons.length = 0;
+    const res = stubRes();
+    await saveOutline(siteReq(s, { items }), res);
+    assert.equal(res.body.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(reasons, ["save", "save"]);
+    // managed files alone: the caller tells plugins
+    reasons.length = 0;
+    await s.rebuildManagedFiles();
+    assert.deepEqual(reasons, []);
+    await s.updateAlternateFormats("rss");
+    assert.deepEqual(reasons, ["rss"]);
+  });
+
   test("saveOutline: a veto refuses the whole save and site.json is untouched", async (t) => {
     t.mock.method(HAXCMS, "validateRequestToken", () => true);
     const s = await outlineSite();

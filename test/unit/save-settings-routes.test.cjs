@@ -126,6 +126,7 @@ function makeFakeSite(overrides) {
   const calls = {
     gitCommits: [],
     rebuildManagedFiles: 0,
+    rebuildPluginFiles: 0,
     updateAlternateFormats: 0,
     updateNode: 0,
     writePageAlternateFormats: 0,
@@ -151,6 +152,9 @@ function makeFakeSite(overrides) {
     },
     async gitCommit(message) {
       calls.gitCommits.push(message);
+    },
+    async rebuildPluginFiles() {
+      calls.rebuildPluginFiles++;
     },
     async rebuildManagedFiles() {
       calls.rebuildManagedFiles++;
@@ -749,6 +753,8 @@ describe("saveSeoSettings", () => {
     assert.equal(manifest.metadata.site.settings.publishPagesOn, false);
     assert.deepEqual(manifest.saveCalls, [false]);
     assert.equal(site.calls.rebuildManagedFiles, 1);
+    // this save rebuilds only managed files, so it tells plugins itself
+    assert.equal(site.calls.rebuildPluginFiles, 1);
     assert.equal(site.calls.gitCommits.length, 2);
   });
 

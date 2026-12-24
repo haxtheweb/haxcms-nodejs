@@ -457,6 +457,7 @@ async function saveSeoSettings(req, res) {
     await pluginSave.after();
     // rebuild managed files after manifest changes that may affect generated output
     await site.rebuildManagedFiles();
+    await site.rebuildPluginFiles();
     await site.gitCommit("Managed files updated");
     await site.gitCommit("SEO settings updated");
 
