@@ -4,6 +4,7 @@ const expressPackage = require("express/package.json");
 const childProcess = require("child_process");
 const v8 = require("v8");
 const mediaSettings = require("./mediaSettings.js");
+const gitHistory = require("./gitHistory.js");
 const {
   buildPlatformUpdateInfo,
   fetchLatestRelease,
@@ -374,6 +375,22 @@ function buildVersionRow(
   return row;
 }
 
+// names the sites whose last change did not reach their history; the first
+// five, so the row stays readable on an install with many sites
+function historyFailureDescription(failures) {
+  const named = failures.slice(0, 5).map((failure) => {
+    const day = failure.since.substring(0, 10);
+    return day ? `${failure.site} (since ${day})` : failure.site;
+  });
+  const more = failures.length - named.length;
+  return (
+    "Changes are saved, but these sites are not adding them to their history: " +
+    named.join(", ") +
+    (more > 0 ? ` and ${more} more` : "") +
+    ". The server's error log has git's reason."
+  );
+}
+
 function buildStatusRows(options = {}) {
   const rows = [];
   rows.push({
@@ -431,6 +448,9 @@ function buildStatusRows(options = {}) {
   const gitVersion =
     typeof options.gitVersion === "string" ? options.gitVersion : "";
   const gitInstalled = gitVersion !== "";
+  const historyFailures = Array.isArray(options.historyFailures)
+    ? options.historyFailures
+    : [];
   if (options.target === "browser") {
     rows.push({
       key: "git-installed",
@@ -439,6 +459,14 @@ function buildStatusRows(options = {}) {
       value: "Not in the browser",
       description:
         "HAXcms in the browser keeps sites in this browser's storage, without git history.",
+    });
+  } else if (gitInstalled && historyFailures.length > 0) {
+    rows.push({
+      key: "git-installed",
+      tone: "warning",
+      title: "Git availability",
+      value: "Page history not recording",
+      description: historyFailureDescription(historyFailures),
     });
   } else {
     rows.push({
@@ -626,6 +654,13 @@ async function buildNodeSystemStatusReport(haxcms, req) {
       ? null
       : readDiskSpace(path.join(rootPath, sitesDirectoryName)),
     gitVersion: target === "browser" ? "" : detectGitVersion(),
+    historyFailures:
+      target === "browser"
+        ? []
+        : gitHistory.listFailures(
+            configDirectory,
+            path.join(rootPath, sitesDirectoryName),
+          ),
     target,
     releasePageUrl: RELEASES_PAGE_URL,
     supportUrl: DISCORD_SUPPORT_URL,
