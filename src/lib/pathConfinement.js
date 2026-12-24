@@ -80,9 +80,17 @@ function isUnsafeRelativePath(value) {
   return /^([\\/]|[a-z]:)/i.test(value);
 }
 
+// Every save proves the path of every page (feeds, search index, llms.txt), so
+// this lookup runs thousands of times. On Linux the native call gives the same
+// answer as fs.realpathSync without an lstat per path segment. Elsewhere the
+// two can differ (letter case on macOS, mapped drives on Windows), and callers
+// compare this answer with fs.realpathSync ones, so those keep the JS version.
+const realpath =
+  process.platform === "linux" ? fs.realpathSync.native : fs.realpathSync;
+
 function safeRealpath(target) {
   try {
-    return fs.realpathSync(target);
+    return realpath(target);
   } catch {
     return false;
   }
