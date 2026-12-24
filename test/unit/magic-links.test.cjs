@@ -340,17 +340,19 @@ describe("magicLinks store", () => {
         return n === "admin" || n === "bob";
       },
     });
+    const stopFile = path.join(h.configDirectory, "stop-writer");
     const script = `
+      const fs = require('node:fs');
       const ml = require(${JSON.stringify(require.resolve("../../src/lib/magicLinks.js"))});
       const h = { configDirectory: ${JSON.stringify(h.configDirectory)}, config: {},
         getActiveUserName() { return 'admin' }, validateUser(n) { return n === 'admin' || n === 'bob' } };
-      // mints until this process stops it (15 s cap if it never does)
-      const end = Date.now() + 15000;
+      // mints until this process asks it to stop (30 s cap if it never does)
+      const end = Date.now() + 30000;
       process.stdout.write('go');
       // a short pause between mints: with none, a slow runner can leave the
       // other process waiting for the lock until it gives up as busy
       const cell = new Int32Array(new SharedArrayBuffer(4));
-      while (Date.now() < end) {
+      while (Date.now() < end && !fs.existsSync(${JSON.stringify(stopFile)})) {
         ml.issueMagicLink(h, { user: 'bob' });
         Atomics.wait(cell, 0, 0, 3);
       }
@@ -368,7 +370,9 @@ describe("magicLinks store", () => {
       if (magicLinks.consumeMagicLink(h, token).ok) spent.push(token);
     }
     const writerStillRunning = child.exitCode === null;
-    child.kill();
+    // asked, not killed: a process killed while it holds the store lock leaves
+    // the lock behind, and the reads below would find the store busy
+    fs.writeFileSync(stopFile, "");
     await exited;
     assert.ok(writerStillRunning, "the other writer ran for every round");
     assert.ok(
