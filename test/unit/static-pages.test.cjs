@@ -1084,17 +1084,23 @@ test("renderShell draws the theme with the page content as its light DOM", async
       },
     });
     const about = byPath(pages, "about/index.html").html;
-    assert.ok(
-      about.indexOf(
-        '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3">' +
-          FONTS_TAG,
-      ) !== -1,
+    // the page title's copy for readers that skip shadow roots comes
+    // first in the theme (a script moves it after the content in a
+    // browser), then the hold
+    const OPEN =
+      '<clean-one class="haxcms-theme-element" data-haxcms-ssr="item-about" theme-ready data-palette="3">';
+    const opened = about.indexOf(OPEN);
+    assert.notEqual(opened, -1);
+    assert.match(
+      about.slice(opened + OPEN.length, about.indexOf(FONTS_TAG, opened)),
+      /^<h1 slot="haxcms-page-title" data-haxcms-page-title>[^<]+<\/h1>$/,
     );
     // the hold hides the theme before its shadow root (a slow device
-    // painted it between the two), then the page content
+    // painted it between the two), then the page content: a script is what
+    // comes right before the content when nothing runs
     const holdEnd = about.indexOf(
       "</script>",
-      about.indexOf('data-palette="3">' + FONTS_TAG),
+      about.indexOf(FONTS_TAG, opened),
     );
     assert.equal(
       about.indexOf(DRAWN + "<h2>Who</h2>"),
@@ -1489,10 +1495,11 @@ test("renderShell's breakpoints size the drawn theme before its first paint", as
     // a static host sends no CSP, so it runs
     const tag = '<script data-haxcms-ssr-size nonce="">';
     const start = about.indexOf(tag);
-    // the theme's first child, before its shadow root
+    // before the theme's shadow root, after the page title's copy alone
     assert.ok(
-      about.indexOf("theme-ready>" + tag) !== -1 &&
-        about.indexOf("</script>" + DRAWN) !== -1,
+      /theme-ready><h1 slot="haxcms-page-title" data-haxcms-page-title>[^<]+<\/h1>$/.test(
+        about.slice(0, start),
+      ) && about.indexOf("</script>" + DRAWN) !== -1,
     );
     const code = about.slice(
       start + tag.length,
@@ -2041,7 +2048,11 @@ test("a drawn theme's page title is copied to light DOM, never shown", async () 
       about.indexOf("</clean-one>"),
     );
     const shadowEnd = theme.lastIndexOf("</template>");
-    const light = theme.substring(shadowEnd);
+    // the theme's light DOM: what comes before its shadow root (and its
+    // scripts there) and what comes after it
+    const light =
+      theme.substring(theme.indexOf(">") + 1, theme.indexOf("<script")) +
+      theme.substring(shadowEnd);
     // the drawing is as the renderer gave it: its h1 stays where it is
     assert.ok(
       theme.indexOf(
@@ -2056,16 +2067,102 @@ test("a drawn theme's page title is copied to light DOM, never shown", async () 
         '<h1 slot="haxcms-page-title" data-haxcms-page-title>About &amp; us</h1>',
       ) !== -1,
     );
-    // after the page content, before the tool forms: the content keeps
-    // its first and last children
-    assert.ok(
-      light.indexOf("We publish things.</p>") <
-        light.indexOf("data-haxcms-page-title"),
+    // written first in the theme, before its scripts and shadow root: read
+    // in order, the page's h1 comes before the headings of its content,
+    // and the element right before the content is a script, as it was
+    const TITLE = '<h1 slot="haxcms-page-title" data-haxcms-page-title>';
+    assert.equal(light.indexOf(TITLE), 0);
+    assert.equal(theme.indexOf(">" + TITLE), theme.indexOf(">"));
+    assert.equal(
+      theme.indexOf("</h1><script data-haxcms-ssr-"),
+      theme.indexOf("</h1>"),
     );
+    assert.ok(light.indexOf(TITLE) < light.indexOf("We publish things.</p>"));
+    // the script that moves it sits where the copy belongs in a browser:
+    // right after the page content, before the tool forms
+    const place = light.indexOf(PLACE_TAG);
+    assert.ok(place > light.indexOf("We publish things.</p>"));
+    assert.ok(place < light.indexOf("data-haxcms-agent-tools"));
+    assert.equal(light.split(PLACE_TAG).length - 1, 1);
+  });
+});
+
+// the script written after the page content, run on stand-ins for the theme
+// and its children
+const PLACE_TAG = '<script data-haxcms-page-title-place nonce="">';
+function runPlaceScript(html, { withTitle = true, orphan = false } = {}) {
+  const start = html.indexOf(PLACE_TAG);
+  assert.notEqual(start, -1);
+  const code = html.slice(
+    start + PLACE_TAG.length,
+    html.indexOf("</script>", start),
+  );
+  const title = { name: "title" };
+  const script = { name: "script" };
+  const theme = {
+    children: withTitle
+      ? [title, { name: "content" }, script, { name: "tools" }]
+      : [{ name: "content" }, script, { name: "tools" }],
+    asked: [],
+    querySelector(selector) {
+      this.asked.push(selector);
+      return withTitle ? title : null;
+    },
+  };
+  script.parentNode = orphan ? null : theme;
+  script.replaceWith = (node) => {
+    theme.children = theme.children.filter((child) => child !== node);
+    theme.children[theme.children.indexOf(script)] = node;
+  };
+  script.remove = () => {
+    theme.children = theme.children.filter((child) => child !== script);
+  };
+  vm.runInNewContext(code, { document: { currentScript: script } });
+  return { theme, names: theme.children.map((child) => child.name) };
+}
+
+test("a browser moves the page title copy after the page content as it reads the page", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const pages = await renderStaticPages(site, {
+      renderShell: async () => TITLED_SHADOW,
+    });
+    const about = byPath(pages, "about/index.html").html;
+    // the content keeps its first and last children: the copy takes the
+    // script's place, between the content and the tool forms
+    const moved = runPlaceScript(about);
+    assert.deepEqual(moved.names, ["content", "title", "tools"]);
+    // only the theme's own copy, never an h1 of the page content
+    assert.deepEqual(moved.theme.asked, [":scope>h1[data-haxcms-page-title]"]);
+    // with no copy to move (the front end already took it) or no parent,
+    // the script only removes itself
+    assert.deepEqual(runPlaceScript(about, { withTitle: false }).names, [
+      "content",
+      "tools",
+    ]);
+    assert.doesNotThrow(() => runPlaceScript(about, { orphan: true }));
+    // the script stays ahead of the one that shows the theme, so the theme
+    // is never shown with the copy still first
     assert.ok(
-      light.indexOf("data-haxcms-page-title") <
-        light.indexOf("data-haxcms-agent-tools"),
+      about.indexOf(PLACE_TAG) <
+        about.indexOf('<script data-haxcms-ssr-fonts-show nonce="">'),
     );
+  });
+});
+
+test("a page with no title copy carries no script to move one", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const own = await renderStaticPages(site, {
+      renderShell: async ({ content }) => ({
+        shadow: SHADOW,
+        content: "<h1>Mine</h1>" + content,
+      }),
+    });
+    const about = byPath(own, "about/index.html").html;
+    assert.equal(about.indexOf("data-haxcms-page-title"), -1);
+    // the theme opens with its scripts and the page content follows its
+    // shadow root, as before
+    assert.notEqual(about.indexOf("theme-ready><script data-haxcms-ssr-"), -1);
+    assert.notEqual(about.indexOf("</template><h1>Mine</h1>"), -1);
   });
 });
 
@@ -2644,7 +2741,7 @@ test("a drawn theme whose h1 can't be copied gets the page title as light DOM", 
     });
     const about = byPath(pages, "about/index.html").html;
     const light = about.substring(
-      about.lastIndexOf("</template>"),
+      about.indexOf("<clean-one"),
       about.indexOf("</clean-one>"),
     );
     assert.equal(light.split("<h1").length - 1, 1);
@@ -2653,9 +2750,13 @@ test("a drawn theme whose h1 can't be copied gets the page title as light DOM", 
         light,
       ),
     );
+    // before the page content, with the script that moves it after it
     assert.ok(
-      light.indexOf("We publish things.</p>") <
-        light.indexOf("data-haxcms-page-title"),
+      light.indexOf("data-haxcms-page-title>") <
+        light.indexOf("We publish things.</p>"),
+    );
+    assert.ok(
+      light.indexOf("We publish things.</p>") < light.indexOf(PLACE_TAG),
     );
     // a page whose content has its own h1 gets no second one
     const own = await renderStaticPages(site, {
