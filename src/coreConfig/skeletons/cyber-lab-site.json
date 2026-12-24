@@ -11,14 +11,8 @@
     "useCaseTitle": "Cyber lab site",
     "useCaseDescription": "Hands-on cyber labs: skills and missions, each embedded in its page from the Cyber HAX Kit. The site carries no code of its own.",
     "useCaseImage": "@haxtheweb/haxcms-elements/lib/kit-screenshots/kit-cyber-lab-site-thumb.jpg",
-    "category": [
-      "Course"
-    ],
-    "tags": [
-      "cyber",
-      "labs",
-      "security"
-    ],
+    "category": ["Course"],
+    "tags": ["cyber", "labs", "security"],
     "attributes": []
   },
   "site": {
@@ -314,9 +308,7 @@
           "metadata": {
             "templateType": "page",
             "description": "The layout every cyber lab page uses: what you need, the lab, briefing and steps, hints, questions and reflection. Fill in your own lab.",
-            "tags": [
-              "cybersecurity"
-            ]
+            "tags": ["cybersecurity"]
           },
           "content": "<p>Say in one line what the student will do, the level, about how long it takes, and which lab to do first.</p>\n<h2>What you need</h2>\n<p>Keep the one line that fits, and delete the others.</p>\n<ul>\n  <li><strong>In the page.</strong> Everything is on the page. Nothing to install.</li>\n  <li><strong>A web tool in the page.</strong> The tool opens inside the page. Nothing to install.</li>\n  <li><strong>A program on your computer.</strong> You install a program, and the page links to it.</li>\n</ul>\n<ul>\n  <li>Write each thing a student needs, one per line, such as a program, an account or a kind of computer.</li>\n  <li>When a web browser is enough, say only that.</li>\n</ul>\n<h2>The lab</h2>\n<stop-note status=\"info\" title=\"How to open it (a program lab only)\">\n<div slot=\"message\"><p>Delete this note for a page or window lab. For a program lab, say how to install and open the program, and link to it. Never put the program in a frame.</p>\n<ol>\n  <li>Install the program, and link to where it comes from.</li>\n  <li>Download any file the lab uses.</li>\n  <li>Open the file in the program.</li>\n  <li>Come back here and answer in the lab below.</li>\n</ol></div>\n</stop-note>\n<p>Say in one line what to do in the lab below, then press <strong>Check my progress</strong>.</p>\n<stop-note status=\"info\" title=\"Add the lab here\">\n<div slot=\"message\"><p>Add the lab itself here: in the editor, an Iframe block with the lab runner address from the Kit (it holds the tool, the goals and Check my progress). Everything else on this page is yours to write.</p></div>\n</stop-note>\n<h2>Briefing and steps</h2>\n<a11y-collapse heading=\"About this lab\" heading-button>\n<p>Set the scene: what happened, and why it matters.</p>\n<h3>What you will practise</h3>\n<ul>\n  <li>Write a skill.</li>\n  <li>Write another skill.</li>\n</ul>\n</a11y-collapse>\n<a11y-collapse heading=\"Step by step\" heading-button>\n<ol>\n  <li>Write the first step.</li>\n  <li>Write the next step.</li>\n  <li>Say when to press Check my progress.</li>\n</ol>\n</a11y-collapse>\n<h2>Hints</h2>\n<p>Open one only when you are stuck. Each gives away a little more.</p>\n<a11y-collapse heading=\"Hint: a nudge\" heading-button>\n<p>Point at where to look.</p>\n</a11y-collapse>\n<a11y-collapse heading=\"Hint: the idea\" heading-button>\n<p>Explain the idea, without the answer.</p>\n</a11y-collapse>\n<h2>Check your understanding</h2>\n<stop-note status=\"info\" title=\"Practice check\">\n<div slot=\"message\"><p>These questions are for practice. The answers are in this page, so they are not hidden from anyone who looks; nothing here is graded.</p></div>\n</stop-note>\n<multiple-choice question=\"Write a practice question here.\" single-option randomize>\n<input type=\"checkbox\" value=\"The right answer\" data-correct=\"true\">\n<input type=\"checkbox\" value=\"A wrong answer a student might pick\">\n<div slot=\"feedbackIncorrect\"><p>Say what to look at again, without giving the answer away.</p></div>\n<div slot=\"feedbackCorrect\"><p>Say why it is right, and what comes next.</p></div>\n</multiple-choice>\n<h2>Look back</h2>\n<p>Write your answers in <a href=\"my-notebook\">My notebook</a>.</p>\n<ul>\n  <li>What did you find, and how do you know it is right?</li>\n  <li>What did you try that did not work, and what did it teach you?</li>\n  <li>Add a question about this lab, or delete this line.</li>\n  <li>What would you do differently next time?</li>\n</ul>\n<p>Your results are in <a href=\"my-progress\">My progress</a>.</p>\n"
         }
