@@ -157,6 +157,88 @@ async function nextUntilElement(elem, tagMatches) {
   };
 }
 
+// a paragraph with nothing in it, such as the blank lines Word puts at the top
+const EMPTY_PARAGRAPH = /^<p[^>]*>[ \t\r\n]*<\/p>$/i;
+
+/**
+ * The HTML of everything before `heading`, in document order, up to
+ * `wrapper`. Splitting a document at its headings starts at the first one, so
+ * what comes before it goes at the top of the first page: an import never
+ * drops content. Empty paragraphs are left out. Same rule as haxcms-php
+ * haxcmsImportContentBefore.
+ */
+function contentBefore(heading, wrapper) {
+  const levels = [];
+  let at = heading;
+  while (at && at !== wrapper && at.parentNode) {
+    const before = [];
+    for (const child of at.parentNode.childNodes) {
+      if (child === at) {
+        break;
+      }
+      if (child.tagName && !EMPTY_PARAGRAPH.test(child.toString())) {
+        before.push(htmlFromEl(child));
+      }
+    }
+    levels.unshift(before.join(""));
+    at = at.parentNode;
+  }
+  return levels.join("");
+}
+
+/**
+ * Add what follows the elements `heading` sits in to the last page made from
+ * it. A heading's siblings end where its container does, so with
+ * <header><h1>Title</h1></header><p>Body</p> the body is beside the header,
+ * not beside the heading. Stops at the next `stopTag` heading, keeping what
+ * its container holds before it. Nothing to do for a heading that is a direct
+ * child of `wrapper`.
+ */
+function addContentAfter(item, heading, stopTag, wrapper) {
+  let html = "";
+  let at = heading;
+  // the heading's own siblings reach another heading first: they were split
+  for (
+    let next = heading.nextElementSibling;
+    next;
+    next = next.nextElementSibling
+  ) {
+    if (next.tagName === stopTag) {
+      return;
+    }
+  }
+  at = at.parentNode;
+  while (at && at !== wrapper && at.parentNode) {
+    for (
+      let next = at.nextElementSibling;
+      next;
+      next = next.nextElementSibling
+    ) {
+      const stop =
+        next.tagName === stopTag
+          ? next
+          : next.querySelector(stopTag.toLowerCase());
+      if (stop) {
+        item.contents = joinContents(
+          item.contents,
+          html + (stop === next ? "" : contentBefore(stop, next)),
+        );
+        return;
+      }
+      html += htmlFromEl(next);
+    }
+    at = at.parentNode;
+  }
+  item.contents = joinContents(item.contents, html);
+}
+
+function joinContents(contents, added) {
+  if (added === "") {
+    return contents;
+  }
+  return contents === "<p></p>" ? added : contents + added;
+}
+
 function getFallbackContent(type) {
   switch (type) {
     case "portfolio":
@@ -405,7 +487,10 @@ async function importHtmlToItems(html, options) {
           rootOrder += 1;
           let tmp = await nextUntilElement(rootHeading, rootStopTags);
           let rootChildren = tmp.siblings;
-          let contents = "";
+          let contents =
+            items.length === 0
+              ? contentBefore(rootHeading, doc.querySelector("#import-wrapper"))
+              : "";
           let childHeading = null;
           for await (const rootChild of rootChildren) {
             if (childTagName && rootChild.tagName === childTagName) {
@@ -444,6 +529,12 @@ async function importHtmlToItems(html, options) {
               items.push(item2);
             }
           }
+          addContentAfter(
+            items[items.length - 1],
+            rootHeading,
+            rootTagName,
+            doc.querySelector("#import-wrapper"),
+          );
         }
       }
       break;
@@ -478,12 +569,21 @@ async function importHtmlToItems(html, options) {
           order += 1;
           let tmp = await nextUntilElement(rootHeading, rootStopTags);
           let rootChildren = tmp.siblings;
-          let contents = "";
+          let contents =
+            items.length === 0
+              ? contentBefore(rootHeading, doc.querySelector("#import-wrapper"))
+              : "";
           for await (const rootChild of rootChildren) {
             contents += htmlFromEl(rootChild);
           }
           item.contents = contents !== "" ? contents : getFallbackContent(type);
           items.push(item);
+          addContentAfter(
+            item,
+            rootHeading,
+            rootTagName,
+            doc.querySelector("#import-wrapper"),
+          );
         }
       }
       break;
@@ -511,5 +611,7 @@ module.exports = {
   processSinglePageContent,
   importSinglePage,
   nextUntilElement,
+  contentBefore,
+  addContentAfter,
   getFallbackContent,
 };

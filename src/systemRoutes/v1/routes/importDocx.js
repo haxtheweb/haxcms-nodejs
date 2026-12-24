@@ -8,6 +8,10 @@ const {
   processDocxHtml,
 } = require("../../../lib/convertUtils.js");
 const JSONOutlineSchemaItem = require("../../../lib/JSONOutlineSchemaItem.js");
+const {
+  contentBefore,
+  addContentAfter,
+} = require("../../../siteRoutes/v1/importUtils.js");
 // Security (SEC-ROUTE): client-safe exception text (no paths / stack internals)
 const { clientSafeErrorDetail } = require("../../../lib/clientErrorMessage.js");
 
@@ -149,7 +153,13 @@ async function importDocx(req, res) {
             rootOrder += 1;
             let tmp = await nextUntilElement(rootHeading, [rootTag]);
             let rootChildren = tmp.siblings;
-            let contents = "";
+            let contents =
+              items.length === 0
+                ? contentBefore(
+                    rootHeading,
+                    doc.querySelector("#docx-import-wrapper"),
+                  )
+                : "";
             let childHeading = null;
             for await (const child of rootChildren) {
               if (childTag && child.tagName === childTag) {
@@ -193,6 +203,12 @@ async function importDocx(req, res) {
                 items.push(item2);
               }
             }
+            addContentAfter(
+              items[items.length - 1],
+              rootHeading,
+              rootTag,
+              doc.querySelector("#docx-import-wrapper"),
+            );
           }
         }
         break;
@@ -225,13 +241,25 @@ async function importDocx(req, res) {
             order += 1;
             let tmp = await nextUntilElement(rootHeading, [rootTag]);
             let rootChildren = tmp.siblings;
-            let contents = "";
+            let contents =
+              items.length === 0
+                ? contentBefore(
+                    rootHeading,
+                    doc.querySelector("#docx-import-wrapper"),
+                  )
+                : "";
             for await (const child of rootChildren) {
               contents += htmlFromEl(child);
             }
             item.contents =
               contents !== "" ? contents : getFallbackContent(type);
             items.push(item);
+            addContentAfter(
+              item,
+              rootHeading,
+              rootTag,
+              doc.querySelector("#docx-import-wrapper"),
+            );
           }
         }
         break;

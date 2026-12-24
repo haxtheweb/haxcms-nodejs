@@ -17,6 +17,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
+const { isFallbackConfig } = require("./discoverConfigPath.js");
 
 // sha256 of JSON.stringify(parsed file), so line endings and indentation
 // don't matter, for each starter config.json released with a
@@ -73,9 +74,23 @@ function inMultisiteInstall(directory, sitesDirectory) {
   );
 }
 
+/**
+ * Whether the config a CLI run found says nothing about the site it is
+ * working on: the fallback folder's unedited starter file, with the working
+ * directory outside any multi-site install.
+ */
+function isUnsetForCli(configDirectory, directory, sitesDirectory) {
+  return (
+    isFallbackConfig &&
+    isStarterConfig(configDirectory) &&
+    !inMultisiteInstall(directory, sitesDirectory)
+  );
+}
+
 module.exports = {
   STARTER_CONFIG_DIGESTS,
   configDigest,
   isStarterConfig,
   inMultisiteInstall,
+  isUnsetForCli,
 };

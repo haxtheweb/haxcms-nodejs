@@ -228,6 +228,32 @@ describe("importDocx route", () => {
     assert.equal(items[1].parent, "parent-item");
   });
 
+  test("every part lands once, under its own chapter", async (t) => {
+    mockUserAuth(t);
+    const slugs = {
+      site: ["one", "one/part-one", "two", "two/part-two"],
+      branch: ["one", "two"],
+    };
+    for (const method of Object.keys(slugs)) {
+      const file = await makeDocxFile(t, [
+        "<w:p></w:p>",
+        wParagraph("Before any heading.", null),
+        wParagraph("One", "Heading1"),
+        wParagraph("Part one", "Heading2"),
+        wParagraph("Two", "Heading1"),
+        wParagraph("Part two", "Heading2"),
+      ]);
+      const res = stubRes();
+      await importDocx(docxReq(file, { method }), res);
+      const items = res.body.data.items;
+      assert.deepEqual(
+        items.map((item) => item.slug),
+        slugs[method],
+      );
+      assert.match(items[0].contents, /^<p>Before any heading\.<\/p>/);
+    }
+  });
+
   test("method=page answers a single page item, headings aside", async (t) => {
     mockUserAuth(t);
     const file = await makeDocxFile(t, [

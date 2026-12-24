@@ -17,9 +17,7 @@ const {
 const {
   discoverConfigPath,
   createdOnTheFly: configCreatedOnTheFly,
-  isFallbackConfig,
 } = require("./discoverConfigPath.js");
-const { isStarterConfig, inMultisiteInstall } = require("./starterConfig.js");
 const {
   applyManagedPolicy,
   getManagedFilePolicy,
@@ -1828,6 +1826,7 @@ class HAXCMSSite {
    */
   async gitCommit(msg = "Committed changes", op = "") {
     try {
+      const gitHistory = require("./gitHistory.js");
       // Security (SEC-EXEC): sanitize the commit message to a conservative
       // allowlist before it reaches git-interface, which string-splits the
       // command (git-interface/dist/index.js:26) and only escapes single
@@ -1867,13 +1866,24 @@ class HAXCMSSite {
       if (scope === "none") {
         await git.init();
       }
-      await git.add();
+      gitHistory.clearStaleIndexLock(this.siteDirectory);
       // a machine with no git identity (a fresh container, CI, a server
       // account) gets the same placeholder site creation uses, for this
       // commit only; without it every change after the first commit failed
       // quietly and never reached the site's history
       const gitIdentity = await this.gitFallbackIdentity(this.siteDirectory);
-      await git.commit(safeMsg, false, gitIdentity);
+      try {
+        await git.add();
+        await git.commit(safeMsg, false, gitIdentity);
+      } catch (e) {
+        // git also exits with an error when nothing changed; only changes
+        // left uncommitted mean the site's history was not recorded
+        if (await gitHistory.hasUncommittedChanges(this.siteDirectory)) {
+          gitHistory.recordFailure(this, e);
+        }
+        return true;
+      }
+      gitHistory.clearFailure(this);
       await pluginSystem.event(this, "git.after.commit", pluginCommit);
       // commit should execute the automatic push flag if it's on
       if (
@@ -6570,9 +6580,11 @@ class HAXCMSClass {
       this.isCLI() &&
       (configCreatedOnTheFly ||
         !fs.existsSync(path.join(this.configDirectory, "config.json")) ||
-        (isFallbackConfig &&
-          isStarterConfig(this.configDirectory) &&
-          !inMultisiteInstall(process.cwd(), this.sitesDirectory)))
+        require("./starterConfig.js").isUnsetForCli(
+          this.configDirectory,
+          process.cwd(),
+          this.sitesDirectory,
+        ))
     ) {
       this.config.deploymentProfile = "single-site";
     }
