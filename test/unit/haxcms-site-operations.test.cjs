@@ -2065,6 +2065,34 @@ test("service worker version follows content, not file size", async () => {
 // Security (SEC-SANITIZE): a malicious site title/description must not break the
 // managed JSON/XML files or inject keys/elements, and ordinary punctuation
 // must stay literal (no HTML entities in JSON / llms.txt).
+test("static shells name the site's language, which the front end translates into", async () => {
+  const site = await HAXCMS.createSite("unit-shell-language");
+  const htmlTag = (file) =>
+    fs
+      .readFileSync(path.join(site.siteDirectory, file), "utf8")
+      .match(/<html[^\n]*/)[0];
+  const settings = () => {
+    const meta = site.manifest.metadata.site;
+    meta.settings = meta.settings || {};
+    return meta.settings;
+  };
+  for (const [lang, expected] of [
+    ["fr", "fr"],
+    ["pt-BR", "pt-BR"],
+    // no setting: the default every site had
+    ["", "en-US"],
+    // Security (SEC-SANITIZE): a setting never closes the attribute
+    ['"><script>', "&quot;&gt;&lt;script&gt;"],
+  ]) {
+    settings().lang = lang;
+    await site.rebuildManagedFiles();
+    // index.html: Node, single sites and static builds; ghpages.html: Pages
+    for (const file of ["index.html", "ghpages.html"]) {
+      assert.equal(htmlTag(file), `<html lang="${expected}">`, file);
+    }
+  }
+});
+
 test("rebuildManagedFiles keeps manifest.json / package.json / imsmanifest.xml well-formed with a malicious title", async () => {
   const site = await HAXCMS.createSite("unit-twig-evil");
   site.manifest.title =
