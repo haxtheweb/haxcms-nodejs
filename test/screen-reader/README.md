@@ -17,7 +17,7 @@ sudo apt-get install -y orca at-spi2-core dbus-x11 xvfb openbox xdotool speech-d
 Then:
 
 ```bash
-npm run test:screen-reader                 # every task, about 7 minutes
+npm run test:screen-reader                 # every task, about 9 minutes
 npm run test:screen-reader -- add-page     # one task, and those it needs first
 npm run test:screen-reader -- read-site    # a published site, as a visitor hears it
 npm run test:screen-reader -- --check      # exit 1 on any finding
@@ -57,6 +57,7 @@ Then write the keys down in `tasks/`, add the file to `tasks/index.cjs`, and do 
 { to: "Filter Blocks" }                    // Tab until that is heard
 { to: "Create a new page", by: "Down" }    // or another key
 { visit: "_sites/srtest/welcome" }         // open an address, signed out
+{ reload: true }                           // leaving unsaved work behind
 ```
 
 - Match a few key words. Orca, NVDA and VoiceOver each word the rest their own way.

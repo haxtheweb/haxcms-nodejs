@@ -79,16 +79,22 @@ async function startSession({ webcomponents } = {}) {
 // { to: "Save" }          Tab until this is spoken. `by` another key to use
 //                         that instead, `max` presses (40 if not set)
 // { visit: "_sites/x" }   open that address, signed out
+// { reload: true }        reload, leaving unsaved work behind
 // {}                      just listen
 // Any of them can add `says` and `never` (see speech.cjs), `within` ms to
-// wait for what it `says`, and `why` for the report.
+// wait for what it `says`, and `why` for the report. `before` is called with
+// the session first, to change what the server will answer.
 async function doStep(session, step) {
   const { reader, chrome } = session;
   // the first step of a sitting also hears the page load
   if (!step.fromStart) reader.listen();
   let keys = 0;
   let reached = true;
-  if (step.visit) {
+  if (step.before) await step.before(session);
+  if (step.reload) {
+    await chrome.reload();
+    await reader.settle();
+  } else if (step.visit) {
     await chrome.visit(new URL(step.visit, `${session.runtime.baseUrl}/`).href);
     await reader.settle();
   } else if (step.press) {
@@ -138,6 +144,7 @@ async function doStep(session, step) {
 }
 
 function describe(step) {
+  if (step.reload) return "reload";
   if (step.visit) return `visit ${step.visit}`;
   if (step.press) return `press ${[].concat(step.press).join(", ")}`;
   if (step.to) return `${step.by || "Tab"} to "${step.to}"`;

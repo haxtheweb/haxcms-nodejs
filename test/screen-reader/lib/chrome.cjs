@@ -124,6 +124,25 @@ async function startChrome({ dir, desktop, url }) {
       await client.detach();
       await page.goto(url, { waitUntil: "domcontentloaded" });
     },
+    // answer requests to addresses matching `pattern` with a server error,
+    // until called with nothing
+    async refuse(pattern) {
+      page.removeAllListeners("request");
+      await page.setRequestInterception(!!pattern);
+      if (!pattern) return;
+      page.on("request", (request) =>
+        pattern.test(request.url())
+          ? request.respond({ status: 500, body: "" })
+          : request.continue(),
+      );
+    },
+    // reload as after a crash: work that wasn't saved doesn't stop it
+    async reload() {
+      const leave = (dialog) => dialog.accept();
+      page.on("dialog", leave);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      page.off("dialog", leave);
+    },
     screenshot: (file) => page.screenshot({ path: file }).catch(() => {}),
     stop: () => browser.close().catch(() => {}),
   };

@@ -11,8 +11,10 @@
 
 module.exports = [
   require("./sign-in.cjs"),
+  require("./sites-fail.cjs"),
   require("./open-site.cjs"),
   require("./add-page.cjs"),
   require("./add-image.cjs"),
+  require("./restore-edits.cjs"),
   require("./read-site.cjs"),
 ];

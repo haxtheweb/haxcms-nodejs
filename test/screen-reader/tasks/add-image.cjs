@@ -14,13 +14,16 @@ module.exports = {
   needs: "add-page",
   steps: [
     {
-      to: "Blocks region",
-      by: "ctrl+shift+4",
-      max: 2,
-      why: "a new page opens on Blocks or on another panel, and this shortcut closes Blocks when it is already open",
+      press: "ctrl+shift+4",
+      says: ["Blocks region"],
+      why: "goes to Blocks, also when the new page already opened it",
     },
     { to: "Filter Blocks", max: 10 },
-    { type: "enhanced" },
+    {
+      type: "enhanced",
+      says: ["Blocks shown"],
+      why: "says how many are left",
+    },
     { to: "Enhanced image", max: 15 },
     {
       press: "Return",
