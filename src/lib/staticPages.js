@@ -1678,6 +1678,22 @@ async function renderStaticPages(site, options = {}) {
   const pluginRegistryTag = pluginFiles.hasRegistry
     ? staticPlugins.registryMeta(basePath, domain !== "")
     : "";
+  // the front end draws a page's content itself on every page change, so what plugins do to content, and the notices,
+  // are also written as files of their own, named in every page (haxtheweb/issues#3518, spec/07 8.3)
+  const writesContent =
+    pluginPlan.liveOnly.length > 0 || (await pluginRender.changesContent(site));
+  site.staticPageContentAddress = writesContent
+    ? staticPlugins.PAGE_CONTENT_FILE
+    : "";
+  const noticed = (content, pagePath) =>
+    pluginPlan.liveOnly.length
+      ? staticPlugins.withLiveOnlyNotices(
+          content,
+          pluginPlan,
+          liveBase !== "" ? liveBase + pagePath : "",
+          settings.lang,
+        )
+      : content;
   const liveBase = isAbsoluteHttpUrl(options.liveUrl)
     ? trimTrailingSlashes(options.liveUrl) + "/"
     : "";
@@ -1727,14 +1743,7 @@ async function renderStaticPages(site, options = {}) {
     if (rendered) {
       content = rendered.content;
     }
-    if (pluginPlan.liveOnly.length) {
-      content = staticPlugins.withLiveOnlyNotices(
-        content,
-        pluginPlan,
-        liveBase !== "" ? liveBase + pagePath : "",
-        settings.lang,
-      );
-    }
+    content = noticed(content, pagePath);
     const shell = item ? await drawShell(item, content) : null;
     if (shell !== null) {
       const pageContent = shell.content !== null ? shell.content : content;
@@ -1869,6 +1878,31 @@ async function renderStaticPages(site, options = {}) {
         pages.push(variants[v]);
       }
     }
+  }
+  if (writesContent) {
+    for (const item of site.manifest.items) {
+      const file = staticPlugins.pageContentFile(item);
+      if (
+        file === "" ||
+        !isItemPublished(item) ||
+        regionIds.has(String(item.id))
+      ) {
+        continue;
+      }
+      let content = "";
+      try {
+        content = (await site.getPageContent(item)) || "";
+      } catch {
+        content = "";
+      }
+      content = await pluginRender.renderContent(site, {
+        item,
+        content,
+        mode: "publish",
+      });
+      pages.push({ path: file, html: noticed(content, item.slug || "") });
+    }
+    site.staticPageContentAddress = "";
   }
   // the search page the search_site form opens: a page at the front end's
   // search route, so the address answers 200 and the front end shows results

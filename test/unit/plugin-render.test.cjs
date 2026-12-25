@@ -214,6 +214,10 @@ test("with no plugin enabled, static output is exactly what core builds", async 
   // core's own shell carries its built-in GA loader; the plugin's has the measurement id baked in
   assert.equal(terms.html.indexOf('var id="G-'), -1);
   assert.equal(terms.html.indexOf("vocab-term"), -1);
+  // and the front end reads the page's own file (haxtheweb/issues#3518)
+  assert.equal(await pluginRender.changesContent(site), false);
+  assert.doesNotMatch(terms.html, /hax-plugin-content/);
+  assert.ok(!pages.some((p) => p.path.includes("page-content/")));
 });
 
 test("static publish runs the site's render hooks: google-analytics and glossary", async () => {
@@ -226,6 +230,11 @@ test("static publish runs the site's render hooks: google-analytics and glossary
     { user: admin },
   );
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(
+    await pluginRender.changesContent(site),
+    false,
+    "google-analytics adds to the head, not to a page's content",
+  );
   r = await pluginSystem.enable(site, "glossary", { user: admin });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const h = await pluginSystem.host(site, { user: admin });
@@ -251,6 +260,40 @@ test("static publish runs the site's render hooks: google-analytics and glossary
       '<vocab-term term="HTML" information="The language of web pages" popover-mode>HTML</vocab-term>',
     ).length - 1,
     1,
+  );
+});
+
+// haxtheweb/issues#3518: the front end draws a page's content itself on every page change
+test("what a plugin does to content is where the front end reads it", async () => {
+  assert.equal(await pluginRender.changesContent(site), true);
+  const item = site.manifest.items.find((one) => one.slug === "terms");
+  const marked = /<vocab-term term="HTML"/;
+  const drawn = await pluginRender.renderContent(site, {
+    item,
+    content: "<p>HTML rocks.</p>",
+    mode: "dynamic",
+  });
+  assert.match(drawn, marked);
+  assert.doesNotMatch(drawn, /hax-consent-gate|<html/, "the content alone");
+  // the served page names the route, and preloads it instead of the file
+  const served = await site.getSiteMetadata(item, null, "", "", "dynamic");
+  assert.match(
+    served,
+    /<meta name="hax-plugin-content" content="x\/api\/v1\/plugins\/content\.html\?page=\{id\}">/,
+  );
+  assert.ok(
+    served.includes(
+      `href="./x/api/v1/plugins/content.html?page=${item.id}" as="fetch"`,
+    ),
+  );
+  // a static copy has the same content as a file, and names it the same way
+  const pages = await renderStaticPages(site);
+  const file = `files/haxcms-managed/page-content/${item.id}.html`;
+  assert.match(byPath(pages, file).html, marked);
+  const page = byPath(pages, "terms/index.html").html;
+  assert.match(
+    page,
+    /<meta name="hax-plugin-content" content="files\/haxcms-managed\/page-content\/\{id\}\.html">/,
   );
 });
 

@@ -54,6 +54,7 @@ const siteOpenapi = require("../../src/siteRoutes/discovery/openapi.js");
 const {
   mountPluginRoutes,
   PLATFORM_ROUTES,
+  SITE_PLATFORM_ROUTES,
   SYSTEM_PLATFORM_ROUTES,
 } = require("../../src/lib/plugins/pluginRoutes.js");
 
@@ -288,7 +289,7 @@ describe("OpenAPI contract: plugin platform routes vs both specs", () => {
   const routesOf = (base) =>
     base === SYSTEM_PLUGINS_BASE
       ? PLATFORM_ROUTES.concat(SYSTEM_PLATFORM_ROUTES)
-      : PLATFORM_ROUTES;
+      : PLATFORM_ROUTES.concat(SITE_PLATFORM_ROUTES);
   const listed = (base) =>
     routesOf(base)
       .map((r) => r.method + " " + base + r.path)
