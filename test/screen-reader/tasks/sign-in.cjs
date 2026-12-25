@@ -22,6 +22,8 @@ module.exports = {
       says: ["Invalid Username or Password", /username (entry|edit)/i],
       why: "the error puts focus back in Username, and says so",
     },
+    // round the dialog and back, so what follows doesn't hang on the above
+    { to: /username (entry|edit)/i, max: 6 },
     { type: E2E_USER_NAME },
     { press: "Return", says: ["Password"] },
     { type: () => E2E_USER_PASSWORD, as: "the password" },
