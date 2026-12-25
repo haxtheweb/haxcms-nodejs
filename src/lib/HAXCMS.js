@@ -4838,6 +4838,11 @@ class HAXCMSSite {
         pluginRegistry +=
           '\n  <meta name="hax-plugin-webmcp" content="x/api/v1/plugins/webmcp.json">';
       }
+      // what the plugins' blocks track (spec/07 8.3), so they count toward learner progress
+      if (Object.keys((fe && fe.xapi) || {}).length) {
+        pluginRegistry +=
+          '\n  <meta name="hax-plugin-xapi" content="x/api/v1/plugins/xapi.json">';
+      }
     }
     let metadata = `<meta charset="utf-8" />
   ${preconnect}

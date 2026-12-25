@@ -15,6 +15,7 @@ const EMPTY = Object.freeze({
   merlin: [],
   admin: [],
   webmcp: [],
+  xapi: {},
 });
 
 /**

@@ -1675,9 +1675,13 @@ async function renderStaticPages(site, options = {}) {
   // files; blocks of the rest become a notice that they need the live site
   const pluginPlan = await staticPlugins.staticPluginPlan(site);
   const pluginFiles = staticPlugins.staticPluginFiles(pluginPlan);
-  const pluginRegistryTag = pluginFiles.hasRegistry
-    ? staticPlugins.registryMeta(basePath, domain !== "")
-    : "";
+  const pluginRegistryTag =
+    (pluginFiles.hasRegistry
+      ? staticPlugins.registryMeta(basePath, domain !== "")
+      : "") +
+    (pluginFiles.hasXapi
+      ? staticPlugins.xapiMeta(basePath, domain !== "")
+      : "");
   // the front end draws a page's content itself on every page change, so what plugins do to content, and the notices,
   // are also written as files of their own, named in every page (haxtheweb/issues#3518, spec/07 8.3)
   const writesContent =
