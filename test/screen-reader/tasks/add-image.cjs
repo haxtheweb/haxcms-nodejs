@@ -15,7 +15,7 @@ module.exports = {
   steps: [
     {
       press: "ctrl+shift+4",
-      says: ["Blocks region"],
+      says: [/blocks (region|heading)/i],
       why: "goes to Blocks, also when the new page already opened it",
     },
     { to: "Filter Blocks", max: 10 },

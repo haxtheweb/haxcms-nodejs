@@ -216,6 +216,10 @@ async function startChrome({ dir, desktop }) {
       page.on("dialog", leave);
       await page.reload({ waitUntil: "domcontentloaded" });
       page.off("dialog", leave);
+      // the shortcuts are there once the page has started up
+      await page
+        .waitForNetworkIdle({ idleTime: 1500, timeout: 20000 })
+        .catch(() => {});
       // on Windows closing that dialog can put another window in front
       await page.bringToFront();
     },
