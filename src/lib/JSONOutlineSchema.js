@@ -21,7 +21,15 @@ class JSONOutlineSchema {
    * Establish defaults
    */
   constructor() {
-    this.file = null;
+    // Security (SEC-ROUTE): where the file is on the server is for this process
+    // only. Not enumerable, so no answer or saved file ever holds it, whichever
+    // route sends the outline (haxcms-php: jsonSerialize).
+    Object.defineProperty(this, "file", {
+      value: null,
+      writable: true,
+      enumerable: false,
+      configurable: false,
+    });
     this.id = uuidv4();
     this.title = "New site";
     this.author = "";
@@ -266,22 +274,16 @@ class JSONOutlineSchema {
       JSONOutlineSchema.normalizeItemValues(item),
     );
     this.metadata = JSONOutlineSchema.normalizeSiteMetadata(this.metadata);
-    let schema = this;
-    let file = schema["file"];
-    // delete so it doesn't show up in the site.json file
-    delete schema["file"];
+    const file = this.file;
     let output;
     let encodeError = null;
     try {
       // the canonical pretty JSON haxcms-php writes too (canonicalFormat.js,
       // haxtheweb/issues#3394); still throws for what JSON cannot hold
-      output = canonicalFormat.prettyJson(schema);
+      output = canonicalFormat.prettyJson(this);
     } catch (e) {
       // e.g. a circular structure or a BigInt somewhere in the outline
       encodeError = e;
-    } finally {
-      // reassign so we don't lose it in the transaction, even when it fails
-      this.file = file;
     }
     // Invariant: an outline that cannot be encoded is an error, never a
     // silent no-op: save() throws and site.json is left as it was. Mirrors

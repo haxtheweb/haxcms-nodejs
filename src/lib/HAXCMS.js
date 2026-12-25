@@ -4803,11 +4803,19 @@ class HAXCMSSite {
     // 8.3); only when it lists something and the page is served, since a static copy has no API to answer it
     let pluginRegistry = "";
     if (mode === "dynamic") {
-      const { frontEndFor } = require("./plugins/pluginFrontEnd.js");
+      const {
+        frontEndFor,
+        publicTools,
+      } = require("./plugins/pluginFrontEnd.js");
       const fe = await frontEndFor(HAXCMS, undefined, this);
       if (fe && fe.registry && Object.keys(fe.registry).length) {
         pluginRegistry =
           '\n  <meta name="hax-plugin-registry" content="x/api/v1/plugins/elements.json">';
+      }
+      // the plugins' WebMCP tools for anyone (spec/07 7.3), registered next to core's
+      if (publicTools(fe, this).length) {
+        pluginRegistry +=
+          '\n  <meta name="hax-plugin-webmcp" content="x/api/v1/plugins/webmcp.json">';
       }
     }
     let metadata = `<meta charset="utf-8" />

@@ -15,12 +15,12 @@
   "coverageAnalysis": "perTest",
   "mutate": [
     "src/siteRoutes/v1/routes/saveOutline.js",
-    "src/lib/JSONOutlineSchema.js:259-582",
+    "src/lib/JSONOutlineSchema.js:267-584",
     "src/lib/JSONOutlineSchemaItem.js:44-89",
     "src/lib/outlineIndex.js",
     "src/lib/HAXCMS.js:3550-3565",
-    "src/lib/HAXCMS.js:5471-5570",
-    "src/lib/HAXCMS.js:5588-5663"
+    "src/lib/HAXCMS.js:5479-5578",
+    "src/lib/HAXCMS.js:5596-5671"
   ],
   "ignorePatterns": [
     "/*",

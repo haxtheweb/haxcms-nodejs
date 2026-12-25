@@ -14,6 +14,7 @@ const EMPTY = Object.freeze({
   stax: [],
   merlin: [],
   admin: [],
+  webmcp: [],
 });
 
 /**
@@ -100,6 +101,23 @@ async function frontEndFor(HAXCMS, req, site, opts = {}) {
 }
 
 /**
+ * The tools an agent in anyone's tab may use (spec/07 7.3): tier 0 of what frontEndFor gives. A private site offers
+ * none, as core registers none there.
+ */
+function publicTools(fe, site) {
+  const settings =
+    site &&
+    site.manifest &&
+    site.manifest.metadata &&
+    site.manifest.metadata.site &&
+    site.manifest.metadata.site.settings;
+  if (!site || (settings && settings.private)) {
+    return [];
+  }
+  return (fe.webmcp || []).filter((tool) => tool.tier === 0);
+}
+
+/**
  * Core's appstore payload with the plugins' blocks, apps and stax added after core's own (spec/07 8.3). Plugin
  * blocks go through the same enabledBlocks filter as core's.
  */
@@ -124,5 +142,6 @@ module.exports = {
   baseUrl,
   frontEndFor,
   mergeAppStore,
+  publicTools,
   EMPTY,
 };

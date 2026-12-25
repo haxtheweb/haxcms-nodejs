@@ -1732,6 +1732,7 @@ async function renderStaticPages(site, options = {}) {
         content,
         pluginPlan,
         liveBase !== "" ? liveBase + pagePath : "",
+        settings.lang,
       );
     }
     const shell = item ? await drawShell(item, content) : null;

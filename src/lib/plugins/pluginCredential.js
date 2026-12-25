@@ -71,7 +71,7 @@ function apiPathOf(url, sitesDirectory) {
  * under plugins/<id>/ (enable, settings, assets), or null for a core route. */
 function pluginOperationOf(h, method, path, match) {
   const m = /^\/(system|x)\/api\/v1\/plugins\/([^/]+)(\/.*)?$/i.exec(path);
-  // contributions, elements.json and openapi.* are core's own, not plugin ids (spec/05)
+  // contributions, elements.json, webmcp.json and openapi.* are core's own, not plugin ids (spec/05)
   if (!m || /^contributions$|\./i.test(m[2])) {
     return null;
   }
