@@ -1,7 +1,7 @@
 "use strict";
 
 // What the screen reader said, and whether it was the right thing. Nothing
-// here knows which screen reader it was, except parseOrcaSpeech.
+// here knows which screen reader it was, except the parts that read its words.
 
 // Orca writes every phrase to its debug file as
 //   SPEECH OUTPUT: 'Page title entry.' {...voice...}
@@ -18,6 +18,37 @@ function parseOrcaSpeech(log) {
     if (said) phrases.push(said);
   }
   return phrases;
+}
+
+// NVDA sends one JSON message a line. A chunk off the network can hold
+// several, or part of one.
+function createLineReader(onMessage) {
+  let rest = "";
+  return (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop();
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      let message = null;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        continue; // not for us
+      }
+      onMessage(message);
+    }
+  };
+}
+
+// The words in a speak message. Its sequence also holds commands (pitch,
+// language), which are arrays.
+function nvdaPhrase(message) {
+  if (!message || message.type !== "speak") return "";
+  return (message.sequence || [])
+    .filter((part) => typeof part === "string")
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 // A phrase to look for is text (any case) or a RegExp. Match a few key words,
@@ -44,4 +75,11 @@ function countWords(phrases) {
     .filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
-module.exports = { parseOrcaSpeech, heard, check, countWords };
+module.exports = {
+  parseOrcaSpeech,
+  createLineReader,
+  nvdaPhrase,
+  heard,
+  check,
+  countWords,
+};

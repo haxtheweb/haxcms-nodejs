@@ -1,5 +1,5 @@
 name: screen-reader
-# Orca does everyday HAXcms tasks by keyboard and reports what was spoken
+# Orca and NVDA do everyday HAXcms tasks by keyboard and report what was spoken
 # (haxtheweb/issues#3562, test/screen-reader/README.md). Report only: findings
 # go in the job summary. It fails only when it can't run at all.
 on:
@@ -69,11 +69,95 @@ jobs:
         run: |
           [ -f test/screen-reader/results/report.md ] && cat test/screen-reader/results/report.md >> "$GITHUB_STEP_SUMMARY"
           exit 0
+      - name: What was heard
+        if: always()
+        run: |
+          [ -f test/screen-reader/results/transcript.md ] && cat test/screen-reader/results/transcript.md
+          exit 0
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: screen-reader-results
+          path: test/screen-reader/results/
+          if-no-files-found: ignore
+          retention-days: 90
+  nvda:
+    name: NVDA and Chrome
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'screen-reader')
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      # NVDA through Guidepup, which is not a dependency of HAXcms
+      GUIDEPUP_DIR: ${{ github.workspace }}/../guidepup
+      PUPPETEER_EXECUTABLE_PATH: C:\Program Files\Google\Chrome\Application\chrome.exe
+    steps:
+      - name: Keep line endings as they are in git
+        run: git config --global core.autocrlf false
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout webcomponents
+        if: ${{ inputs.webcomponents }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: haxtheweb/webcomponents
+          ref: ${{ inputs.webcomponents }}
+          path: .webcomponents
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install
+        run: yarn install --frozen-lockfile
+      - name: Install webcomponents
+        if: ${{ inputs.webcomponents }}
+        run: yarn install --frozen-lockfile --ignore-scripts
+        working-directory: .webcomponents
+      - name: Install NVDA
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$GUIDEPUP_DIR" && cd "$GUIDEPUP_DIR"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @guidepup/guidepup@0.40.0 @guidepup/setup@0.29.3
+          npx --no-install guidepup install nvda
+      - name: A desktop the size of the one Orca gets
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          # the runner's own console must not take the keyboard
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Do the tasks
+        env:
+          HAXCMS_WEBCOMPONENTS_ROOT: ${{ inputs.webcomponents && format('{0}/.webcomponents', github.workspace) || '' }}
+        run: |
+          if [ -n "$HAXCMS_WEBCOMPONENTS_ROOT" ]; then
+            node test/screen-reader/run.cjs --webcomponents "$HAXCMS_WEBCOMPONENTS_ROOT"
+          else
+            node test/screen-reader/run.cjs
+          fi
+      - name: Job summary
+        if: always()
+        run: |
+          [ -f test/screen-reader/results/report.md ] && cat test/screen-reader/results/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+      - name: What was heard
+        if: always()
+        run: |
+          [ -f test/screen-reader/results/transcript.md ] && cat test/screen-reader/results/transcript.md
+          exit 0
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: screen-reader-results-nvda
           path: test/screen-reader/results/
           if-no-files-found: ignore
           retention-days: 90

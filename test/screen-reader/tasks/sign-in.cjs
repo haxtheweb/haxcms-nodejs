@@ -17,12 +17,13 @@ module.exports = {
     { type: E2E_USER_NAME },
     { press: "Return", says: ["Password"] },
     { type: "not-the-password" },
-    { press: "Return", says: ["Invalid Username or Password"] },
     {
-      to: "Username",
-      max: 6,
-      why: "the error puts focus back in Username without saying so",
+      press: "Return",
+      says: ["Invalid Username or Password", /username (entry|edit)/i],
+      why: "the error puts focus back in Username, and says so",
     },
+    // round the dialog and back, so what follows doesn't hang on the above
+    { to: /username (entry|edit)/i, max: 6 },
     { type: E2E_USER_NAME },
     { press: "Return", says: ["Password"] },
     { type: () => E2E_USER_PASSWORD, as: "the password" },
@@ -33,6 +34,10 @@ module.exports = {
       never: ["Failed to load", "No Kits available", "OpenDocument"],
       why: "a welcome, not every card and file type on the page",
     },
-    { press: "Escape", says: ["main content"], why: "closes the tour" },
+    {
+      press: "Escape",
+      says: [/main (content|landmark)/i],
+      why: "closes the tour",
+    },
   ],
 };

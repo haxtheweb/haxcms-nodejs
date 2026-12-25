@@ -14,13 +14,16 @@ module.exports = {
   needs: "add-page",
   steps: [
     {
-      to: "Blocks region",
-      by: "ctrl+shift+4",
-      max: 2,
-      why: "a new page opens on Blocks or on another panel, and this shortcut closes Blocks when it is already open",
+      press: "ctrl+shift+4",
+      says: [/blocks (region|heading)/i],
+      why: "goes to Blocks, also when the new page already opened it",
     },
     { to: "Filter Blocks", max: 10 },
-    { type: "enhanced" },
+    {
+      type: "enhanced",
+      says: ["Blocks shown"],
+      why: "says how many are left",
+    },
     { to: "Enhanced image", max: 15 },
     {
       press: "Return",
@@ -30,11 +33,11 @@ module.exports = {
     },
     {
       press: "ctrl+shift+5",
-      says: ["Enhanced image region"],
+      says: [/enhanced image (region|heading)/i],
       never: FORM,
       why: "names the panel, and doesn't read out the settings form",
     },
-    { to: "Alternative text entry", max: 15 },
+    { to: /alternative text (entry|edit)/i, max: 15 },
     { type: ALT },
     { press: "Tab" },
     { press: "ctrl+shift+s", within: 30000, says: ["Page saved"] },

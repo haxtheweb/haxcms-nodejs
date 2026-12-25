@@ -12,7 +12,7 @@ module.exports = {
     {
       press: "Return",
       within: 45000,
-      says: [`Welcome to ${SITE}`, "Filter commands"],
+      says: [`Welcome to ${SITE}`, "Getting started"],
     },
   ],
 };

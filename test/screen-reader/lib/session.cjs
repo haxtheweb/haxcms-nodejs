@@ -1,6 +1,6 @@
 "use strict";
 
-// One sitting: a throwaway HAXcms, the desktop, Chrome and Orca together, and
+// One sitting: a throwaway HAXcms, the desktop, Chrome and a screen reader together, and
 // how a single step is carried out.
 
 const fs = require("fs-extra");
@@ -22,6 +22,26 @@ function useWebcomponents(checkout) {
   process.env.CHOKIDAR_INTERVAL = "3600000";
 }
 
+// A plain announcement must be heard before HAX is blamed for a missing one.
+// A desktop, browser or screen reader that isn't set up right can lose them
+// all while keys, focus and names work as they should.
+async function checkHearing(reader, chrome) {
+  await reader.settle();
+  for (let n = 1; n <= 5; n++) {
+    const words = `hearing check ${n}`;
+    reader.listen();
+    await chrome.announce(words);
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      if (heard(reader.spoken(), words)) return;
+      await wait(250);
+    }
+  }
+  throw new Error(
+    `${reader.name} does not pass on a plain live region here, so nothing it leaves out would say anything about HAX`,
+  );
+}
+
 async function startSession({ webcomponents } = {}) {
   if (webcomponents) useWebcomponents(webcomponents);
   const {
@@ -29,9 +49,12 @@ async function startSession({ webcomponents } = {}) {
     teardownE2ERuntime,
     createSiteViaApi,
   } = require("../../e2e/helpers/index.cjs");
-  const { startDesktop } = require("./desktop.cjs");
+  const windows = process.platform === "win32";
+  const { startDesktop } = require(windows ? "./windows.cjs" : "./desktop.cjs");
   const { startChrome } = require("./chrome.cjs");
-  const { createOrca } = require("./orca.cjs");
+  const createReader = windows
+    ? require("./nvda.cjs").createNvda
+    : require("./orca.cjs").createOrca;
 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "haxcms-sr-"));
   const running = [() => fs.remove(dir)];
@@ -52,13 +75,14 @@ async function startSession({ webcomponents } = {}) {
     if (created.status !== 200) {
       throw new Error(`Could not make the test site: ${created.status}`);
     }
-    const reader = createOrca(desktop);
-    const chrome = await startChrome({
-      dir,
-      desktop,
-      url: `${runtime.baseUrl}/`,
-    });
+    const reader = await createReader(desktop);
+    if (reader.stop) running.push(reader.stop);
+    const chrome = await startChrome({ dir, desktop });
     running.push(chrome.stop);
+    await checkHearing(reader, chrome);
+    reader.listen();
+    await chrome.takeLive();
+    await chrome.open(`${runtime.baseUrl}/`);
     return {
       reader,
       chrome,
@@ -79,16 +103,23 @@ async function startSession({ webcomponents } = {}) {
 // { to: "Save" }          Tab until this is spoken. `by` another key to use
 //                         that instead, `max` presses (40 if not set)
 // { visit: "_sites/x" }   open that address, signed out
+// { reload: true }        reload, leaving unsaved work behind
 // {}                      just listen
 // Any of them can add `says` and `never` (see speech.cjs), `within` ms to
-// wait for what it `says`, and `why` for the report.
+// wait for what it `says`, and `why` for the report. `before` is called with
+// the session first, to change what the server will answer.
 async function doStep(session, step) {
   const { reader, chrome } = session;
   // the first step of a sitting also hears the page load
   if (!step.fromStart) reader.listen();
   let keys = 0;
   let reached = true;
-  if (step.visit) {
+  await chrome.watch();
+  if (step.before) await step.before(session);
+  if (step.reload) {
+    await chrome.reload();
+    await reader.settle();
+  } else if (step.visit) {
     await chrome.visit(new URL(step.visit, `${session.runtime.baseUrl}/`).href);
     await reader.settle();
   } else if (step.press) {
@@ -133,11 +164,12 @@ async function doStep(session, step) {
     words: countWords(spoken),
     ...check(spoken, step),
     focus: await chrome.focus(),
-    live: chrome.takeLive(),
+    live: await chrome.takeLive(),
   };
 }
 
 function describe(step) {
+  if (step.reload) return "reload";
   if (step.visit) return `visit ${step.visit}`;
   if (step.press) return `press ${[].concat(step.press).join(", ")}`;
   if (step.to) return `${step.by || "Tab"} to "${step.to}"`;
