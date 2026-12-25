@@ -4780,10 +4780,31 @@ class HAXCMSSite {
     // JavaScript. Site-relative (never the CDN base) to match the builder.
     let pageDataPreload = "";
     const pageLocation = getPreloadablePageLocation(page);
+    // where the page's content is as the plugins leave it, when one that is on changes content (haxcms-plugins
+    // spec/07 8.3): the server's route, or the file a static copy says it writes (staticPages.js)
+    const {
+      changesContent,
+      PAGE_CONTENT_ADDRESS,
+      PAGE_CONTENT_META,
+    } = require("./plugins/pluginRender.js");
+    const contentAddress =
+      mode === "dynamic"
+        ? (await changesContent(this))
+          ? PAGE_CONTENT_ADDRESS
+          : ""
+        : this.staticPageContentAddress || "";
+    const contentMeta =
+      contentAddress !== ""
+        ? `\n  <meta name="${PAGE_CONTENT_META}" content="${contentAddress}">`
+        : "";
     if (pageLocation !== "") {
       pageDataPreload =
         '\n  <link rel="preload" href="./' +
-        escapeHtml(pageLocation) +
+        escapeHtml(
+          contentAddress !== ""
+            ? contentAddress.replace("{id}", () => encodeURIComponent(page.id))
+            : pageLocation,
+        ) +
         '" as="fetch" crossorigin="anonymous" fetchpriority="high" />';
     }
     // DDD sets body text in Roboto, which @haxtheweb/d-d-d ships under
@@ -4822,7 +4843,7 @@ class HAXCMSSite {
   ${preconnect}
   <link rel="preload" href="${base}build.js" as="script" />
   <link rel="preload" href="${base}build-haxcms.js" as="script" />
-  <link rel="preload" href="${base}wc-registry.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />${pluginRegistry}
+  <link rel="preload" href="${base}wc-registry.json" as="fetch" crossorigin="anonymous" fetchpriority="high" />${pluginRegistry}${contentMeta}
 ${shellModulepreload}
 ${themePreload}${contentPreload}${pageDataPreload}
 ${bootImportsMarkup(base, themePath)}

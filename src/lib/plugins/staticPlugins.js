@@ -33,6 +33,8 @@ const NOTICE = require("../shared/live-only-notice.json");
 
 const MANAGED_DIR = "files/haxcms-managed/plugins";
 const REGISTRY_FILE = MANAGED_DIR + "/registry.json";
+// a page's content as the plugins and the notices leave it, {id} the page's id
+const PAGE_CONTENT_FILE = "files/haxcms-managed/page-content/{id}.html";
 const TEXT_EXT = /\.(m?js|css|json|map|svg|html|txt|md)$/i;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_FILES = 200;
@@ -340,6 +342,17 @@ function registryMeta(basePath, known) {
 }
 
 /**
+ * The file a static copy writes a page's drawn content to, or "" for an id
+ * that is no plain file name (its page is then drawn from its own file).
+ */
+function pageContentFile(item) {
+  const id = item && item.id ? String(item.id) : "";
+  return /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(id)
+    ? PAGE_CONTENT_FILE.replace("{id}", id)
+    : "";
+}
+
+/**
  * What a publish should tell the author first (haxtheweb/issues#3513):
  * { carried: [ids], liveOnly: [{ id, title, pages: [slugs] }] }, and
  * metadata, [{ id, version, assetsHash }]: what the copy's own site.json says
@@ -367,4 +380,6 @@ module.exports = {
   withLiveOnlyNotices,
   liveOnlyNotice,
   registryMeta,
+  pageContentFile,
+  PAGE_CONTENT_FILE,
 };

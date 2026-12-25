@@ -112,6 +112,33 @@ appModule.serverReady
     out.cspHasNonce = nonce !== "";
     out.loaderNonced =
       nonce !== "" && loaderTag.indexOf('nonce="' + nonce + '"') !== -1;
+    // a page's content as the plugins leave it (haxtheweb/issues#3518)
+    const contentUrl =
+      "/_sites/" + SITE + "/x/api/v1/plugins/content.html?page=";
+    await pluginSystem.enable(site, "glossary", { user: admin });
+    const h = await pluginSystem.host(site, { user: admin });
+    await h.call("glossaryCreate", {
+      body: { term: "zebra", definition: "A striped animal" },
+    });
+    await pluginSystem.settle(h);
+    const file = path.join(site.siteDirectory, first.location);
+    require("node:fs").writeFileSync(file, "<p>A zebra.</p>");
+    const drawn = await request(port, "GET", contentUrl + first.id);
+    out.content = {
+      status: drawn.status,
+      type: drawn.headers["content-type"],
+      robots: drawn.headers["x-robots-tag"],
+      text: drawn.text,
+    };
+    out.contentUnknown = (
+      await request(port, "GET", contentUrl + "nope")
+    ).status;
+    const again = await HAXCMS.loadSite(SITE);
+    again.manifest.items[0].metadata.published = false;
+    await again.manifest.save();
+    out.contentUnpublished = (
+      await request(port, "GET", contentUrl + first.id)
+    ).status;
     process.stdout.write("RESULT " + JSON.stringify(out) + "\n");
   })
   .catch(function (e) {

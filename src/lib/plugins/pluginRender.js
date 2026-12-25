@@ -117,6 +117,82 @@ function splice(html, c) {
   return out;
 }
 
+/** The render context a page's stages start with (spec/06). */
+function contextFor(site, item, content, mode) {
+  const m = site.manifest;
+  const meta = m.metadata || {};
+  return {
+    site: {
+      id: m.id || null,
+      name: (meta.site && meta.site.name) || site.name || null,
+    },
+    page: pageRecord(item),
+    theme: themeOf(site),
+    mode,
+    cacheable: true,
+    head: [],
+    content: typeof content === "string" ? content : "",
+    body: { start: [], end: [] },
+    html: null,
+  };
+}
+
+// the stages that may change a page's content
+const CONTENT_STAGES = ["render.before.content", "render.after.content"];
+
+/**
+ * Whether a plugin that is on may change page content on this site. Only then does a page name the address of its
+ * drawn content (PAGE_CONTENT_META), so any other site keeps reading its page files directly.
+ */
+async function changesContent(site) {
+  if (process.env.HAXCMS_PLUGINS === "off" || !site || !site.manifest) {
+    return false;
+  }
+  try {
+    if (!(await pluginSystem.listening(site))) {
+      return false;
+    }
+    const h = await pluginSystem.host(site, { user: null });
+    return (
+      !!h && CONTENT_STAGES.some((stage) => h.subscribers(stage).length > 0)
+    );
+  } catch (e) {
+    console.warn(`plugin render: ${e && e.message}`);
+    return false;
+  }
+}
+
+/**
+ * One page's content as the plugins leave it for a visitor (haxtheweb/issues#3518): the content stages alone, for the
+ * front end, which draws a page's content itself on every page change. The page's own content when no plugin runs
+ * or one fails.
+ */
+async function renderContent(site, { item, content, mode }) {
+  const own = typeof content === "string" ? content : "";
+  if (!item || !(await changesContent(site))) {
+    return own;
+  }
+  try {
+    const h = await pluginSystem.host(site, { user: null });
+    let c = contextFor(site, item, own, mode);
+    for (const stage of CONTENT_STAGES) {
+      const r = await h.fire(stage, c);
+      if (r && wellFormed(r.subject)) {
+        c = r.subject;
+      }
+    }
+    await pluginSystem.settle(h);
+    return c.content;
+  } catch (e) {
+    console.warn(`plugin render: ${e && e.message}`);
+    return own;
+  }
+}
+
+// the meta tag that names where a page's drawn content is, {id} standing for the page's id (spec/07 8.3)
+const PAGE_CONTENT_META = "hax-plugin-content";
+const PAGE_CONTENT_ADDRESS = "x/api/v1/plugins/content.html?page={id}";
+
 /**
  * Runs render.before and the head, content and body stages for one page.
  * @param {object} site the HAXCMSSite
@@ -143,22 +219,7 @@ async function start(site, { item, content, mode, user = null }) {
     if (!h) {
       return null;
     }
-    const m = site.manifest;
-    const meta = m.metadata || {};
-    let c = {
-      site: {
-        id: m.id || null,
-        name: (meta.site && meta.site.name) || site.name || null,
-      },
-      page: pageRecord(item),
-      theme: themeOf(site),
-      mode,
-      cacheable: true,
-      head: [],
-      content: typeof content === "string" ? content : "",
-      body: { start: [], end: [] },
-      html: null,
-    };
+    let c = contextFor(site, item, content, mode);
     const before = await h.fire("render.before", c);
     if (before && typeof before.respond === "string") {
       await pluginSystem.settle(h);
@@ -195,4 +256,13 @@ async function start(site, { item, content, mode, user = null }) {
   }
 }
 
-module.exports = { start, splice, pageViewUser, STAGES };
+module.exports = {
+  start,
+  splice,
+  pageViewUser,
+  changesContent,
+  renderContent,
+  PAGE_CONTENT_META,
+  PAGE_CONTENT_ADDRESS,
+  STAGES,
+};

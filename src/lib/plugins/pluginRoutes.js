@@ -17,7 +17,7 @@
 //   GET  .../plugins/<id>/openapi.json|yaml      the same for one plugin
 //   GET  /system/api/v1/plugins/<id>/page/<tag>  one of its admin elements on a page of its own, no credentials
 // assets, page, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
-// take them. PLATFORM_ROUTES and SYSTEM_PLATFORM_ROUTES below are the list, and src/openapi documents each entry.
+// take them. PLATFORM_ROUTES, SITE_PLATFORM_ROUTES and SYSTEM_PLATFORM_ROUTES below are the list, and src/openapi documents each entry.
 const pluginSystem = require("./pluginSystem.js");
 const fs = require("fs");
 const path = require("path");
@@ -140,6 +140,17 @@ const PLATFORM_ROUTES = [
     method: "get",
     path: "/webmcp.json",
     handler: "webmcp",
+    credentials: false,
+  },
+];
+
+/** The routes core answers itself under .../plugins at site scope only, in the same shape. */
+const SITE_PLATFORM_ROUTES = [
+  // a page's content as the plugins leave it for visitors (spec/07 8.3): the page shell names it when one changes content
+  {
+    method: "get",
+    path: "/content.html",
+    handler: "pageContent",
     credentials: false,
   },
 ];
@@ -698,6 +709,40 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // GET .../plugins/content.html?page=<id> (spec/07 8.3): one page's content after the plugins' content stages, for
+  // the front end to draw on a page change (haxtheweb/issues#3518). Public, and only what a visitor may read: an
+  // unpublished or unknown page is 404. The same markup the page's own file holds, never a document of its own.
+  const pageContentRoute = () => async (req, res) => {
+    try {
+      const site = await deps.resolveSite(req).catch(() => null);
+      const id =
+        req.query && typeof req.query.page === "string" ? req.query.page : "";
+      const {
+        isItemPublished,
+      } = require("../../siteRoutes/v1/siteRouteUtils.js");
+      const item =
+        site && id
+          ? (site.manifest.items || []).find((one) => String(one.id) === id)
+          : null;
+      if (!item || !isItemPublished(item)) {
+        return refuse(res, 404, "not found");
+      }
+      const content = await site.getPageContent(item);
+      const { renderContent } = require("./pluginRender.js");
+      const drawn = await renderContent(site, {
+        item,
+        content: typeof content === "string" ? content : "",
+        mode: "dynamic",
+      });
+      res.set("Cache-Control", "no-cache");
+      res.set("X-Content-Type-Options", "nosniff");
+      res.set("X-Robots-Tag", "noindex");
+      res.type("html");
+      return res.status(200).send(drawn);
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   // ---- the contract (spec/13 section 5): what the plugins that are on add to the API, for one scope ----
   const contract = (scope, one) => async (req, res) => {
     try {
@@ -747,13 +792,18 @@ function mountPluginRoutes(app, deps) {
     asset: (scope) => assetRoute(scope),
     elements: (scope) => elementsRoute(scope),
     webmcp: (scope) => webmcpRoute(scope),
+    pageContent: () => pageContentRoute(),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],
     [`${base}x/api/v1/plugins`, "site"],
     [`${base}${deps.sitesDirectory}/*/x/api/v1/plugins`, "site"],
   ]) {
-    for (const route of PLATFORM_ROUTES) {
+    const routes =
+      scope === "site"
+        ? PLATFORM_ROUTES.concat(SITE_PLATFORM_ROUTES)
+        : PLATFORM_ROUTES;
+    for (const route of routes) {
       app[route.method](
         prefix +
           route.path.replace("{plugin}", ":plugin").replace("{assetPath}", "*"),
@@ -813,6 +863,7 @@ function mountPluginRoutes(app, deps) {
 module.exports = {
   mountPluginRoutes,
   PLATFORM_ROUTES,
+  SITE_PLATFORM_ROUTES,
   SYSTEM_PLATFORM_ROUTES,
   operationAccess,
   pluginRequestHeaders,

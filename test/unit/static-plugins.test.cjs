@@ -199,6 +199,26 @@ test("a block that needs the live site becomes a notice linking its live page", 
   );
 });
 
+test("the notice is there after a page change too", async () => {
+  const pages = await renderStaticPages(site, {
+    liveUrl: "https://haxcms.example.edu/sites/demo",
+  });
+  const drawn = byPath(
+    pages,
+    "files/haxcms-managed/page-content/item-boom.html",
+  ).html;
+  assert.match(drawn, /class="haxcms-live-only"/);
+  assert.match(
+    drawn,
+    /href="https:\/\/haxcms\.example\.edu\/sites\/demo\/boom"/,
+  );
+  assert.doesNotMatch(drawn, /<awesome-explosion/);
+  assert.match(
+    byPath(pages, "shop/index.html").html,
+    /<meta name="hax-plugin-content"/,
+  );
+});
+
 test("without the live site's address the notice has no link", async () => {
   const pages = await renderStaticPages(site, {});
   const boom = byPath(pages, "boom/index.html").html;
