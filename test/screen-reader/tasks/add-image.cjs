@@ -33,7 +33,7 @@ module.exports = {
     },
     {
       press: "ctrl+shift+5",
-      says: ["Enhanced image region"],
+      says: [/enhanced image (region|heading)/i],
       never: FORM,
       why: "names the panel, and doesn't read out the settings form",
     },

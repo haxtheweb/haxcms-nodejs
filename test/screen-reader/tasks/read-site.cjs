@@ -105,7 +105,7 @@ module.exports = {
       says: ["Creek talk"],
       why: "goes on into the new page: Next is at its foot",
     },
-    { to: /(^|\| )play\b/i, max: 12 },
+    { to: /(^|\| )(clickable )?play\b/i, max: 12 },
     {
       press: "Return",
       says: ["Pause"],

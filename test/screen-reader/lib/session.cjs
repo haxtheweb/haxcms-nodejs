@@ -81,7 +81,7 @@ async function startSession({ webcomponents } = {}) {
     running.push(chrome.stop);
     await checkHearing(reader, chrome);
     reader.listen();
-    chrome.takeLive();
+    await chrome.takeLive();
     await chrome.open(`${runtime.baseUrl}/`);
     return {
       reader,
@@ -114,6 +114,7 @@ async function doStep(session, step) {
   if (!step.fromStart) reader.listen();
   let keys = 0;
   let reached = true;
+  await chrome.watch();
   if (step.before) await step.before(session);
   if (step.reload) {
     await chrome.reload();
@@ -163,7 +164,7 @@ async function doStep(session, step) {
     words: countWords(spoken),
     ...check(spoken, step),
     focus: await chrome.focus(),
-    live: chrome.takeLive(),
+    live: await chrome.takeLive(),
   };
 }
 

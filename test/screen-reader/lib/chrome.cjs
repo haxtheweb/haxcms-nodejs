@@ -16,6 +16,14 @@ const { findChromeExecutable } = require("../../e2e/helpers/browser.cjs");
 function watchLiveRegions() {
   if (globalThis.__srWatching) return;
   globalThis.__srWatching = true;
+  // kept here too: a page Chrome prerendered can come without the binding
+  const kept = (globalThis.__srKept = []);
+  let count = 0;
+  const note = (text) => {
+    const entry = { id: `${performance.timeOrigin}:${count++}`, text };
+    kept.push(entry);
+    if (typeof globalThis.__srLive === "function") globalThis.__srLive(entry);
+  };
   const last = new WeakMap();
   let firstLook = true;
   const textOf = (el) => {
@@ -39,7 +47,7 @@ function watchLiveRegions() {
         const text = textOf(el);
         // one that arrives with its words already in it counts too
         if ((last.has(el) || !firstLook) && last.get(el) !== text && text) {
-          globalThis.__srLive(`${el.localName} (${live}): ${text}`);
+          note(`${el.localName} (${live}): ${text}`);
         }
         last.set(el, text);
       }
@@ -141,17 +149,31 @@ async function startChrome({ dir, desktop }) {
         args,
       });
   const [page] = await browser.pages();
-  await page.exposeFunction("__srLive", (text) => live.push(text));
+  const noted = new Set();
+  const take = ({ id, text }) => {
+    if (noted.has(id)) return;
+    noted.add(id);
+    live.push(text);
+  };
+  await page.exposeFunction("__srLive", take);
   await page.evaluateOnNewDocument(watchLiveRegions);
 
   return {
     // live region changes since the last call
-    takeLive: () => live.splice(0),
+    async takeLive() {
+      const kept = await page
+        .evaluate(() => (globalThis.__srKept || []).splice(0))
+        .catch(() => []); // the page is loading
+      kept.forEach(take);
+      return live.splice(0);
+    },
     focus: () => page.evaluate(focusedPath).catch(() => "(page is loading)"),
     async open(url) {
       await page.bringToFront();
       await page.goto(url, { waitUntil: "domcontentloaded" });
     },
+    // for a page that came without it
+    watch: () => page.evaluate(watchLiveRegions).catch(() => {}),
     // put words in the plainest live region there is
     announce: (text) =>
       page.evaluate((words) => {
