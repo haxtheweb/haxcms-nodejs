@@ -1,8 +1,6 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
-const {
-  hasSupportedApiKeyPayload,
-  writeApiKeys,
-} = require("../../../lib/apiKeys.js");
+const { hasSupportedApiKeyPayload } = require("../../../lib/apiKeys.js");
+const { saveSettingsKeys } = require("../../../lib/mediaSourcePlugins.js");
 
 function getUserTokenFromHeader(req) {
   if (!req || !req.headers || typeof req.headers !== "object") {
@@ -57,7 +55,7 @@ async function saveApiKeys(req, res) {
     });
   }
   try {
-    const apiKeys = await writeApiKeys(HAXCMS, payload);
+    const apiKeys = await saveSettingsKeys(HAXCMS, payload);
     return res.json({
       status: 200,
       data: apiKeys,

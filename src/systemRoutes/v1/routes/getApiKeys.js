@@ -1,5 +1,5 @@
-const { HAXCMS } = require('../../../lib/HAXCMS.js');
-const { readApiKeys } = require('../../../lib/apiKeys.js');
+const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { readSettingsKeys } = require("../../../lib/mediaSourcePlugins.js");
 
 /**
  * @OA\Post(
@@ -13,17 +13,16 @@ const { readApiKeys } = require('../../../lib/apiKeys.js');
  */
 async function getApiKeys(req, res) {
   try {
-    const apiKeys = await readApiKeys(HAXCMS);
+    const apiKeys = await readSettingsKeys(HAXCMS);
     return res.json({
       status: 200,
       data: apiKeys,
     });
-  }
-  catch {
+  } catch {
     return res.status(500).json({
       status: 500,
       data: {
-        message: 'Unable to load API key settings',
+        message: "Unable to load API key settings",
       },
     });
   }

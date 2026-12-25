@@ -301,8 +301,19 @@ describe("generateAppStore", () => {
     assert.equal(localFiles.details.siteFiles, true);
   });
 
+  // core offers a keyed source only where its plugin cannot, such as HAXiam
+  // (haxtheweb/issues#3567; the plugins: media-source-plugins.test.cjs)
   test("keyed providers are included and their secret params are stripped by the broker", async (t) => {
     useTempConfigDirectory(t);
+    const iam = HAXCMS.config.iam;
+    HAXCMS.config.iam = true;
+    t.after(() => {
+      if (iam === undefined) {
+        delete HAXCMS.config.iam;
+      } else {
+        HAXCMS.config.iam = iam;
+      }
+    });
     withAppStoreConfig(t, undefined);
     effectiveApiKeysFixture = { youtube: "yt-secret", giphy: "gif-secret" };
     mockGenAuth(t);

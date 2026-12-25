@@ -2,6 +2,10 @@ const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const HAXAppStoreService = require("../../../lib/HAXAppStoreService.js");
 const AppStoreService = new HAXAppStoreService();
 const { readEffectiveApiKeys } = require("../../../lib/apiKeys.js");
+const {
+  MEDIA_SOURCE_PLUGINS,
+  moveSavedKeys,
+} = require("../../../lib/mediaSourcePlugins.js");
 const blockSettings = require("../../../lib/blockSettings.js");
 const {
   frontEndFor,
@@ -238,6 +242,9 @@ async function generateAppStore(req, res) {
       req.query,
     )
   ) {
+    // the sources that need a key are plugins (haxtheweb/issues#3567); core
+    // offers one only where its plugin cannot (lib/mediaSourcePlugins.js)
+    const coreSources = await moveSavedKeys(HAXCMS);
     const effectiveApiKeys = await readEffectiveApiKeys(HAXCMS);
     const baseApps = AppStoreService.baseSupportedApps();
     const providerConnectionMap = buildProviderConnectionMap();
@@ -245,6 +252,9 @@ async function generateAppStore(req, res) {
     const baseAppKeys = Object.keys(baseApps || {});
     for (let i = 0; i < baseAppKeys.length; i++) {
       const key = baseAppKeys[i];
+      if (MEDIA_SOURCE_PLUGINS.includes(key) && !coreSources.includes(key)) {
+        continue;
+      }
       const value = effectiveApiKeys[key];
       if (typeof value === "string" && value !== "") {
         loadKeys[key] = value;

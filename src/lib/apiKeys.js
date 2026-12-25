@@ -1,44 +1,42 @@
-const fs = require('fs-extra');
-const path = require('path');
-const { systemConfigStorage } = require('./systemConfigStore.js');
+const fs = require("fs-extra");
+const path = require("path");
+const { systemConfigStorage } = require("./systemConfigStore.js");
 
 // the secret-config key whose document is settings/apiKeys.json
-const API_KEYS_KEY = 'api';
+const API_KEYS_KEY = "api";
 
 const SUPPORTED_API_KEY_PROVIDERS = [
-  'youtube',
-  'vimeo',
-  'giphy',
-  'unsplash',
-  'flickr',
-  'anthropic',
+  "youtube",
+  "vimeo",
+  "giphy",
+  "unsplash",
+  "flickr",
+  "anthropic",
 ];
 
 function getApiKeysFilePath(haxcms) {
-  const configDirectory = (
+  const configDirectory =
     haxcms &&
-    typeof haxcms.configDirectory === 'string' &&
+    typeof haxcms.configDirectory === "string" &&
     haxcms.configDirectory
-  ) ? haxcms.configDirectory : path.join(process.cwd(), '_config');
-  return path.join(configDirectory, 'settings', 'apiKeys.json');
+      ? haxcms.configDirectory
+      : path.join(process.cwd(), "_config");
+  return path.join(configDirectory, "settings", "apiKeys.json");
 }
 
 function normalizeApiKeyValue(value) {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return value.trim();
   }
-  if (value === null || typeof value === 'undefined') {
-    return '';
+  if (value === null || typeof value === "undefined") {
+    return "";
   }
   return `${value}`.trim();
 }
 
 function normalizeApiKeys(input = {}) {
-  const source = (
-    input &&
-    typeof input === 'object' &&
-    !Array.isArray(input)
-  ) ? input : {};
+  const source =
+    input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const normalized = {};
   for (let i = 0; i < SUPPORTED_API_KEY_PROVIDERS.length; i++) {
     const provider = SUPPORTED_API_KEY_PROVIDERS[i];
@@ -48,11 +46,8 @@ function normalizeApiKeys(input = {}) {
 }
 
 function hasSupportedApiKeyPayload(input = {}) {
-  const source = (
-    input &&
-    typeof input === 'object' &&
-    !Array.isArray(input)
-  ) ? input : {};
+  const source =
+    input && typeof input === "object" && !Array.isArray(input) ? input : {};
   for (let i = 0; i < SUPPORTED_API_KEY_PROVIDERS.length; i++) {
     const provider = SUPPORTED_API_KEY_PROVIDERS[i];
     if (Object.prototype.hasOwnProperty.call(source, provider)) {
@@ -67,9 +62,8 @@ async function readApiKeys(haxcms) {
   // reads as null and one that does not parse as {}
   let existing = null;
   try {
-    existing = systemConfigStorage(haxcms, 'secret-config').read(API_KEYS_KEY);
-  }
-  catch {
+    existing = systemConfigStorage(haxcms, "secret-config").read(API_KEYS_KEY);
+  } catch {
     existing = null;
   }
   return normalizeApiKeys(existing === null ? {} : existing);
@@ -100,7 +94,7 @@ async function readEffectiveApiKeys(haxcms) {
   for (let i = 0; i < SUPPORTED_API_KEY_PROVIDERS.length; i++) {
     const provider = SUPPORTED_API_KEY_PROVIDERS[i];
     const value = normalizeApiKeyValue(fileApiKeys[provider]);
-    if (value !== '') {
+    if (value !== "") {
       mergedApiKeys[provider] = value;
     }
   }
@@ -113,8 +107,31 @@ async function readEffectiveApiKeys(haxcms) {
 // the system write lock, and no entity route serves it.
 async function writeApiKeys(haxcms, keys = {}) {
   const normalized = normalizeApiKeys(keys);
-  await systemConfigStorage(haxcms, 'secret-config').write(API_KEYS_KEY, normalized);
+  await systemConfigStorage(haxcms, "secret-config").write(
+    API_KEYS_KEY,
+    normalized,
+  );
   return normalized;
+}
+
+// Empty the given providers' keys, leaving the rest as they are now: the read
+// and the write are one step inside the system write lock. A file that does
+// not have any of them is not written.
+async function removeApiKeys(haxcms, providers = []) {
+  const saved = await readApiKeys(haxcms);
+  if (!providers.some((provider) => saved[provider])) {
+    return;
+  }
+  await systemConfigStorage(haxcms, "secret-config").update(
+    API_KEYS_KEY,
+    (current) => {
+      const next = normalizeApiKeys(current === null ? {} : current);
+      for (let i = 0; i < providers.length; i++) {
+        next[providers[i]] = "";
+      }
+      return next;
+    },
+  );
 }
 
 module.exports = {
@@ -125,5 +142,6 @@ module.exports = {
   readConfigApiKeys,
   readEffectiveApiKeys,
   writeApiKeys,
+  removeApiKeys,
   getApiKeysFilePath,
 };
