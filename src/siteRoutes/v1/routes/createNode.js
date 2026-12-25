@@ -80,6 +80,34 @@ function findRequestedPageIdConflict(site, nodeParams) {
   }
   return "";
 }
+// what a page to be created says about itself, as text (or a number)
+const PAGE_TEXT_FIELDS = [
+  "id",
+  "title",
+  "slug",
+  "location",
+  "content",
+  "contents",
+  "duplicate",
+];
+/**
+ * The first field of a page to be created that holds a list or an object
+ * where text (or a number) belongs, or "" when all are fine. A single page's
+ * parent and description are not looked at: anything but text there counts
+ * as none (haxtheweb/issues#3394). Mirrors haxcms-php createNode.
+ */
+function findPageFieldNotText(nodeParams, hasItems) {
+  const pages = hasItems ? nodeParams["items"] : [nodeParams["node"]];
+  const fields = hasItems ? [...PAGE_TEXT_FIELDS, "parent"] : PAGE_TEXT_FIELDS;
+  for (const page of pages) {
+    for (const field of fields) {
+      if (page[field] !== null && typeof page[field] === "object") {
+        return field;
+      }
+    }
+  }
+  return "";
+}
 /**
  * @OA\Post(
  *     path="/createNode",
@@ -208,6 +236,15 @@ async function createNode(req, res) {
       return res.status(400).json({
         status: 400,
         data: { message: "Invalid items payload" },
+      });
+    }
+    // a page's own fields are text (or left out): a list or an object there
+    // is refused before anything is written (same in haxcms-php)
+    const notText = findPageFieldNotText(nodeParams, hasItems);
+    if (notText !== "") {
+      return res.status(400).json({
+        status: 400,
+        data: { message: "Invalid " + notText + " value" },
       });
     }
     // a page id that is already taken is refused before anything is written
