@@ -153,6 +153,13 @@ const SITE_PLATFORM_ROUTES = [
     handler: "pageContent",
     credentials: false,
   },
+  // what the plugins' blocks track (spec/07 8.3), for learner progress: the page shell names it when it lists something
+  {
+    method: "get",
+    path: "/xapi.json",
+    handler: "xapi",
+    credentials: false,
+  },
 ];
 
 /** The routes core answers itself under .../plugins at system scope only, in the same shape. */
@@ -709,6 +716,21 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // GET .../plugins/xapi.json (spec/07 8.3): tag -> what the block tracks, for the plugins that are on. Public, like
+  // the element registry, since learner progress is kept in each visitor's browser; {} when there are none
+  const xapiRoute = () => async (req, res) => {
+    try {
+      const site = await deps.resolveSite(req).catch(() => null);
+      const { HAXCMS } = require("../HAXCMS.js");
+      const { frontEndFor } = require("./pluginFrontEnd.js");
+      const fe = site ? await frontEndFor(HAXCMS, req, site) : {};
+      res.set("Cache-Control", "no-cache");
+      res.set("X-Content-Type-Options", "nosniff");
+      return res.status(200).json(fe.xapi || {});
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   // GET .../plugins/content.html?page=<id> (spec/07 8.3): one page's content after the plugins' content stages, for
   // the front end to draw on a page change (haxtheweb/issues#3518). Public, and only what a visitor may read: an
   // unpublished or unknown page is 404. The same markup the page's own file holds, never a document of its own.
@@ -793,6 +815,7 @@ function mountPluginRoutes(app, deps) {
     elements: (scope) => elementsRoute(scope),
     webmcp: (scope) => webmcpRoute(scope),
     pageContent: () => pageContentRoute(),
+    xapi: () => xapiRoute(),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],

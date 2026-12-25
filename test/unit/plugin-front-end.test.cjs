@@ -178,6 +178,33 @@ test("plugins' tools are offered: tier 0 to anyone, the rest to people signed in
   }
 });
 
+// haxtheweb/issues#3507: what a plugin's blocks track reaches learner progress while the plugin is on
+test("the page names what the plugins' blocks track, and only while they are on", async (t) => {
+  t.mock.method(HAXCMS, "getRequestOrigin", () => ({
+    protocol: "https",
+    domain: "haxcms.example.edu",
+  }));
+  const meta =
+    /<meta name="hax-plugin-xapi" content="x\/api\/v1\/plugins\/xapi\.json">/;
+  const shell = (mode) => site.getSiteMetadata(null, null, "", "", mode);
+  const on = await pluginSystem.enable(site, "quick-poll", {});
+  assert.equal(on.status, 200, JSON.stringify(on));
+  pluginSystem.reset();
+  const { xapi } = await frontEndFor(HAXCMS, req, site);
+  assert.equal(xapi["quick-poll"].countsTowardCompletion, true);
+  assert.deepEqual(xapi["quick-poll"].verbs, ["answered"]);
+  assert.match(await shell("dynamic"), meta);
+  assert.doesNotMatch(
+    await shell("publish"),
+    meta,
+    "a static copy names its own file",
+  );
+  await pluginSystem.disable(site, "quick-poll");
+  pluginSystem.reset();
+  const off = await frontEndFor(HAXCMS, req, site);
+  assert.equal(off.xapi["quick-poll"], undefined);
+});
+
 // haxtheweb/issues#3567: NASA, Sketchfab, Dailymotion and CC Mixter are plugins. Core no longer lists them; with the
 // plugin on each is listed once and its search goes through this server, as it did when it was in core.
 test("a media source plugin's app is listed once and searches through this server", async (t) => {

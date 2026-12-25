@@ -14,6 +14,8 @@
 //   beside them whose entries are relative to it ("./<id>/<file>"), so the
 //   copy works on any host; wc-autoload resolves them against the registry's
 //   own URL under the same-origin rule;
+// - what those blocks track (spec/07 Element roles) goes beside it as
+//   xapi.json, from active plugins only, as the live site answers it;
 // - only text files under the plugin's frontend/dist are copied (the only
 //   place assets are served from), each under a size cap, never a path with
 //   ".." or outside the folder; nothing is written here: callers write the
@@ -33,6 +35,8 @@ const NOTICE = require("../shared/live-only-notice.json");
 
 const MANAGED_DIR = "files/haxcms-managed/plugins";
 const REGISTRY_FILE = MANAGED_DIR + "/registry.json";
+// what the blocks the copy carries track, for learner progress
+const XAPI_FILE = MANAGED_DIR + "/xapi.json";
 // a page's content as the plugins and the notices leave it, {id} the page's id
 const PAGE_CONTENT_FILE = "files/haxcms-managed/page-content/{id}.html";
 const TEXT_EXT = /\.(m?js|css|json|map|svg|html|txt|md)$/i;
@@ -120,7 +124,7 @@ async function publishedContent(site) {
 /**
  * Which active plugins a static copy carries and which need the live site,
  * with the block tags each placed: { carried: [{ id, version, title, dir,
- * tags: { tag: elementPath } }], liveOnly: [{ id, title, tags: [tag],
+ * tags: { tag: elementPath }, xapi: { tag: entry } }], liveOnly: [{ id, title, tags: [tag],
  * pages: [slug] }] }. Never throws.
  */
 async function staticPluginPlan(site, pages = null) {
@@ -142,6 +146,8 @@ async function staticPluginPlan(site, pages = null) {
       entries[e.id] = e;
     }
     const read = pages || (await publishedContent(site));
+    // by tag, for the plugins that are on; the address only fills in URLs this doesn't use
+    const tracks = h.frontEnd("https://localhost/").xapi || {};
     const carried = [];
     const liveOnly = [];
     for (const p of h.plugins) {
@@ -178,6 +184,11 @@ async function staticPluginPlan(site, pages = null) {
           title,
           dir: p.dir,
           tags,
+          xapi: Object.fromEntries(
+            Object.keys(tags)
+              .filter((tag) => p.status === "active" && tracks[tag])
+              .map((tag) => [tag, tracks[tag]]),
+          ),
         });
       } else {
         liveOnly.push({
@@ -205,6 +216,7 @@ async function staticPluginPlan(site, pages = null) {
 function staticPluginFiles(plan) {
   const files = [];
   const registry = {};
+  const xapi = {};
   const metadata = [];
   for (const p of plan.carried) {
     const dist = path.join(p.dir, "frontend", "dist");
@@ -228,6 +240,9 @@ function staticPluginFiles(plan) {
       const rel = String(elementPath).replace(/^frontend\/dist\//, "");
       if (rel !== elementPath && copied.includes(rel)) {
         registry[tag] = `./${p.id}/${rel}`;
+        if (p.xapi && p.xapi[tag]) {
+          xapi[tag] = p.xapi[tag];
+        }
       }
     }
     metadata.push({
@@ -236,19 +251,22 @@ function staticPluginFiles(plan) {
       assetsHash: hash.digest("hex"),
     });
   }
-  if (Object.keys(registry).length) {
+  const writeMap = (file, map) => {
+    if (!Object.keys(map).length) {
+      return false;
+    }
     const sorted = {};
-    Object.keys(registry)
+    Object.keys(map)
       .sort()
       .forEach((tag) => {
-        sorted[tag] = registry[tag];
+        sorted[tag] = map[tag];
       });
-    files.push({
-      path: REGISTRY_FILE,
-      html: JSON.stringify(sorted, null, 2) + "\n",
-    });
-  }
-  return { files, hasRegistry: Object.keys(registry).length > 0, metadata };
+    files.push({ path: file, html: JSON.stringify(sorted, null, 2) + "\n" });
+    return true;
+  };
+  const hasRegistry = writeMap(REGISTRY_FILE, registry);
+  const hasXapi = writeMap(XAPI_FILE, xapi);
+  return { files, hasRegistry, hasXapi, metadata };
 }
 
 /**
@@ -335,6 +353,12 @@ function replaceElements(markup, tag, replacement) {
   return out + markup.slice(from);
 }
 
+/** The meta tag a static page names what its plugin blocks track with. */
+function xapiMeta(basePath, known) {
+  const href = known ? `${basePath}/${XAPI_FILE}` : XAPI_FILE;
+  return `<meta name="hax-plugin-xapi" content="${escapeHtml(href)}">`;
+}
+
 /** The meta tag a static page names its plugin registry with. */
 function registryMeta(basePath, known) {
   const href = known ? `${basePath}/${REGISTRY_FILE}` : REGISTRY_FILE;
@@ -380,6 +404,8 @@ module.exports = {
   withLiveOnlyNotices,
   liveOnlyNotice,
   registryMeta,
+  xapiMeta,
+  XAPI_FILE,
   pageContentFile,
   PAGE_CONTENT_FILE,
 };

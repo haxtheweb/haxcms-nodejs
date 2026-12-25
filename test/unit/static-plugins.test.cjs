@@ -62,6 +62,12 @@ fs.writeFileSync(
     "path: frontend/dist/tip-jar.js",
     "role: block",
     "haxProperties: frontend/dist/tip-jar.haxProperties.json",
+    "xapi:",
+    "  verbs: [completed]",
+    "  objectType: http://adlnet.gov/expapi/activities/interaction",
+    "  result: [completion]",
+    "  countsTowardCompletion: true",
+    "  done: a tip was left",
     "",
   ].join("\n"),
 );
@@ -174,6 +180,25 @@ test("a static copy carries the staticCapable plugin's text files and a relative
       p.path.startsWith("files/haxcms-managed/plugins/example"),
     ),
     false,
+  );
+  // what its blocks track travels too (haxtheweb/issues#3507), and only theirs
+  assert.deepEqual(
+    JSON.parse(byPath(pages, "files/haxcms-managed/plugins/xapi.json").html),
+    {
+      "tip-jar": {
+        tag: "tip-jar",
+        event: "user-engagement",
+        verbs: ["completed"],
+        objectType: "http://adlnet.gov/expapi/activities/interaction",
+        result: ["completion"],
+        countsTowardCompletion: true,
+        done: "a tip was left",
+      },
+    },
+  );
+  assert.match(
+    byPath(pages, "shop/index.html").html,
+    /<meta name="hax-plugin-xapi" content="\/demo\/files\/haxcms-managed\/plugins\/xapi\.json">/,
   );
   // every page names the registry
   for (const p of ["index.html", "shop/index.html", "boom/index.html"]) {
