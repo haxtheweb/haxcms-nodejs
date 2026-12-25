@@ -524,11 +524,18 @@ function mountPluginRoutes(app, deps) {
   // ---- the plugin registry and enablement (spec/03) ----
   const refuse = (res, status, message) =>
     res.status(status).json({ status, data: { message } });
+  // a media source key still saved in core goes to its plugin first, so the
+  // list says what is really on (lib/mediaSourcePlugins.js)
+  const moveMediaKeys = () => {
+    const { HAXCMS } = require("../HAXCMS.js");
+    return require("../mediaSourcePlugins.js").moveSavedKeys(HAXCMS);
+  };
   const systemRegistry = async (req, res) => {
     const auth = deps.resolveAuth(req, null);
     if (!auth.jwt || !auth.userToken) {
       return refuse(res, 401, "access denied");
     }
+    await moveMediaKeys();
     const data = await pluginSystem.registry(null, {
       user: userOf(auth),
       sitesDirectory: deps.sitesDirectory,
@@ -541,6 +548,7 @@ function mountPluginRoutes(app, deps) {
     if (!site || !auth.jwt || !auth.siteToken) {
       return refuse(res, 401, "access denied");
     }
+    await moveMediaKeys();
     const data = await pluginSystem.registry(site, { user: userOf(auth) });
     return res.json({ status: 200, data });
   };

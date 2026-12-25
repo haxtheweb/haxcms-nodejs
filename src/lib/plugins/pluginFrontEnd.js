@@ -41,6 +41,35 @@ function baseUrl(HAXCMS, req, siteName = "") {
 }
 
 /**
+ * An app that names its plugin's own routes with no trailing slash
+ * (/v1/plugins/youtube) pointed at this site's API, the same as the engine
+ * does for one below them (/v1/plugins/example/appstore). Any other app comes
+ * back as it is.
+ */
+function pointAtOwnRoutes(app, base, siteToken = "") {
+  const connection = app && app.connection ? app.connection : {};
+  if (
+    typeof connection.url !== "string" ||
+    !/^\/v1\/plugins\/[a-z0-9-]+$/.test(connection.url)
+  ) {
+    return app;
+  }
+  const root = new URL(base);
+  return {
+    ...app,
+    connection: {
+      ...connection,
+      protocol: root.protocol.slice(0, -1),
+      url: `${root.host}${root.pathname}x/api${connection.url}`,
+      headers: {
+        ...(connection.headers || {}),
+        ...(siteToken ? { "X-HAXCMS-Site-Token": siteToken } : {}),
+      },
+    },
+  };
+}
+
+/**
  * What the plugins enabled for a site (or, with no site, the system) add to the front end; the empty lists when
  * the plugin platform is off or nothing is enabled. Never throws: a failure here must not break the editor.
  */
@@ -56,7 +85,14 @@ async function frontEndFor(HAXCMS, req, site, opts = {}) {
       site && site.manifest && site.manifest.metadata
         ? site.manifest.metadata.site.name
         : "";
-    return h.frontEnd(baseUrl(HAXCMS, req, site ? name : ""), opts);
+    const base = baseUrl(HAXCMS, req, site ? name : "");
+    const fe = h.frontEnd(base, opts);
+    return {
+      ...fe,
+      apps: (fe.apps || []).map((app) =>
+        pointAtOwnRoutes(app, base, opts.siteToken),
+      ),
+    };
   } catch (e) {
     console.warn(`plugin front end: ${e && e.message}`);
     return EMPTY;
