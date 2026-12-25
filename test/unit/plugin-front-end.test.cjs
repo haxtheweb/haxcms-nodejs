@@ -29,6 +29,7 @@ const {
   baseUrl,
   frontEndFor,
   mergeAppStore,
+  publicTools,
 } = require("../../src/lib/plugins/pluginFrontEnd.js");
 
 const req = {
@@ -118,8 +119,14 @@ test("an enabled plugin's block, app, Merlin options and elements reach the fron
   );
 
   // plugin elements come from a second registry, named by a meta tag in the served page shell (spec/07 8.3)
-  assert.equal(fe.registry["awesome-explosion"], asset("awesome-explosion.js"));
-  assert.equal(fe.registry["awesome-counter"], asset("awesome-counter.js"));
+  // relative to the registry's own address, so it is right on any host (haxtheweb/issues#3513)
+  for (const tag of ["awesome-explosion", "awesome-counter"]) {
+    assert.equal(fe.registry[tag], `./example/assets/${tag}.js`);
+    assert.equal(
+      new URL(fe.registry[tag], `${base}x/api/v1/plugins/elements.json`).href,
+      asset(`${tag}.js`),
+    );
+  }
   const served = await site.getSiteMetadata(null, null, "", "", "dynamic");
   assert.match(
     served,
@@ -131,6 +138,44 @@ test("an enabled plugin's block, app, Merlin options and elements reach the fron
     /hax-plugin-registry/,
     "a static copy has no API to answer it",
   );
+});
+
+// WebMCP tools (haxtheweb/issues#3515, haxcms-plugins spec/07 7.3)
+test("plugins' tools are offered: tier 0 to anyone, the rest to people signed in, none on a private site", async (t) => {
+  t.mock.method(HAXCMS, "getRequestOrigin", () => ({
+    protocol: "https",
+    domain: "haxcms.example.edu",
+  }));
+  const meta =
+    /<meta name="hax-plugin-webmcp" content="x\/api\/v1\/plugins\/webmcp\.json">/;
+  const shell = () => site.getSiteMetadata(null, null, "", "", "dynamic");
+  assert.doesNotMatch(await shell(), meta, "nothing to name yet");
+  for (const id of ["glossary", "quick-poll"]) {
+    const on = await pluginSystem.enable(site, id, {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+  }
+  pluginSystem.reset();
+  const fe = await frontEndFor(HAXCMS, req, site);
+  assert.deepEqual(
+    fe.webmcp.map((tool) => [tool.name, tool.tier, tool.destructive]).sort(),
+    [
+      ["glossary_terms", 0, false],
+      ["quick_poll_clear_votes", 2, true],
+      ["quick_poll_list", 1, false],
+    ],
+  );
+  const names = () => publicTools(fe, site).map((tool) => tool.name);
+  assert.deepEqual(names(), ["glossary_terms"]);
+  assert.match(await shell(), meta);
+  const settings = site.manifest.metadata.site;
+  const was = settings.settings;
+  settings.settings = { ...was, private: true };
+  try {
+    assert.deepEqual(names(), []);
+    assert.doesNotMatch(await shell(), meta);
+  } finally {
+    settings.settings = was;
+  }
 });
 
 // haxtheweb/issues#3567: NASA, Sketchfab, Dailymotion and CC Mixter are plugins. Core no longer lists them; with the

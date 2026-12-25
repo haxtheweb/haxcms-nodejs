@@ -1,0 +1,190 @@
+{
+  "en": {
+    "needs": "{title} needs the live site, so it isn't shown in this copy.",
+    "view": "View it on the live site"
+  },
+  "ar": {
+    "needs": "يحتاج {title} إلى الموقع المباشر، لذلك لا يظهر في هذه النسخة.",
+    "view": "اعرضه على الموقع المباشر"
+  },
+  "bg": {
+    "needs": "{title} се нуждае от работещия сайт, затова не се показва в това копие.",
+    "view": "Вижте го на работещия сайт"
+  },
+  "bn": {
+    "needs": "{title}-এর জন্য লাইভ সাইট প্রয়োজন, তাই এই কপিতে এটি দেখানো হয়নি।",
+    "view": "লাইভ সাইটে দেখুন"
+  },
+  "ca": {
+    "needs": "{title} necessita el lloc en directe, per això no es mostra en aquesta còpia.",
+    "view": "Mostra-ho al lloc en directe"
+  },
+  "cs": {
+    "needs": "{title} potřebuje živý web, proto se v této kopii nezobrazuje.",
+    "view": "Zobrazit na živém webu"
+  },
+  "da": {
+    "needs": "{title} kræver det aktive websted, så det vises ikke i denne kopi.",
+    "view": "Se det på det aktive websted"
+  },
+  "de": {
+    "needs": "{title} benötigt die Live-Website und wird daher in dieser Kopie nicht angezeigt.",
+    "view": "Auf der Live-Website ansehen"
+  },
+  "el": {
+    "needs": "Το {title} χρειάζεται τον ζωντανό ιστότοπο, γι' αυτό δεν εμφανίζεται σε αυτό το αντίγραφο.",
+    "view": "Δείτε το στον ζωντανό ιστότοπο"
+  },
+  "es": {
+    "needs": "{title} necesita el sitio en vivo, por eso no se muestra en esta copia.",
+    "view": "Verlo en el sitio en vivo"
+  },
+  "et": {
+    "needs": "{title} vajab toimivat veebisaiti, seega seda selles koopias ei kuvata.",
+    "view": "Vaata toimival veebisaidil"
+  },
+  "fa": {
+    "needs": "{title} به وب‌سایت زنده نیاز دارد، بنابراین در این نسخه نمایش داده نمی‌شود.",
+    "view": "مشاهده در وب‌سایت زنده"
+  },
+  "fi": {
+    "needs": "{title} tarvitsee toimivan sivuston, joten sitä ei näytetä tässä kopiossa.",
+    "view": "Katso toimivalla sivustolla"
+  },
+  "fr": {
+    "needs": "{title} a besoin du site en ligne et n'est donc pas affiché dans cette copie.",
+    "view": "Voir sur le site en ligne"
+  },
+  "ga": {
+    "needs": "Teastaíonn an suíomh beo ó {title}, mar sin ní thaispeántar sa chóip seo é.",
+    "view": "Féach air ar an suíomh beo"
+  },
+  "he": {
+    "needs": "{title} זקוק לאתר החי, ולכן אינו מוצג בעותק זה.",
+    "view": "הצגה באתר החי"
+  },
+  "hi": {
+    "needs": "{title} को लाइव साइट की आवश्यकता है, इसलिए यह इस प्रति में नहीं दिखाया गया है।",
+    "view": "इसे लाइव साइट पर देखें"
+  },
+  "hr": {
+    "needs": "{title} treba aktivnu web-lokaciju pa se ne prikazuje u ovoj kopiji.",
+    "view": "Pogledajte na aktivnoj web-lokaciji"
+  },
+  "hu": {
+    "needs": "A(z) {title} működéséhez az élő webhely szükséges, ezért ebben a másolatban nem jelenik meg.",
+    "view": "Megtekintés az élő webhelyen"
+  },
+  "id": {
+    "needs": "{title} memerlukan situs langsung, jadi tidak ditampilkan dalam salinan ini.",
+    "view": "Lihat di situs langsung"
+  },
+  "is": {
+    "needs": "{title} þarf virka vefinn, svo það birtist ekki í þessu afriti.",
+    "view": "Skoða á virka vefnum"
+  },
+  "it": {
+    "needs": "{title} richiede il sito live, quindi non è mostrato in questa copia.",
+    "view": "Visualizza sul sito live"
+  },
+  "ja": {
+    "needs": "{title} には公開中のサイトが必要なため、このコピーには表示されません。",
+    "view": "公開中のサイトで表示"
+  },
+  "ko": {
+    "needs": "{title}에는 라이브 사이트가 필요하므로 이 사본에는 표시되지 않습니다.",
+    "view": "라이브 사이트에서 보기"
+  },
+  "lt": {
+    "needs": "{title} reikia veikiančios svetainės, todėl šioje kopijoje nerodoma.",
+    "view": "Žiūrėti veikiančioje svetainėje"
+  },
+  "lv": {
+    "needs": "{title} nepieciešama aktīvā vietne, tāpēc šajā kopijā tas netiek rādīts.",
+    "view": "Skatīt aktīvajā vietnē"
+  },
+  "ms": {
+    "needs": "{title} memerlukan tapak langsung, jadi ia tidak dipaparkan dalam salinan ini.",
+    "view": "Lihat di tapak langsung"
+  },
+  "nb": {
+    "needs": "{title} trenger det aktive nettstedet, så det vises ikke i denne kopien.",
+    "view": "Se det på det aktive nettstedet"
+  },
+  "nl": {
+    "needs": "{title} heeft de live site nodig en wordt daarom niet weergegeven in deze kopie.",
+    "view": "Bekijk op de live site"
+  },
+  "no": {
+    "needs": "{title} trenger det aktive nettstedet, så det vises ikke i denne kopien.",
+    "view": "Se det på det aktive nettstedet"
+  },
+  "pl": {
+    "needs": "{title} wymaga działającej witryny, dlatego nie jest widoczne w tej kopii.",
+    "view": "Zobacz w działającej witrynie"
+  },
+  "pt": {
+    "needs": "{title} precisa do site ativo, por isso não é mostrado nesta cópia.",
+    "view": "Ver no site ativo"
+  },
+  "ro": {
+    "needs": "{title} are nevoie de site-ul activ, așa că nu este afișat în această copie.",
+    "view": "Vedeți pe site-ul activ"
+  },
+  "ru": {
+    "needs": "Для «{title}» нужен действующий сайт, поэтому в этой копии он не показан.",
+    "view": "Посмотреть на действующем сайте"
+  },
+  "sk": {
+    "needs": "{title} potrebuje živý web, preto sa v tejto kópii nezobrazuje.",
+    "view": "Zobraziť na živom webe"
+  },
+  "sl": {
+    "needs": "{title} potrebuje delujoče spletno mesto, zato v tej kopiji ni prikazano.",
+    "view": "Ogled na delujočem spletnem mestu"
+  },
+  "sr": {
+    "needs": "{title} захтева активан сајт, па није приказано у овој копији.",
+    "view": "Погледајте на активном сајту"
+  },
+  "sv": {
+    "needs": "{title} behöver den aktiva webbplatsen och visas därför inte i den här kopian.",
+    "view": "Visa på den aktiva webbplatsen"
+  },
+  "sw": {
+    "needs": "{title} inahitaji tovuti ya moja kwa moja, kwa hivyo haionyeshwi katika nakala hii.",
+    "view": "Itazame kwenye tovuti ya moja kwa moja"
+  },
+  "th": {
+    "needs": "{title} ต้องใช้เว็บไซต์จริง จึงไม่แสดงในสำเนานี้",
+    "view": "ดูบนเว็บไซต์จริง"
+  },
+  "tl": {
+    "needs": "Kailangan ng {title} ang live na site, kaya hindi ito ipinapakita sa kopyang ito.",
+    "view": "Tingnan ito sa live na site"
+  },
+  "tr": {
+    "needs": "{title} canlı siteye ihtiyaç duyar, bu nedenle bu kopyada gösterilmez.",
+    "view": "Canlı sitede görüntüle"
+  },
+  "uk": {
+    "needs": "Для «{title}» потрібен діючий сайт, тому в цій копії його не показано.",
+    "view": "Переглянути на діючому сайті"
+  },
+  "ur": {
+    "needs": "{title} کو لائیو سائٹ کی ضرورت ہے، اس لیے یہ اس کاپی میں نہیں دکھایا گیا۔",
+    "view": "اسے لائیو سائٹ پر دیکھیں"
+  },
+  "vi": {
+    "needs": "{title} cần trang web đang hoạt động nên không được hiển thị trong bản sao này.",
+    "view": "Xem trên trang web đang hoạt động"
+  },
+  "zh": {
+    "needs": "{title} 需要在线网站，因此未在此副本中显示。",
+    "view": "在在线网站上查看"
+  },
+  "zh-tw": {
+    "needs": "{title} 需要線上網站，因此未在此副本中顯示。",
+    "view": "在線上網站檢視"
+  }
+}

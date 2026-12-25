@@ -29,6 +29,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const pluginSystem = require("./pluginSystem.js");
+const NOTICE = require("../shared/live-only-notice.json");
 
 const MANAGED_DIR = "files/haxcms-managed/plugins";
 const REGISTRY_FILE = MANAGED_DIR + "/registry.json";
@@ -248,18 +249,38 @@ function staticPluginFiles(plan) {
   return { files, hasRegistry: Object.keys(registry).length > 0, metadata };
 }
 
+/**
+ * The notice's words in the site's language ("pt-BR", then "pt"), else in
+ * English: { lang, needs, view }.
+ */
+function noticeWords(lang) {
+  const asked = String(lang || "en")
+    .toLowerCase()
+    .replace(/_/g, "-");
+  const code = [asked, asked.split("-")[0]].find((one) =>
+    Object.hasOwn(NOTICE, one),
+  );
+  return { lang: code || "en", ...NOTICE[code || "en"] };
+}
+
 /** The notice that stands where a live-only block was. */
-function liveOnlyNotice(plugin, liveUrl) {
+function liveOnlyNotice(plugin, liveUrl, lang = "en") {
+  const words = noticeWords(lang);
   const link =
     typeof liveUrl === "string" && /^https?:\/\//i.test(liveUrl)
-      ? ` <a href="${escapeHtml(liveUrl)}">View it on the live site</a>.`
+      ? ` <a href="${escapeHtml(liveUrl)}">${escapeHtml(words.view)}</a>`
+      : "";
+  // English on a page in a language with no translation says so (WCAG 3.1.2)
+  const spoken =
+    words.lang === "en" && !/^en\b/i.test(String(lang || "en"))
+      ? ' lang="en"'
       : "";
   return (
-    `<div class="haxcms-live-only" role="note" data-plugin="${escapeHtml(plugin.id)}"` +
+    `<div class="haxcms-live-only" role="note" data-plugin="${escapeHtml(plugin.id)}"${spoken}` +
     ' style="border:var(--ddd-border-sm,1px solid) var(--ddd-theme-default-limestoneGray,#a2aaad);' +
     "border-radius:var(--ddd-radius-sm,4px);padding:var(--ddd-spacing-3,12px);" +
     'margin:var(--ddd-spacing-3,12px) 0">' +
-    `${escapeHtml(plugin.title)} needs the live site, so it isn't shown in this copy.${link}` +
+    `${escapeHtml(words.needs).replace("{title}", () => escapeHtml(plugin.title))}${link}` +
     "</div>"
   );
 }
@@ -269,11 +290,11 @@ function liveOnlyNotice(plugin, liveUrl) {
  * Custom elements always close, so an element is its open tag through the
  * first matching close tag.
  */
-function withLiveOnlyNotices(content, plan, liveUrl = "") {
+function withLiveOnlyNotices(content, plan, liveUrl = "", lang = "en") {
   let out = String(content || "");
   for (const p of plan.liveOnly) {
     for (const tag of p.tags) {
-      out = replaceElements(out, tag, liveOnlyNotice(p, liveUrl));
+      out = replaceElements(out, tag, liveOnlyNotice(p, liveUrl, lang));
     }
   }
   return out;
@@ -320,12 +341,15 @@ function registryMeta(basePath, known) {
 
 /**
  * What a publish should tell the author first (haxtheweb/issues#3513):
- * { carried: [ids], liveOnly: [{ id, title, pages: [slugs] }] }.
+ * { carried: [ids], liveOnly: [{ id, title, pages: [slugs] }] }, and
+ * metadata, [{ id, version, assetsHash }]: what the copy's own site.json says
+ * it carries (metadata.pluginAssets, haxcms-plugins spec/07 8.2 item 4).
  */
 async function staticPluginReport(site) {
   const plan = await staticPluginPlan(site);
   return {
     carried: plan.carried.map((p) => p.id),
+    metadata: staticPluginFiles(plan).metadata,
     liveOnly: plan.liveOnly.map((p) => ({
       id: p.id,
       title: p.title,

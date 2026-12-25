@@ -46,7 +46,7 @@ function frontEndLists(h, req, site) {
     return h.frontEnd(baseUrl(HAXCMS, req, name));
   } catch (e) {
     console.warn(`plugin front end: ${e && e.message}`);
-    return { merlin: [], admin: [] };
+    return { merlin: [], admin: [], webmcp: [] };
   }
 }
 function readRegistry(dir, name) {
@@ -133,6 +133,13 @@ const PLATFORM_ROUTES = [
     method: "get",
     path: "/elements.json",
     handler: "elements",
+    credentials: false,
+  },
+  // the WebMCP tools for anyone (spec/07 7.3): the page shell names it when it lists something
+  {
+    method: "get",
+    path: "/webmcp.json",
+    handler: "webmcp",
     credentials: false,
   },
 ];
@@ -445,6 +452,7 @@ function mountPluginRoutes(app, deps) {
           contracts: {},
           merlin: [],
           admin: [],
+          webmcp: [],
         },
       });
     }
@@ -469,6 +477,7 @@ function mountPluginRoutes(app, deps) {
         contracts: h.advertisedContracts(),
         merlin: fe.merlin,
         admin: fe.admin,
+        webmcp: fe.webmcp || [],
       },
     });
   };
@@ -653,8 +662,8 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
-  // GET .../plugins/elements.json (spec/07 8.3): tag -> absolute URL for the elements of every installed plugin that
-  // is not refused, so placed blocks render for visitors. Public, like assets; {} when there are none
+  // GET .../plugins/elements.json (spec/07 8.3): tag -> path, relative to this address, for the elements of every
+  // installed plugin that is not refused, so placed blocks render for visitors. Public, like assets; {} when there are none
   const elementsRoute = (scope) => async (req, res) => {
     try {
       const site =
@@ -670,6 +679,21 @@ function mountPluginRoutes(app, deps) {
       res.set("Cache-Control", "no-cache");
       res.set("X-Content-Type-Options", "nosniff");
       return res.status(200).json(fe.registry || {});
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
+  // GET .../plugins/webmcp.json (spec/07 7.3): the tier 0 WebMCP tools, { tools }. Public, like the element registry
+  const webmcpRoute = (scope) => async (req, res) => {
+    try {
+      const site =
+        scope === "site" ? await deps.resolveSite(req).catch(() => null) : null;
+      const { HAXCMS } = require("../HAXCMS.js");
+      const { frontEndFor, publicTools } = require("./pluginFrontEnd.js");
+      const fe = site ? await frontEndFor(HAXCMS, req, site) : {};
+      res.set("Cache-Control", "no-cache");
+      res.set("X-Content-Type-Options", "nosniff");
+      return res.status(200).json({ tools: publicTools(fe, site) });
     } catch {
       return refuse(res, 500, "server error");
     }
@@ -722,6 +746,7 @@ function mountPluginRoutes(app, deps) {
     saveSettings: (scope) => settingsRoute(scope, true),
     asset: (scope) => assetRoute(scope),
     elements: (scope) => elementsRoute(scope),
+    webmcp: (scope) => webmcpRoute(scope),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],

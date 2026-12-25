@@ -195,7 +195,7 @@ test("a block that needs the live site becomes a notice linking its live page", 
   assert.doesNotMatch(boom, /<awesome-explosion/);
   assert.match(
     boom,
-    /<div class="haxcms-live-only" role="note" data-plugin="example"[^>]*>Example \(awesome\) needs the live site, so it isn't shown in this copy\. <a href="https:\/\/haxcms\.example\.edu\/sites\/demo\/boom">View it on the live site<\/a>\.<\/div><p>After\.<\/p>/,
+    /<div class="haxcms-live-only" role="note" data-plugin="example"[^>]*>Example \(awesome\) needs the live site, so it isn&#39;t shown in this copy\. <a href="https:\/\/haxcms\.example\.edu\/sites\/demo\/boom">View it on the live site<\/a><\/div><p>After\.<\/p>/,
   );
 });
 
@@ -204,6 +204,42 @@ test("without the live site's address the notice has no link", async () => {
   const boom = byPath(pages, "boom/index.html").html;
   assert.match(boom, /class="haxcms-live-only"/);
   assert.doesNotMatch(boom, /View it on the live site/);
+});
+
+test("the notice is in the site's language", () => {
+  const plugin = { id: "x", title: "Tips $& <b>" };
+  const notice = (lang) =>
+    staticPlugins.liveOnlyNotice(plugin, "https://live.example/a", lang);
+  assert.match(
+    notice("es"),
+    />Tips \$&amp; &lt;b&gt; necesita el sitio en vivo, por eso no se muestra en esta copia\. <a href="https:\/\/live\.example\/a">Verlo en el sitio en vivo<\/a></,
+  );
+  assert.match(notice("pt-BR"), /precisa do site ativo/);
+  assert.match(notice("zh-TW"), /線上網站/);
+  assert.doesNotMatch(notice("en-GB"), /lang=/);
+  // no translation: English, and the page says which language it is
+  assert.match(notice("xh"), /role="note"[^>]* lang="en"[^>]*>Tips .* needs/);
+});
+
+test("every translation of the notice names the plugin", () => {
+  const words = require("../../src/lib/shared/live-only-notice.json");
+  for (const [lang, one] of Object.entries(words)) {
+    assert.deepEqual(Object.keys(one), ["needs", "view"], lang);
+    assert.equal(one.needs.split("{title}").length, 2, lang);
+    assert.ok(one.view.length > 1, lang);
+  }
+});
+
+test("the report says what the copy's site.json records", async () => {
+  const report = await staticPlugins.staticPluginReport(site);
+  assert.deepEqual(
+    report.metadata.map((one) => one.id),
+    report.carried,
+  );
+  assert.ok(report.metadata.length > 0);
+  report.metadata.forEach((one) =>
+    assert.match(one.assetsHash, /^[0-9a-f]{64}$/),
+  );
 });
 
 test("the notice only replaces the element itself, not longer tags that start with its name", () => {

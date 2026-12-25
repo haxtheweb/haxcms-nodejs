@@ -198,12 +198,26 @@ function detectGitVersion() {
   return "";
 }
 
+/**
+ * Security (SEC-ROUTE): how a status answer names a folder: from the HAXcms
+ * folder when it is inside it, else by its last part. An API answer never says
+ * where HAXcms is installed. Same as haxcms-php SystemStatusService.
+ */
+function shownFolder(folder, rootPath) {
+  const inside = path.relative(rootPath, folder);
+  return inside !== "" && !inside.startsWith("..") && !path.isAbsolute(inside)
+    ? inside.split(path.sep).join("/")
+    : path.basename(folder);
+}
+
 function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
   const key = directory.key || "directory";
   const title = directory.title || "Directory";
   const required = directory.required !== false;
   const directoryPath =
     typeof directory.path === "string" ? directory.path : "";
+  const shownPath =
+    typeof directory.shown === "string" ? directory.shown : directoryPath;
   if (!directoryPath) {
     return {
       key,
@@ -229,7 +243,7 @@ function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
         tone: "info",
         title,
         value: "Not created yet",
-        description: `Created the first time it is needed: ${directoryPath}`,
+        description: `Created the first time it is needed: ${shownPath}`,
         required,
       };
     }
@@ -238,7 +252,7 @@ function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
       tone: required ? "error" : "warning",
       title,
       value: "Missing",
-      description: `Expected path: ${directoryPath}`,
+      description: `Expected path: ${shownPath}`,
       required,
     };
   }
@@ -254,7 +268,7 @@ function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
       tone: required ? "error" : "warning",
       title,
       value: "Invalid",
-      description: `Path exists but is not a directory: ${directoryPath}`,
+      description: `Path exists but is not a directory: ${shownPath}`,
       required,
     };
   }
@@ -285,7 +299,7 @@ function buildDirectoryStatusRow(directory = {}, processOwnership = {}) {
     tone,
     title,
     value,
-    description: `Path: ${directoryPath}`,
+    description: `Path: ${shownPath}`,
     required,
   };
 }
@@ -634,13 +648,16 @@ async function buildNodeSystemStatusReport(haxcms, req) {
       path: path.join(configDirectory, "user", "files"),
       required: true,
     },
-  ];
+  ].map((directory) => ({
+    ...directory,
+    shown: shownFolder(directory.path, rootPath),
+  }));
   const rows = buildStatusRows({
     programmingLanguage: getRuntimeVersionLabel(),
     serverVersion: getServerVersionLabel(req),
     haxcmsVersionCurrent: currentVersion || "unknown",
     haxcmsVersionLatest: latestVersion,
-    configDirectory,
+    configDirectory: shownFolder(configDirectory, rootPath),
     memoryLimit: getNodeMemoryLimitLabel(),
     uploadLimit: getNodeUploadLimitLabel(),
     uploadLimitTone: uploadLimitTone(
@@ -680,7 +697,7 @@ async function buildNodeSystemStatusReport(haxcms, req) {
       serverVersion: getServerVersionLabel(req),
       haxcmsVersionCurrent: currentVersion || "unknown",
       haxcmsVersionLatest: latestVersion,
-      configDirectory,
+      configDirectory: shownFolder(configDirectory, rootPath),
     },
     rows,
     update,
@@ -695,5 +712,6 @@ module.exports = {
   readDiskSpace,
   buildVersionRow,
   buildNodeSystemStatusReport,
+  shownFolder,
   fetchLatestReleaseVersion,
 };
