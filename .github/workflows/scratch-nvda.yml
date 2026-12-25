@@ -1,0 +1,44 @@
+name: scratch-nvda
+on:
+  push:
+    branches: [claude/scratch-nvda]
+permissions:
+  contents: read
+jobs:
+  nvda:
+    name: scratch
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GUIDEPUP_DIR: ${{ github.workspace }}/../guidepup
+      PUPPETEER_EXECUTABLE_PATH: C:\Program Files\Google\Chrome\Application\chrome.exe
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - run: yarn install --frozen-lockfile
+      - run: mkdir -p "$GUIDEPUP_DIR" && cd "$GUIDEPUP_DIR" && npm init -y >/dev/null && npm install --no-audit --no-fund @guidepup/guidepup@0.40.0 @guidepup/setup@0.29.3 && npx --no-install guidepup install nvda
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: haxtheweb/webcomponents
+          ref: claude/toast-said-once
+          path: .webcomponents
+          persist-credentials: false
+      - run: yarn install --frozen-lockfile --ignore-scripts
+        working-directory: .webcomponents
+      - run: node test/screen-reader/run.cjs --webcomponents .webcomponents
+      - if: always()
+        run: cat test/screen-reader/results/transcript.md
+# toast without role
+# regions on the page
