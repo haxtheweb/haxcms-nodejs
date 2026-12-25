@@ -14,6 +14,11 @@
 //   Cancel  one press leaves edit mode, or asks "Discard unsaved changes?"
 //           (then Discard leaves it); nothing is saved.
 //
+// The second test holds the save's request for a few seconds, the way a slow
+// server or connection does, and goes back into Edit and types meanwhile:
+// what was typed stays when the answer arrives, and the next save stores it
+// (https://github.com/haxtheweb/webcomponents/pull/1920).
+//
 // Constraints honored: CommonJS (.cjs), require(), globalThis (not window),
 // node:test + node:assert/strict.
 
@@ -361,5 +366,96 @@ test(
       );
       t.diagnostic("[first-click] Save and Cancel held" + at);
     }
+  },
+);
+
+// Hold every content save for `ms` before it reaches the server. Returns how
+// many are waiting right now, and a way to stop.
+const SLOW_SAVE_MS = 8000;
+async function holdContentSaves(ms) {
+  let waiting = 0;
+  const onRequest = (req) => {
+    if (
+      req.method() !== "PATCH" ||
+      req.url().indexOf("/x/api/v1/content/") === -1
+    ) {
+      req.continue().catch(() => {});
+      return;
+    }
+    waiting++;
+    setTimeout(() => {
+      waiting--;
+      req.continue().catch(() => {});
+    }, ms);
+  };
+  await page.setRequestInterception(true);
+  page.on("request", onRequest);
+  return {
+    waiting: () => waiting,
+    stop: async () => {
+      page.off("request", onRequest);
+      await page.setRequestInterception(false);
+    },
+  };
+}
+
+test(
+  "text typed while a slow save is still going is kept (A2)",
+  { timeout: 240000 },
+  async (t) => {
+    await page.setViewport(WIDTHS[0]);
+    const first = " Sent with the slow save.";
+    const second = " Typed while it was going.";
+    await openPage();
+    await enterEdit();
+    await typeAtEnd(first);
+    const hold = await holdContentSaves(SLOW_SAVE_MS);
+    try {
+      await pressOnce(EDIT_SAVE, "Save");
+      assert.ok(
+        await waitFor(async () => hold.waiting() === 1, 10000),
+        "Save sent the save, and it is held",
+      );
+      assert.ok(
+        await waitFor(async () => !(await editMode()), 15000),
+        "Save left edit mode",
+      );
+      await enterEdit();
+      await typeAtEnd(second);
+      // the point of this test: without this it would pass by typing late
+      assert.strictEqual(
+        hold.waiting(),
+        1,
+        "the save was still going when the text was typed",
+      );
+      assert.ok(
+        await waitFor(async () => hold.waiting() === 0, SLOW_SAVE_MS + 5000),
+        "the held save went out",
+      );
+    } finally {
+      await hold.stop();
+    }
+    // the page is read again a few times after a save; the text outlives them
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      assert.ok(
+        await markerInHaxBody(page, second.trim()),
+        "the typed text is still in the page",
+      );
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.ok(await editMode(), "the editor is still open");
+    await pressOnce(EDIT_SAVE, "Save");
+    assert.ok(
+      await waitFor(async () => {
+        const text = await savedText();
+        return (
+          text.indexOf(first.trim()) !== -1 &&
+          text.indexOf(second.trim()) !== -1
+        );
+      }, 20000),
+      "both edits were stored",
+    );
+    t.diagnostic("[first-click] typing during a slow save held");
   },
 );
