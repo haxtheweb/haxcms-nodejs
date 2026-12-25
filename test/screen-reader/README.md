@@ -1,6 +1,6 @@
 # Screen reader tasks
 
-HAXcms, driven by keyboard and heard through a real screen reader: [Orca](https://orca.gnome.org), with Chrome, on Ubuntu. Plan and findings: [haxtheweb/issues#3562](https://github.com/haxtheweb/issues/issues/3562).
+HAXcms, driven by keyboard and heard through a real screen reader, with Chrome: [Orca](https://orca.gnome.org) on Ubuntu, [NVDA](https://www.nvaccess.org) on Windows. Plan and findings: [haxtheweb/issues#3562](https://github.com/haxtheweb/issues/issues/3562).
 
 axe and the e2e tests check that names and roles are there. This checks what someone hears: that adding a block says so, that a save is confirmed, that the page behind a dialog stays quiet.
 
@@ -8,10 +8,20 @@ It finds faults. It can't tell you HAX is good to use with a screen reader; only
 
 ## Run it
 
-Linux only. On Ubuntu, once:
+On Ubuntu, once:
 
 ```bash
 sudo apt-get install -y orca at-spi2-core dbus-x11 xvfb openbox xdotool speech-dispatcher speech-dispatcher-espeak-ng
+```
+
+On Windows, once, in Git Bash. [Guidepup](https://www.guidepup.dev) brings a portable NVDA and leaves an installed one alone:
+
+```bash
+mkdir -p ../guidepup && cd ../guidepup && npm init -y
+npm install @guidepup/guidepup@0.40.0 @guidepup/setup@0.29.3
+npx guidepup install nvda
+cd - && export GUIDEPUP_DIR="$(cd ../guidepup && pwd -W)"
+export PUPPETEER_EXECUTABLE_PATH="C:/Program Files/Google/Chrome/Application/chrome.exe"
 ```
 
 Then:
@@ -26,7 +36,7 @@ npm run test:screen-reader -- --webcomponents ../webcomponents
 
 The last one uses the elements in a webcomponents checkout (run `yarn install` there first). Without it you hear the build committed in this repo, which can be a release behind.
 
-No monitor or sound card is needed, and it doesn't touch your own desktop: Orca runs on a virtual screen with its own home folder. HAXcms is the same throwaway install the e2e tests use. Never point this at a live site.
+On Ubuntu no monitor or sound card is needed, and it doesn't touch your own desktop: Orca runs on a virtual screen with its own home folder. On Windows it uses the desktop you are on, so leave the keyboard and mouse alone until it is done. HAXcms is the same throwaway install the e2e tests use. Never point this at a live site.
 
 Results go to `test/screen-reader/results/` (git ignores it):
 
@@ -70,7 +80,8 @@ Then write the keys down in `tasks/`, add the file to `tasks/index.cjs`, and do 
 | File                               | Job                                                                                  |
 | ---------------------------------- | ------------------------------------------------------------------------------------ |
 | `lib/desktop.cjs`                  | Virtual screen, accessibility bus, a silent voice, Orca                              |
-| `lib/orca.cjs`                     | `press`, `type`, `spoken`, `settle`. An NVDA driver needs the same four              |
+| `lib/orca.cjs`                     | `press`, `type`, `spoken`, `settle`                                                  |
+| `lib/windows.cjs`, `lib/nvda.cjs`  | The same two for NVDA on Windows                                                     |
 | `lib/chrome.cjs`                   | Chrome, plus the focus and live region notes                                         |
 | `lib/session.cjs`                  | Starts and stops it all, carries out a step                                          |
 | `lib/speech.cjs`, `lib/report.cjs` | Reading, matching and reporting speech. Tested in `test/unit/screen-reader.test.cjs` |

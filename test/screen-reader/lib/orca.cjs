@@ -1,8 +1,7 @@
 "use strict";
 
-// Press keys like a person would, and hear what Orca says back. A driver for
-// another screen reader (NVDA, haxtheweb/issues#3562 phase 2) needs the same
-// four methods: press, type, spoken and settle.
+// Press keys like a person would, and hear what Orca says back. nvda.cjs has
+// the same methods; so would a driver for another screen reader.
 
 const { execFile } = require("child_process");
 const fs = require("fs");

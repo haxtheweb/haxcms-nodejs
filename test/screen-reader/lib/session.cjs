@@ -1,6 +1,6 @@
 "use strict";
 
-// One sitting: a throwaway HAXcms, the desktop, Chrome and Orca together, and
+// One sitting: a throwaway HAXcms, the desktop, Chrome and a screen reader together, and
 // how a single step is carried out.
 
 const fs = require("fs-extra");
@@ -29,9 +29,12 @@ async function startSession({ webcomponents } = {}) {
     teardownE2ERuntime,
     createSiteViaApi,
   } = require("../../e2e/helpers/index.cjs");
-  const { startDesktop } = require("./desktop.cjs");
+  const windows = process.platform === "win32";
+  const { startDesktop } = require(windows ? "./windows.cjs" : "./desktop.cjs");
   const { startChrome } = require("./chrome.cjs");
-  const { createOrca } = require("./orca.cjs");
+  const createReader = windows
+    ? require("./nvda.cjs").createNvda
+    : require("./orca.cjs").createOrca;
 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "haxcms-sr-"));
   const running = [() => fs.remove(dir)];
@@ -52,7 +55,8 @@ async function startSession({ webcomponents } = {}) {
     if (created.status !== 200) {
       throw new Error(`Could not make the test site: ${created.status}`);
     }
-    const reader = createOrca(desktop);
+    const reader = await createReader(desktop);
+    if (reader.stop) running.push(reader.stop);
     const chrome = await startChrome({
       dir,
       desktop,

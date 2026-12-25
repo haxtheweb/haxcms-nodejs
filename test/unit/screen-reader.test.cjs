@@ -7,10 +7,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   parseOrcaSpeech,
+  createLineReader,
+  nvdaPhrase,
   check,
   countWords,
 } = require("../screen-reader/lib/speech.cjs");
 const { findings, toMarkdown } = require("../screen-reader/lib/report.cjs");
+const { chord, strokes } = require("../screen-reader/lib/nvda.cjs");
 const { pickTasks } = require("../screen-reader/run.cjs");
 const TASKS = require("../screen-reader/tasks/index.cjs");
 
@@ -30,6 +33,37 @@ test("reads phrases, and only phrases, out of an Orca debug log", () => {
     "return",
   ]);
   assert.deepEqual(parseOrcaSpeech(""), []);
+});
+
+test("hears every phrase NVDA sends, however the network cuts them up", () => {
+  const said = [];
+  const read = createLineReader((message) => said.push(nvdaPhrase(message)));
+  const speak = (...sequence) =>
+    `${JSON.stringify({ type: "speak", sequence })}\n`;
+  const both =
+    speak("Page saved ") + speak("Edit", ["PitchCommand", {}], "button");
+  read(both.slice(0, 20));
+  read(both.slice(20));
+  read(`{"type":"cancel"}\nnot json\n`);
+  assert.deepEqual(said, ["Page saved", "Edit button", ""]);
+});
+
+test("knows the keys the tasks press and type, for NVDA", () => {
+  assert.deepEqual(
+    chord("ctrl+shift+s").map(([key]) => key),
+    [162, 160, 83],
+  );
+  assert.deepEqual(
+    strokes("a B-").map((keys) => keys.map(([key]) => key)),
+    [[65], [32], [160, 66], [189]],
+  );
+  assert.throws(() => chord("Hyper"), /No key for "Hyper"/);
+  for (const step of TASKS.flatMap((task) => task.steps)) {
+    for (const key of [].concat(step.press || step.by || [])) chord(key);
+    const text =
+      typeof step.type === "function" ? step.type({}) : step.type || "";
+    strokes(text);
+  }
 });
 
 test("checks for words in any case, or a pattern", () => {

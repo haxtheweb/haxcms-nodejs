@@ -46,6 +46,7 @@ async function runTask(session, task, out) {
     }
   }
   result.finished = !lost && (task.done ? await task.done(session) : true);
+  if (task.after) await task.after(session);
   return result;
 }
 
@@ -68,18 +69,21 @@ async function main() {
   await fs.emptyDir(out);
   const session = await startSession({ webcomponents: values.webcomponents });
   const results = [];
+  const skipped = [];
   try {
     for (const task of tasks) {
+      // it starts where the one it needs should have ended
+      const before = results.find((result) => result.id === task.needs);
+      if (task.needs && !(before && before.finished)) {
+        skipped.push(task.title);
+        continue;
+      }
       console.log(task.title);
-      const result = await runTask(session, task, out);
-      results.push(result);
-      // the ones after it start where it should have ended
-      if (!result.finished) break;
+      results.push(await runTask(session, task, out));
     }
   } finally {
     await session.stop();
   }
-  const skipped = tasks.slice(results.length).map((task) => task.title);
   const report = toMarkdown({
     reader: session.reader.name,
     results,

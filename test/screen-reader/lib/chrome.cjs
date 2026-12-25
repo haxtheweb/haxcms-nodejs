@@ -107,6 +107,7 @@ async function startChrome({ dir, desktop, url }) {
   const [page] = await browser.pages();
   await page.exposeFunction("__srLive", (text) => live.push(text));
   await page.evaluateOnNewDocument(watchLiveRegions);
+  await page.bringToFront();
   await page.goto(url, { waitUntil: "domcontentloaded" });
 
   return {

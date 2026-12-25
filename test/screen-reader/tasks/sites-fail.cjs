@@ -32,4 +32,10 @@ module.exports = {
     },
     { to: `Open ${SITE}` },
   ],
+  // the next task needs the list, also when this one lost its way
+  async after({ chrome, reader }) {
+    await chrome.refuse();
+    await chrome.reload();
+    await reader.settle();
+  },
 };

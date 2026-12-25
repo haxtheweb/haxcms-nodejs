@@ -37,7 +37,7 @@ module.exports = {
       never: FORM,
       why: "names the panel, and doesn't read out the settings form",
     },
-    { to: "Alternative text entry", max: 15 },
+    { to: /alternative text (entry|edit)/i, max: 15 },
     { type: ALT },
     { press: "Tab" },
     { press: "ctrl+shift+s", within: 30000, says: ["Page saved"] },

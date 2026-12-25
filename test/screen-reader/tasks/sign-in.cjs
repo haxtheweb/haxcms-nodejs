@@ -19,7 +19,7 @@ module.exports = {
     { type: "not-the-password" },
     {
       press: "Return",
-      says: ["Invalid Username or Password", "Username entry"],
+      says: ["Invalid Username or Password", /username (entry|edit)/i],
       why: "the error puts focus back in Username, and says so",
     },
     { type: E2E_USER_NAME },
@@ -32,6 +32,10 @@ module.exports = {
       never: ["Failed to load", "No Kits available", "OpenDocument"],
       why: "a welcome, not every card and file type on the page",
     },
-    { press: "Escape", says: ["main content"], why: "closes the tour" },
+    {
+      press: "Escape",
+      says: [/main (content|landmark)/i],
+      why: "closes the tour",
+    },
   ],
 };
