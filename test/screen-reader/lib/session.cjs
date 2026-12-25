@@ -22,6 +22,26 @@ function useWebcomponents(checkout) {
   process.env.CHOKIDAR_INTERVAL = "3600000";
 }
 
+// A plain announcement must be heard before HAX is blamed for a missing one.
+// A desktop, browser or screen reader that isn't set up right can lose them
+// all while keys, focus and names work as they should.
+async function checkHearing(reader, chrome) {
+  await reader.settle();
+  for (let n = 1; n <= 5; n++) {
+    const words = `hearing check ${n}`;
+    reader.listen();
+    await chrome.announce(words);
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      if (heard(reader.spoken(), words)) return;
+      await wait(250);
+    }
+  }
+  throw new Error(
+    `${reader.name} does not pass on a plain live region here, so nothing it leaves out would say anything about HAX`,
+  );
+}
+
 async function startSession({ webcomponents } = {}) {
   if (webcomponents) useWebcomponents(webcomponents);
   const {
@@ -57,12 +77,12 @@ async function startSession({ webcomponents } = {}) {
     }
     const reader = await createReader(desktop);
     if (reader.stop) running.push(reader.stop);
-    const chrome = await startChrome({
-      dir,
-      desktop,
-      url: `${runtime.baseUrl}/`,
-    });
+    const chrome = await startChrome({ dir, desktop });
     running.push(chrome.stop);
+    await checkHearing(reader, chrome);
+    reader.listen();
+    chrome.takeLive();
+    await chrome.open(`${runtime.baseUrl}/`);
     return {
       reader,
       chrome,

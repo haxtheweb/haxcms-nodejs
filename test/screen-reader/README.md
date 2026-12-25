@@ -86,9 +86,10 @@ Then write the keys down in `tasks/`, add the file to `tasks/index.cjs`, and do 
 | `lib/session.cjs`                  | Starts and stops it all, carries out a step                                          |
 | `lib/speech.cjs`, `lib/report.cjs` | Reading, matching and reporting speech. Tested in `test/unit/screen-reader.test.cjs` |
 
-Four things that took a while to learn:
+Five things that took a while to learn:
 
 - **Orca doesn't flush its debug file.** Its last words stay out of it until it says more, and look like silence. `desktop.cjs` starts it with that file written line by line.
+- **A hidden Chrome is a silent one, in NVDA.** Puppeteer starts Chrome hidden on Windows. Keys and focus work, but every live region is left out. `chrome.cjs` starts it showing, and each sitting begins with a plain announcement that must be heard.
 - **With no sound card, Orca stops for good on its first word.** The silent voice in `desktop.cjs` is why it doesn't.
 - **Wait for Orca, not for a phrase.** The next key goes in once its log has been quiet for over a second. Any sooner and it lands on the wrong control.
 - **Orca needs the system Python.** One from a CI tool cache can't load its libraries.

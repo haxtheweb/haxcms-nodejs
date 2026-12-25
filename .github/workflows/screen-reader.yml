@@ -130,7 +130,10 @@ jobs:
           npx --no-install guidepup install nvda
       - name: A desktop the size of the one Orca gets
         shell: pwsh
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          # the runner's own console must not take the keyboard
+          (New-Object -ComObject Shell.Application).MinimizeAll()
       - name: Do the tasks
         env:
           HAXCMS_WEBCOMPONENTS_ROOT: ${{ inputs.webcomponents && format('{0}/.webcomponents', github.workspace) || '' }}
