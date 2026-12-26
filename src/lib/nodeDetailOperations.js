@@ -5,6 +5,7 @@ const {
   sanitizeURLValue,
   sanitizeMetadataValue,
 } = require("./sanitizeContent.js");
+const { planItemSave } = require("./itemSave.js");
 const { platformAllows } = require("./platformFeatures.js");
 const FileContentScanner = require("./FileContentScanner.js");
 const {
@@ -397,18 +398,13 @@ function applyOutlineMutation(
   syncIndentToDepth(items);
 }
 
-async function applyNodeDetailOperation(site, nodeId, details = {}) {
+function assertOutlineSite(site) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
     throw createStatusError(404, "Unable to resolve site context");
   }
+}
 
-  const normalizedNodeId = String(nodeId || "").trim();
-  if (normalizedNodeId === "") {
-    throw createStatusError(400, "Missing node id");
-  }
-
-  const operation = normalizeOperation(details.operation);
-
+function assertOperationAllowed(site, operation) {
   if (!platformAllows(site, "outlineDesigner")) {
     throw createStatusError(
       403,
@@ -416,7 +412,6 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
       { featureDisabled: true },
     );
   }
-
   if (
     PAGE_DETAIL_OPERATIONS.has(operation) &&
     !platformAllows(site, "pageBreak")
@@ -427,22 +422,10 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
       { featureDisabled: true },
     );
   }
+}
 
-  const page = site.loadNode(normalizedNodeId);
-  if (!page) {
-    throw createStatusError(404, "Node not found");
-  }
-
-  // a lock keeps a page's title and content; it can still move, the same as
-  // an outline save moves it. Anything else waits for it to be unlocked.
-  if (
-    isLocked(page) &&
-    operation !== "setLocked" &&
-    !OUTLINE_OPERATIONS.has(operation)
-  ) {
-    throw createStatusError(423, "Page is locked", { reason: "locked" });
-  }
-
+// change the page in memory; nothing is written
+function mutatePage(site, page, details, operation) {
   const originalItemCount = site.manifest.items.length;
   const items = site.manifest.items;
 
@@ -462,7 +445,9 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
       `Item count mismatch: expected ${originalItemCount} but got ${site.manifest.items.length}. Operation aborted to prevent data loss.`,
     );
   }
+}
 
+async function writePage(site, page, message) {
   // #3043: rebuild page.metadata.files from a content path-scan so the
   // uuid set stays in sync (and legacy object-shape entries self-heal to
   // uuids on the next details save). Reads the current on-disk content.
@@ -483,13 +468,87 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   await site.manifest.save(false);
   await site.updateAlternateFormats();
-  await site.gitCommit(nodeOperationMessage(operation, page));
+  await site.gitCommit(message);
+}
+
+async function applyNodeDetailOperation(site, nodeId, details = {}) {
+  assertOutlineSite(site);
+
+  const normalizedNodeId = String(nodeId || "").trim();
+  if (normalizedNodeId === "") {
+    throw createStatusError(400, "Missing node id");
+  }
+
+  const operation = normalizeOperation(details.operation);
+  assertOperationAllowed(site, operation);
+
+  const page = site.loadNode(normalizedNodeId);
+  if (!page) {
+    throw createStatusError(404, "Node not found");
+  }
+
+  // a lock keeps a page's title and content; it can still move, the same as
+  // an outline save moves it. Anything else waits for it to be unlocked.
+  if (
+    isLocked(page) &&
+    operation !== "setLocked" &&
+    !OUTLINE_OPERATIONS.has(operation)
+  ) {
+    throw createStatusError(423, "Page is locked", { reason: "locked" });
+  }
+
+  mutatePage(site, page, details, operation);
+  await writePage(site, page, nodeOperationMessage(operation, page));
 
   const updatedNode = site.loadNode(page.id);
   return {
     operation,
     item: updatedNode,
   };
+}
+
+/**
+ * Save one page by its values (itemSave.js works out the operations). They
+ * run in memory and the page is written once, as one commit and one page save
+ * for plugins. `opts.beforeSave(page, previous, operation)` is called before
+ * anything is written; a veto refuses the save.
+ * @returns {Promise<{item: object, veto?: object}>}
+ */
+async function saveItem(site, nodeId, changes, opts = {}) {
+  assertOutlineSite(site);
+  const page = site.loadNode(String(nodeId || "").trim());
+  if (!page) {
+    throw createStatusError(404, "Node not found");
+  }
+  const plan = planItemSave(site.manifest.items, page, changes, (slug) =>
+    reserveSlugRoutes(HAXCMS.generateSlugName(slug)),
+  );
+  assertOperationAllowed(site, null);
+  if (plan.length === 0) {
+    return { item: page };
+  }
+  for (const { operation } of plan) {
+    assertOperationAllowed(site, operation);
+  }
+  const previous = JSON.parse(JSON.stringify(page));
+  for (const step of plan) {
+    mutatePage(site, page, step, step.operation);
+  }
+  // one change is named in Page history as that change
+  const operation = plan.length === 1 ? plan[0].operation : null;
+  const pluginSave =
+    typeof opts.beforeSave === "function"
+      ? await opts.beforeSave(page, previous, operation)
+      : null;
+  if (pluginSave && pluginSave.veto) {
+    return { item: previous, veto: pluginSave.veto };
+  }
+  await writePage(site, page, nodeOperationMessage(operation, page));
+  const item = site.loadNode(page.id);
+  if (pluginSave) {
+    await pluginSave.after(item);
+  }
+  return { item };
 }
 
 /**
@@ -549,6 +608,7 @@ module.exports = {
   nodeOperationMessage,
   nodeOperationPhrase,
   applyNodeDetailOperation,
+  saveItem,
   PAGE_DETAIL_OPERATIONS,
   createStatusError,
   isPathautoEnabled,

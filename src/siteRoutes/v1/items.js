@@ -26,7 +26,9 @@ const {
 } = require("./siteRouteUtils.js");
 const {
   applyNodeDetailOperation,
+  saveItem,
 } = require("../../lib/nodeDetailOperations.js");
+const { ItemSaveError } = require("../../lib/itemSave.js");
 const { featureDisabledResponse } = require("../../lib/platformFeatures.js");
 const createNodeRoute = require("./routes/createNode.js");
 const deleteNodeRoute = require("./routes/deleteNode.js");
@@ -506,6 +508,24 @@ async function itemDetail(req, res) {
   });
 }
 
+// one operation on one page, with the page hooks around it
+async function runOperation(req, site, existingItem, payload, operation) {
+  // DRAFT plugin platform: a change to a page's details is a page save; a veto refuses it before it is applied
+  const pluginSave = await pluginSystem.pageSave(
+    site,
+    Object.assign({}, existingItem, { operation: operation }),
+    existingItem,
+    // the log says what the operation did ("Page locked")
+    { user: pluginActor(req), operation: operation },
+  );
+  if (pluginSave.veto) {
+    return { veto: pluginSave.veto };
+  }
+  const result = await applyNodeDetailOperation(site, existingItem.id, payload);
+  await pluginSave.after(result.item);
+  return result;
+}
+
 async function updateItem(req, res) {
   if (!isSiteApiRequestAuthenticated(req, "authenticated-site")) {
     return res.status(403).json({
@@ -538,30 +558,30 @@ async function updateItem(req, res) {
     payload && typeof payload.operation === "string"
       ? payload.operation.trim()
       : "";
-  if (operation === "") {
+  // the page's values in one save, instead of one operation
+  const savesValues =
+    operation === "" && Object.prototype.hasOwnProperty.call(payload, "item");
+  if (operation === "" && !savesValues) {
     return res.status(400).json({
       status: 400,
       data: { message: "Operation is required" },
     });
   }
   try {
-    // DRAFT plugin platform: a change to a page's details is a page save; a veto refuses it before it is applied
-    const pluginSave = await pluginSystem.pageSave(
-      site,
-      Object.assign({}, existingItem, { operation: operation }),
-      existingItem,
-      // the log says what the operation did ("Page locked")
-      { user: pluginActor(req), operation: operation },
-    );
-    if (pluginSave.veto) {
-      return pluginSystem.refuse(res, pluginSave.veto);
+    const result = savesValues
+      ? await saveItem(site, existingItem.id, payload.item, {
+          beforeSave: (page, previous, changed) =>
+            pluginSystem.pageSave(
+              site,
+              changed ? { ...page, operation: changed } : page,
+              previous,
+              { user: pluginActor(req), operation: changed || undefined },
+            ),
+        })
+      : await runOperation(req, site, existingItem, payload, operation);
+    if (result.veto) {
+      return pluginSystem.refuse(res, result.veto);
     }
-    const result = await applyNodeDetailOperation(
-      site,
-      existingItem.id,
-      payload,
-    );
-    await pluginSave.after(result.item);
     const apiBasePath = getApiBasePath(req);
     const navigationMap = buildItemNavigationMap(
       getOrderedItems(site),
@@ -583,10 +603,19 @@ async function updateItem(req, res) {
         data: { message: e.message, reason: e.reason || "locked" },
       });
     }
-    return res.status(e && e.status ? e.status : 500).json({
-      status: e && e.status ? e.status : 500,
-      data: { message: clientSafeErrorDetail(e, "Unable to update item") },
-    });
+    const data = {
+      message: clientSafeErrorDetail(e, "Unable to update item"),
+    };
+    if (e instanceof ItemSaveError) {
+      if (e.field) {
+        data.field = e.field;
+      }
+      if (e.reason) {
+        data.reason = e.reason;
+      }
+    }
+    const status = e && e.status ? e.status : 500;
+    return res.status(status).json({ status, data });
   }
 }
 

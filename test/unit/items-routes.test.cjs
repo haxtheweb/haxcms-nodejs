@@ -541,6 +541,44 @@ describe("items routes — updateItem", () => {
     assert.deepEqual(site.calls.gitCommits, ["Page renamed: Renamed Page"]);
   });
 
+  test("item saves several of the page's values as one save", async (t) => {
+    const site = makeFakeSite();
+    mockSite(t, site);
+    const res = stubRes();
+    await updateItem(
+      makeReq({
+        params: { idOrSlug: "first-page" },
+        body: { item: { title: "Renamed Page", description: "About it" } },
+      }),
+      res,
+      () => {},
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.data.title, "Renamed Page");
+    assert.equal(site.manifest.items[0].description, "About it");
+    assert.deepEqual(site.calls.saveCalls, [false]);
+    assert.deepEqual(site.calls.gitCommits, [
+      "Page details updated: Renamed Page",
+    ]);
+  });
+
+  test("a refused item names the value and writes nothing", async (t) => {
+    const site = makeFakeSite();
+    mockSite(t, site);
+    const res = stubRes();
+    await updateItem(
+      makeReq({
+        params: { idOrSlug: "first-page" },
+        body: { item: { title: "Renamed Page", published: "yes" } },
+      }),
+      res,
+      () => {},
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.data.field, "published");
+    assert.deepEqual(site.calls.saveCalls, []);
+  });
+
   test("an unloaded node during the operation answers its status error", async (t) => {
     const site = makeFakeSite();
     site.loadNode = () => null;
