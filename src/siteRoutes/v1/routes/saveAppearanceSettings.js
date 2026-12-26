@@ -1,11 +1,11 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
-const { stripTags } = require("../../../lib/phpStrings.js");
+const { sanitizeSettingText } = require("../../../lib/sanitizeContent.js");
 const {
-  sanitizeURLValue,
-  sanitizeSettingText,
-  sanitizeURLChars,
-} = require("../../../lib/sanitizeContent.js");
+  SiteSettingsError,
+  applyForm,
+  keepLockedPalette,
+} = require("../../../lib/siteSettings.js");
 const {
   rebuildAlternateFormatsLogged,
 } = require("../../../lib/rebuildAlternateFormatsLogged.js");
@@ -194,18 +194,7 @@ async function saveAppearanceSettings(req, res) {
   ) {
     site.manifest.metadata.theme = {};
   }
-  // a Kit can keep its palette (platform feature "palette" off): the save
-  // keeps the palette as it is, a theme change included
-  const platform = site.manifest.metadata.platform;
-  const paletteLocked =
-    isPlainObject(platform) &&
-    isPlainObject(platform.features) &&
-    platform.features.palette === false;
-  const lockedPalette =
-    isPlainObject(site.manifest.metadata.theme.variables) &&
-    typeof site.manifest.metadata.theme.variables.palette === "string"
-      ? site.manifest.metadata.theme.variables.palette
-      : null;
+  const restorePalette = keepLockedPalette(site);
 
   if (
     Object.prototype.hasOwnProperty.call(
@@ -282,61 +271,29 @@ async function saveAppearanceSettings(req, res) {
   ) {
     site.manifest.metadata.theme.variables = {};
   }
-  if (
-    Object.prototype.hasOwnProperty.call(
-      themePayload,
-      "manifest-metadata-theme-variables-image",
-    )
-  ) {
-    const imageValue = themePayload["manifest-metadata-theme-variables-image"];
-    if (imageValue !== null && typeof imageValue !== "string") {
-      res
-        .status(400)
-        .json({ status: 400, data: { message: "invalid image value" } });
-      return;
+  const values = {};
+  for (const name of ["image", "imageAlt", "imageLink", "icon"]) {
+    const key = "manifest-metadata-theme-variables-" + name;
+    if (Object.prototype.hasOwnProperty.call(themePayload, key)) {
+      if (themePayload[key] !== null && typeof themePayload[key] !== "string") {
+        res
+          .status(400)
+          .json({ status: 400, data: { message: `invalid ${name} value` } });
+        return;
+      }
+      values[name] = themePayload[key] === null ? "" : themePayload[key];
     }
-    site.manifest.metadata.theme.variables.image = sanitizeURLValue(
-      sanitizeURLChars(imageValue),
-      "",
-    );
   }
-  if (
-    Object.prototype.hasOwnProperty.call(
-      themePayload,
-      "manifest-metadata-theme-variables-imageAlt",
-    )
-  ) {
-    const imageAltValue =
-      themePayload["manifest-metadata-theme-variables-imageAlt"];
-    if (imageAltValue !== null && typeof imageAltValue !== "string") {
-      res
-        .status(400)
-        .json({ status: 400, data: { message: "invalid imageAlt value" } });
-      return;
+  try {
+    applyForm(site, values);
+  } catch (e) {
+    if (!(e instanceof SiteSettingsError)) {
+      throw e;
     }
-    // plain text, not entity-encoded: themes escape it when they draw it, so
-    // an encoded & would be read out as "&amp;"
-    site.manifest.metadata.theme.variables.imageAlt =
-      stripTags(imageAltValue).trim();
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(
-      themePayload,
-      "manifest-metadata-theme-variables-imageLink",
-    )
-  ) {
-    const imageLinkValue =
-      themePayload["manifest-metadata-theme-variables-imageLink"];
-    if (imageLinkValue !== null && typeof imageLinkValue !== "string") {
-      res
-        .status(400)
-        .json({ status: 400, data: { message: "invalid imageLink value" } });
-      return;
-    }
-    site.manifest.metadata.theme.variables.imageLink = sanitizeURLValue(
-      sanitizeURLChars(imageLinkValue),
-      "",
-    );
+    res
+      .status(e.status)
+      .json({ status: e.status, data: { message: e.message } });
+    return;
   }
   if (
     Object.prototype.hasOwnProperty.call(
@@ -400,30 +357,7 @@ async function saveAppearanceSettings(req, res) {
       return;
     }
   }
-  if (
-    Object.prototype.hasOwnProperty.call(
-      themePayload,
-      "manifest-metadata-theme-variables-icon",
-    )
-  ) {
-    const iconValue = themePayload["manifest-metadata-theme-variables-icon"];
-    if (iconValue !== null && typeof iconValue !== "string") {
-      res
-        .status(400)
-        .json({ status: 400, data: { message: "invalid icon value" } });
-      return;
-    }
-    site.manifest.metadata.theme.variables.icon =
-      sanitizeSettingText(iconValue);
-  }
-
-  if (paletteLocked) {
-    if (lockedPalette === null) {
-      delete site.manifest.metadata.theme.variables.palette;
-    } else {
-      site.manifest.metadata.theme.variables.palette = lockedPalette;
-    }
-  }
+  restorePalette();
 
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   // DRAFT plugin platform: this screen writes site.json, so it is a manifest save (manifest.before.save, and

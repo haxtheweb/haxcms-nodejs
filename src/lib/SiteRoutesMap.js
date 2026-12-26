@@ -189,6 +189,21 @@ addRouteHandler(
   v1LineageRoutes.saveLineage,
 );
 
+// haxtheweb/issues#3483: what a site says about itself in site.json
+const v1SiteSettingsRoutes = require("../siteRoutes/v1/siteSettings.js");
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/site/settings",
+  v1SiteSettingsRoutes.getSiteSettings,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "patch",
+  "v1/site/settings",
+  v1SiteSettingsRoutes.updateSiteSettings,
+);
+
 // haxtheweb/issues#3483: a site's publishing settings, its Waypoint wiring
 // (private)
 const v1PublishingRoutes = require("../siteRoutes/v1/publishing.js");

@@ -438,7 +438,8 @@ describe("saveManifest", () => {
         manifest.metadata.theme.regions.header === undefined,
     );
     // author + license
-    assert.equal(manifest.license, "CC-BY");
+    // stored as the code on the license list, whatever form it came in
+    assert.equal(manifest.license, "by");
     assert.equal(manifest.metadata.author.name, "Author Name");
     assert.equal(manifest.metadata.author.email, "a@example.com");
     assert.equal(manifest.metadata.author.image, "files/author.png");
@@ -727,7 +728,7 @@ describe("saveSeoSettings", () => {
     assert.equal(res.statusCode, null);
     assert.equal(res.body.status, 200);
     const manifest = site.manifest;
-    assert.equal(manifest.license, "CC-BY-SA");
+    assert.equal(manifest.license, "by-sa");
     assert.equal(manifest.description, "Seo description");
     assert.equal(manifest.metadata.author.name, "Author Name");
     assert.equal(manifest.metadata.author.email, "a@example.com");
@@ -913,7 +914,7 @@ describe("saveSeoSettings", () => {
       res,
     );
     assert.equal(res.body.status, 200);
-    assert.equal(site.manifest.license, "MIT");
+    assert.equal(site.manifest.license, "mit");
     assert.equal(site.manifest.description, "Legacy description");
     assert.equal(site.manifest.metadata.site.logo, "files/legacy.png");
   });
