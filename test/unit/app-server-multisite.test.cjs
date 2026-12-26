@@ -20,6 +20,7 @@ const os = require("os");
 const path = require("path");
 const vm = require("node:vm");
 const axios = require("axios");
+const { installDayFeed } = require("../_helpers/day-feed-plugin.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const APP_ENTRY_PATH = path.join(REPO_ROOT, "src", "app.js");
@@ -137,6 +138,7 @@ globalThis.HAXCMS_RUNTIME_CREDENTIALS = {
   password: TEST_USER_PASSWORD,
 };
 
+installDayFeed(runtimeRoot);
 const appModule = require(APP_ENTRY_PATH);
 const { HAXCMS } = require(path.join(REPO_ROOT, "src", "lib", "HAXCMS.js"));
 
@@ -1368,4 +1370,69 @@ test("a page whose slug has a pages/ or files/ segment, or Unicode letters, is s
   } finally {
     fs.writeFileSync(manifestPath, original);
   }
+});
+
+test("a site serves the files its own active plugins wrote, and only those", async (t) => {
+  const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+  const site = await HAXCMS.loadSite(SITE_NAME);
+  const other = await HAXCMS.createSite("dayfeedoff");
+  const user = pluginSystem.userRecord(TEST_USER_NAME);
+  const at = (name, file) => `${runtime.baseUrl}/_sites/${name}/${file}`;
+  // named in the plugin's manifest, and not a plugin's to give out
+  fs.outputFileSync(path.join(site.siteDirectory, "page.html"), "RAW PAGE");
+  fs.outputFileSync(path.join(site.siteDirectory, "_config/a.json"), "PRIVATE");
+  // there, and in no manifest
+  fs.outputFileSync(path.join(site.siteDirectory, "other.ics"), "UNDECLARED");
+  fs.outputFileSync(path.join(other.siteDirectory, "day.ics"), "NOT ON HERE");
+
+  assert.equal((await request("GET", at(SITE_NAME, "day.ics"))).status, 404);
+  for (const profile of ["self-hosted-multi-site", "haxiam-managed"]) {
+    const mocked = t.mock.method(HAXCMS, "getDeploymentProfile", () => profile);
+    const on = await pluginSystem.enable(site, "day-feed", { user });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+
+    const feed = await request("GET", at(SITE_NAME, "day.ics?from=calendar"));
+    assert.equal(feed.status, 200, profile);
+    assert.match(feed.headers["content-type"], /^text\/calendar/);
+    assert.match(feed.bodyText, /^BEGIN:VCALENDAR/);
+    assert.equal((await request("HEAD", at(SITE_NAME, "day.ics"))).status, 200);
+    assert.equal((await request("POST", at(SITE_NAME, "day.ics"))).status, 405);
+    assert.equal(
+      (await request("GET", at(SITE_NAME, "day-1.json"))).bodyText,
+      "{}",
+    );
+    assert.equal(
+      (await request("GET", at(SITE_NAME, "feeds/week.ics"))).bodyText,
+      "WEEK",
+    );
+    for (const [name, file] of [
+      [SITE_NAME, "other.ics"],
+      [SITE_NAME, "page.html"],
+      [SITE_NAME, "_config/a.json"],
+      [SITE_NAME, "_config%2fa.json"],
+      [SITE_NAME, ".git/config"],
+      ["dayfeedoff", "day.ics"],
+    ]) {
+      const refused = await request("GET", at(name, file));
+      assert.ok(refused.status >= 400, `${file}: ${refused.status}`);
+      assert.doesNotMatch(
+        refused.bodyText,
+        /RAW PAGE|PRIVATE|UNDECLARED|NOT ON HERE|\[core\]/,
+      );
+    }
+
+    const off = await pluginSystem.disable(site, "day-feed", { user });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.equal((await request("GET", at(SITE_NAME, "day.ics"))).status, 404);
+    assert.equal(
+      fs.existsSync(path.join(site.siteDirectory, "day.ics")),
+      false,
+    );
+    mocked.mock.restore();
+  }
+  assert.equal(
+    fs.readFileSync(path.join(other.siteDirectory, "day.ics"), "utf8"),
+    "NOT ON HERE",
+    "another site's files are left alone",
+  );
 });
