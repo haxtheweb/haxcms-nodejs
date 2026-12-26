@@ -1,6 +1,11 @@
 // mammoth loads on first use, not at startup
 const { boundZipBuffer } = require("../../../lib/boundedZip.js");
 const {
+  DOCX_STYLE_MAP,
+  withoutBookmarkLeftovers,
+  withoutTableOfContents,
+} = require("../../../lib/docxTableOfContents.js");
+const {
   stripMSWord,
   processDocxHtml,
 } = require("../../../lib/convertUtils.js");
@@ -112,19 +117,23 @@ async function convertDocxToHtml(req, res) {
     }
 
     const mammothOptions = {
-      styleMap: ["u => em", "strike => del"],
+      styleMap: DOCX_STYLE_MAP,
     };
 
     let html = "";
     try {
       const { convertToHtml } = require("mammoth");
       const result = await convertToHtml(
-        { buffer: await boundZipBuffer(buffer, "docx") },
+        {
+          buffer: await withoutTableOfContents(
+            await boundZipBuffer(buffer, "docx"),
+          ),
+        },
         mammothOptions,
       );
       html = result.value;
       html = processDocxHtml(html);
-      html = stripMSWord(html);
+      html = withoutBookmarkLeftovers(stripMSWord(html));
       // only a document with inline images needs the page (materialize
       // replaces just img elements whose src is a data: URI)
       if (/data:/i.test(html)) {

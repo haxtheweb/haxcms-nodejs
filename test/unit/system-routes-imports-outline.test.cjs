@@ -120,6 +120,21 @@ async function makeDocxFile(t, paragraphs, name) {
   return filePath;
 }
 
+// a table of contents as Word writes it: the block, its heading, one line
+// per heading with a page number, inside a TOC field
+function wTocBlock(lines, gallery = "Table of Contents") {
+  const [first, ...rest] = lines;
+  return (
+    `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="${gallery}"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>` +
+    wParagraph("Contents", "TOCHeading") +
+    '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+    `<w:r><w:t>${first}</w:t></w:r></w:p>` +
+    rest.map((line) => wParagraph(line, "TOC1")).join("") +
+    '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>' +
+    "</w:sdtContent></w:sdt>"
+  );
+}
+
 function docxReq(file, body) {
   return {
     headers: {},
@@ -252,6 +267,51 @@ describe("importDocx route", () => {
       );
       assert.match(items[0].contents, /^<p>Before any heading\.<\/p>/);
     }
+  });
+
+  test("a bookmark leaves no empty link, and a real link stays", async (t) => {
+    mockUserAuth(t);
+    const mark = (name) =>
+      `<w:bookmarkStart w:id="1" w:name="${name}"/><w:bookmarkEnd w:id="1"/>`;
+    const file = await makeDocxFile(t, [
+      mark("one"),
+      wParagraph("One", "Heading1"),
+      '<w:p><w:hyperlink w:anchor="two"><w:r><w:t>to two</w:t></w:r></w:hyperlink></w:p>',
+      mark("two"),
+      wParagraph("Two", "Heading1"),
+    ]);
+    const res = stubRes();
+    await importDocx(docxReq(file, { method: "site" }), res);
+    const items = res.body.data.items;
+    assert.equal(items[0].contents, '<p><a href="#two">to two</a></p>');
+    // a page with nothing on it
+    assert.equal(items[1].contents, "<p></p>");
+  });
+
+  test("a table of contents Word marks is left out, and nothing else is", async (t) => {
+    mockUserAuth(t);
+    const file = await makeDocxFile(t, [
+      wParagraph("Cover note.", null),
+      wTocBlock(["One 1", "Two 4"]),
+      wParagraph("Table of Contents", null),
+      wParagraph("One", "Heading1"),
+      wParagraph("Body one", null),
+      wTocBlock(["Kept block"], "Bibliographies"),
+      wParagraph("Two", "Heading1"),
+      wParagraph("Body two", null),
+    ]);
+    const res = stubRes();
+    await importDocx(docxReq(file, { method: "site" }), res);
+    const items = res.body.data.items;
+    assert.deepEqual(
+      items.map((item) => item.title),
+      ["One", "Two"],
+    );
+    assert.equal(
+      items[0].contents,
+      "<p>Cover note.</p><p>Table of Contents</p><p>Body one</p><p>Contents</p><p>Kept block</p>",
+    );
+    assert.equal(items[1].contents, "<p>Body two</p>");
   });
 
   test("method=page answers a single page item, headings aside", async (t) => {
