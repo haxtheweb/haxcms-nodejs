@@ -33,8 +33,9 @@ const { buildFilePublicUrl } = require("../../lib/siteFileUrl.js");
 const { getDeterministicFileUuid } = require("../../lib/siteFileUuid.js");
 const fileOpsRateLimiter = require("../../lib/fileOpsRateLimiter.js");
 const FilesDataStore = require("../../lib/FilesDataStore.js");
-const FileContentScanner = require("../../lib/FileContentScanner.js");
-const fileReferenceRewrite = require("../../lib/fileReferenceRewrite.js");
+const { relocate, pagesNote } = require("../../lib/fileRelocation.js");
+const { existingFolder, listFolders } = require("../../lib/fileFolders.js");
+const { moveFiles } = require("../../lib/fileFolderOperations.js");
 const FileStorage = require("../../lib/FileStorage.js");
 const EntityRegistry = require("../../lib/EntityRegistry.js");
 const { convertPptxToDeck } = require("../../lib/pptxDeckHelper.js");
@@ -1319,118 +1320,6 @@ async function pluginFileSubject(site, requestedPath, payload) {
     return null;
   }
 }
-function isPageLocked(page) {
-  return !!(
-    page &&
-    page.metadata &&
-    (page.metadata.locked === true || page.metadata.locked === "true")
-  );
-}
-
-/**
- * haxtheweb/issues#3542 A3: the pages (and site metadata) that name a file
- * about to be renamed, with what each becomes. Nothing is written here.
- */
-async function planFileReferenceRename(site, fromPath, toPath) {
-  const pages = [];
-  const items =
-    site.manifest && Array.isArray(site.manifest.items)
-      ? site.manifest.items
-      : [];
-  for (const item of items) {
-    if (!item || !item.id) {
-      continue;
-    }
-    const page = site.loadNode(item.id);
-    if (!page) {
-      continue;
-    }
-    let html = "";
-    try {
-      html =
-        typeof site.getPageContent === "function"
-          ? String((await site.getPageContent(page)) || "")
-          : "";
-    } catch {
-      html = "";
-    }
-    const rewritten = fileReferenceRewrite.rewriteHtml(html, fromPath, toPath);
-    const metadata =
-      page.metadata && typeof page.metadata === "object"
-        ? JSON.parse(JSON.stringify(page.metadata))
-        : {};
-    const metadataCount = fileReferenceRewrite.rewriteMetadata(
-      metadata,
-      fromPath,
-      toPath,
-    );
-    if (rewritten.count > 0 || metadataCount > 0) {
-      pages.push({
-        page,
-        previous: html,
-        content: rewritten.count > 0 ? rewritten.content : html,
-        contentChanged: rewritten.count > 0,
-        metadata,
-      });
-    }
-  }
-  const siteMetadata =
-    site.manifest && site.manifest.metadata
-      ? JSON.parse(JSON.stringify(site.manifest.metadata))
-      : null;
-  const siteCount = siteMetadata
-    ? fileReferenceRewrite.rewriteMetadata(siteMetadata, fromPath, toPath)
-    : 0;
-  return { pages, siteMetadata: siteCount > 0 ? siteMetadata : null };
-}
-
-/**
- * Write a rename plan through the content write path: each page's file, its
- * files list ("used in"), its metadata and alternate formats, then site.json
- * once. The caller commits.
- */
-async function applyFileReferenceRename(site, plan) {
-  const now = Math.floor(Date.now() / 1000);
-  for (const entry of plan.pages) {
-    const page = entry.page;
-    if (entry.contentChanged) {
-      const written = await page.writeLocation(
-        entry.content,
-        site.siteDirectory,
-      );
-      if (written === false) {
-        throw createStatusError("failed to write", 500);
-      }
-    }
-    page.metadata = entry.metadata;
-    await FileContentScanner.rebuildPageFilesUuids(site, page, entry.content);
-    page.metadata.updated = now;
-    await site.updateNode(page, false);
-    if (typeof site.writePageAlternateFormats === "function") {
-      await site.writePageAlternateFormats(page, entry.content);
-    }
-  }
-  if (plan.siteMetadata) {
-    // Security (prototype pollution): only own keys of the plain JSON copy
-    // made by planFileReferenceRename are assigned back
-    Object.keys(plan.siteMetadata).forEach((key) => {
-      if (key !== "__proto__" && key !== "constructor" && key !== "prototype") {
-        site.manifest.metadata[key] = plan.siteMetadata[key];
-      }
-    });
-  }
-  if (plan.pages.length > 0 || plan.siteMetadata) {
-    if (
-      site.manifest.metadata &&
-      site.manifest.metadata.site &&
-      typeof site.manifest.metadata.site === "object"
-    ) {
-      site.manifest.metadata.site.updated = now;
-    }
-    await site.manifest.save(false);
-  }
-}
-
 async function performFileOperation(
   site,
   requestedPath,
@@ -1531,100 +1420,51 @@ async function runFileOperation(
     // content writes (block operations answer 423 for a locked page), the
     // rename is refused before anything moves, naming the locked pages, so
     // no page is left pointing at a file that is gone.
-    const plan = await planFileReferenceRename(
+    let renamedFile = null;
+    const { pages } = await relocate(
       site,
-      fileInfo.normalizedPath,
-      renameInfo.normalizedOutputPath,
+      new Map([[fileInfo.normalizedPath, renameInfo.normalizedOutputPath]]),
+      {
+        actor,
+        move: async () => {
+          fs.moveSync(fileInfo.resolvedPath, renameInfo.outputPath, {
+            overwrite: false,
+          });
+          renamedFile = buildFileRecord(
+            site,
+            renameInfo.outputPath,
+            renameInfo.normalizedOutputPath,
+          );
+          // #3043: carry the uuid to the new path in files.json (uuid stable,
+          // path/name/fullUrl updated; old path record scrubbed if stale).
+          const upsertedRecord = await upsertFileRecordInDataStore(
+            site,
+            renameInfo.normalizedOutputPath,
+            fileInfo.normalizedPath,
+          );
+          // Sync the response uuid with the files.json uuid (the preserved
+          // uuid), so the caller can immediately operate on the file via the
+          // response uuid.
+          if (upsertedRecord && upsertedRecord.uuid) {
+            renamedFile.uuid = upsertedRecord.uuid;
+          }
+        },
+      },
     );
-    const lockedPages = plan.pages
-      .filter((entry) => isPageLocked(entry.page))
-      .map((entry) => ({
-        id: entry.page.id,
-        title: entry.page.title || "Untitled",
-      }));
-    if (lockedPages.length > 0) {
-      // the wording of the shared PAGE_LOCKED message code; lockedPages
-      // lists every page for a client that names them
-      const lockedError = createStatusError(
-        'Page "' + lockedPages.map((p) => p.title).join('", "') + '" is locked',
-        423,
-      );
-      lockedError.reason = "locked";
-      lockedError.lockedPages = lockedPages;
-      throw lockedError;
-    }
-    // DRAFT plugin platform: each page the rename rewrites is a page save; a
-    // veto refuses the rename before the file moves
-    const pluginSaves = [];
-    for (const entry of plan.pages) {
-      const pluginSave = await pluginSystem.pageSave(
-        site,
-        Object.assign({}, entry.page, {
-          content: entry.content,
-          metadata: entry.metadata,
-        }),
-        Object.assign({}, entry.page, { content: entry.previous }),
-        { user: actor },
-      );
-      if (pluginSave.veto) {
-        throw createStatusError(
-          pluginSave.veto.message,
-          pluginSave.veto.status || 409,
-        );
-      }
-      pluginSaves.push(pluginSave);
-    }
-    fs.moveSync(fileInfo.resolvedPath, renameInfo.outputPath, {
-      overwrite: false,
-    });
-    const renamedFile = buildFileRecord(
-      site,
-      renameInfo.outputPath,
-      renameInfo.normalizedOutputPath,
-    );
-    // #3043: carry the uuid to the new path in files.json (uuid stable,
-    // path/name/fullUrl updated; old path record scrubbed if stale).
-    const upsertedRecord = await upsertFileRecordInDataStore(
-      site,
-      renameInfo.normalizedOutputPath,
-      fileInfo.normalizedPath,
-    );
-    // Sync the response uuid with the files.json uuid (the preserved uuid),
-    // so the caller can immediately operate on the file via the response uuid.
-    if (upsertedRecord && upsertedRecord.uuid) {
-      renamedFile.uuid = upsertedRecord.uuid;
-    }
-    await applyFileReferenceRename(site, plan);
-    for (let i = 0; i < pluginSaves.length; i++) {
-      await pluginSaves[i].after(
-        Object.assign({}, plan.pages[i].page, {
-          content: plan.pages[i].content,
-        }),
-      );
-    }
-    const pagesUpdated = plan.pages.length;
     return {
       commitMessage:
         "File renamed: " +
         fileInfo.normalizedPath +
         " -> " +
         renameInfo.normalizedOutputPath +
-        (pagesUpdated > 0
-          ? " (" +
-            pagesUpdated +
-            (pagesUpdated === 1 ? " page" : " pages") +
-            " updated)"
-          : ""),
+        pagesNote(pages.length),
       data: {
         operation: operation,
         source: fileInfo.normalizedPath,
         path: renameInfo.normalizedOutputPath,
         file: renamedFile,
-        pagesUpdated: pagesUpdated,
-        updatedPages: plan.pages.map((entry) => ({
-          id: entry.page.id,
-          title: entry.page.title || "",
-        })),
+        pagesUpdated: pages.length,
+        updatedPages: pages.map(({ id, title }) => ({ id, title })),
       },
     };
   }
@@ -1923,6 +1763,27 @@ async function listFiles(req, res) {
       );
     });
   }
+  // haxtheweb/issues#3525: one folder's own files, and the folders in it
+  const folderQuery = getQueryValue(req, "folder", null);
+  let folderData = {};
+  if (folderQuery !== null) {
+    try {
+      const { folder } = existingFolder(site, folderQuery);
+      const folderPath = folder === "" ? "files" : `files/${folder}`;
+      folderData = {
+        folder: folderPath,
+        folders: listFolders(site, records).filter(
+          (one) => one.parent === folderPath,
+        ),
+      };
+      records = records.filter(
+        (record) =>
+          path.posix.dirname(String(record.path || "")) === folderPath,
+      );
+    } catch (e) {
+      return require("./folders.js").failure(res, e);
+    }
+  }
   let filteredRecords = applyFileFilters(records, req);
   filteredRecords = sortRecords(
     filteredRecords,
@@ -1947,6 +1808,7 @@ async function listFiles(req, res) {
       count: outputRecords.length,
       total: paged.page.total,
       page: paged.page,
+      ...folderData,
       files: outputRecords,
       orphans: outputOrphans,
       uploadLimits: uploadLimits(mediaSettingsForLimits),
@@ -2209,6 +2071,38 @@ async function fileDetail(req, res) {
   }
 }
 
+/**
+ * haxtheweb/issues#3525: PATCH { operation: "move", folder } puts one file in
+ * a folder. The same move as PATCH /x/api/v1/folders makes for several.
+ */
+async function moveOneFile(req, res, site) {
+  const { failure, optionsOf } = require("./folders.js");
+  const body = ensureRequestBodyObject(req);
+  try {
+    if (typeof body.folder !== "string") {
+      throw createStatusError("A folder to move the file to is required", 400);
+    }
+    const uuid = String(decodePathToken(req.params.fileUuid || ""));
+    const result = await moveFiles(
+      site,
+      [uuid.trim().toLowerCase()],
+      body.folder,
+      optionsOf(req, body),
+    );
+    if (result.commitMessage) {
+      await site.gitCommit(result.commitMessage);
+    }
+    const file =
+      result.data.files[0] || new FilesDataStore(site).getByUuid(uuid.trim());
+    return res.status(200).json({
+      status: 200,
+      data: { operation: "move", ...result.data, path: file.path, file },
+    });
+  } catch (e) {
+    return failure(res, e);
+  }
+}
+
 async function updateFile(req, res) {
   if (!isSiteApiRequestAuthenticated(req, "authenticated-site")) {
     return res.status(403).json({
@@ -2272,6 +2166,9 @@ async function updateFile(req, res) {
         status: 400,
         data: { message: "Operation is required" },
       });
+    }
+    if (payload.operation === "move") {
+      return await moveOneFile(req, res, site);
     }
     const result = await performFileOperation(
       site,
@@ -2541,6 +2438,7 @@ module.exports = {
   updateFile,
   replaceFileContent,
   deleteFile,
+  checkFileOpsRateLimit,
   // Exported for direct unit testing of the in-place, format-preserving
   // resize path (see test/unit/files-image-ops.test.cjs). Not wired to a
   // route; performFileOperation remains the sole production caller.

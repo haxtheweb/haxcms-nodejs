@@ -253,6 +253,17 @@ addRouteHandler(
   v1EntityRecordRoutes.deleteEntityRecord,
 );
 
+// haxtheweb/issues#3525: the folders under files/
+const v1FolderRoutes = require("../siteRoutes/v1/folders.js");
+for (const [method, handler] of [
+  ["get", v1FolderRoutes.listSiteFolders],
+  ["post", v1FolderRoutes.createFolder],
+  ["patch", v1FolderRoutes.updateFolder],
+  ["delete", v1FolderRoutes.deleteFolder],
+]) {
+  addRouteHandler(SiteRoutesMap, method, "v1/folders", handler);
+}
+
 // haxtheweb/issues#1149: replace an image's contents with a browser-made one
 addRouteHandler(
   SiteRoutesMap,
