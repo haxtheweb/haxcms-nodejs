@@ -6,6 +6,7 @@ const {
 const {
   applySiteDetailOperation,
 } = require("../../lib/siteDetailOperations.js");
+const pluginSystem = require("../../lib/plugins/pluginSystem.js");
 const { clientSafeErrorDetail } = require("../../lib/clientErrorMessage.js");
 
 /**
@@ -33,7 +34,23 @@ async function updateSiteDetails(req, res) {
   }
   const payload = ensureRequestBodyObject(req);
   try {
-    const result = await applySiteDetailOperation(site, payload);
+    // this writes site.json, so it is a manifest save like the settings
+    // screens (manifest.before.save): a veto refuses it before it is written
+    const result = await applySiteDetailOperation(site, payload, {
+      beforeSave: (changed) =>
+        pluginSystem.siteSave(changed, {
+          stored: () =>
+            require("../../lib/HAXCMS.js").HAXCMS.loadSite(
+              changed.manifest.metadata.site.name,
+            ),
+          user: pluginSystem.userRecord(
+            req.haxcmsSiteApiAuth && req.haxcmsSiteApiAuth.userName,
+          ),
+        }),
+    });
+    if (result.veto) {
+      return pluginSystem.refuse(res, result.veto);
+    }
     return res.status(200).json({
       status: 200,
       data: { operation: result.operation, ...result.site },
