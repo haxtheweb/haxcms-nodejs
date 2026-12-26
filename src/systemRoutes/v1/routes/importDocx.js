@@ -1,5 +1,10 @@
 // mammoth loads on first use, not at startup
 const { boundZipBuffer } = require("../../../lib/boundedZip.js");
+const {
+  DOCX_STYLE_MAP,
+  withoutBookmarkLeftovers,
+  withoutTableOfContents,
+} = require("../../../lib/docxTableOfContents.js");
 const { parse } = require("node-html-parser");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
@@ -95,19 +100,23 @@ async function importDocx(req, res) {
     }
 
     const mammothOptions = {
-      styleMap: ["u => em", "strike => del"],
+      styleMap: DOCX_STYLE_MAP,
     };
 
     let html = "";
     try {
       const { convertToHtml } = require("mammoth");
       const result = await convertToHtml(
-        { buffer: await boundZipBuffer(buffer, "docx") },
+        {
+          buffer: await withoutTableOfContents(
+            await boundZipBuffer(buffer, "docx"),
+          ),
+        },
         mammothOptions,
       );
       html = result.value;
       html = processDocxHtml(html);
-      html = stripMSWord(html);
+      html = withoutBookmarkLeftovers(stripMSWord(html));
     } catch (e) {
       html = "";
       throw new Error(`Error converting DOCX: ${clientSafeErrorDetail(e)}`);
