@@ -298,6 +298,10 @@ test("saveNode stores the page image's framing and cuts it", async (t) => {
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.equal(page.metadata.imageFraming, FRAMING, "cleaned and kept");
   assert.equal(fx.has(SM_600), true);
+  // the same save records the image's size (haxtheweb/issues#3578)
+  assert.equal(page.metadata.imageInfo.image, "files/hero.jpg");
+  assert.equal(page.metadata.imageInfo.width, 1600);
+  assert.equal(page.metadata.imageInfo.height, 900);
   // a framing that frames nothing is dropped
   res = await saveWith(t, fx, page, {
     image: "files/hero.jpg",
@@ -313,6 +317,7 @@ test("saveNode stores the page image's framing and cuts it", async (t) => {
   res = await saveWith(t, fx, page, { "image-framing": FRAMING });
   assert.equal(res.statusCode, 200);
   assert.equal(page.metadata.image, undefined);
+  assert.equal(page.metadata.imageInfo, undefined);
   assert.equal(
     Object.prototype.hasOwnProperty.call(page.metadata, "imageFraming"),
     false,
