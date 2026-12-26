@@ -320,6 +320,60 @@ describe("notification sources", () => {
     assert.ok(items.every((i) => i.source !== "core.page-check"));
   });
 
+  test("old pages, only on sites that asked, with a link to Freshness", async (t) => {
+    const root = useRoot(t);
+    const insightsStore = require("../../src/lib/insightsStore.js");
+    const now = Math.floor(ctx().now.getTime() / 1000);
+    const page = (days) => ({
+      id: `p${days}`,
+      metadata: { updated: now - days * 86400 },
+    });
+    for (const [name, items, days] of [
+      ["asked", [page(400), page(500), page(10)], 365],
+      ["one", [page(100)], 90],
+      ["fresh", [page(10)], 90],
+      ["silent", [page(4000)], null],
+    ]) {
+      writeSite(root, name, `uuid-${name}`);
+      const file = path.join(root, "_sites", name, "site.json");
+      const site = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...site, items }));
+      if (days) {
+        insightsStore.saveSettings(HAXCMS.configDirectory, `uuid-${name}`, {
+          reminderDays: days,
+        });
+      }
+    }
+    const items = (await notifications.collectNotifications(ctx())).filter(
+      (i) => i.source === "core.stale-pages",
+    );
+    assert.deepEqual(
+      items.map((i) => [i.id, i.severity, i.description, i.fingerprint]),
+      [
+        [
+          "core.stale-pages/site.uuid-asked",
+          "info",
+          "2 pages not saved in 365 days",
+          "days-365",
+        ],
+        [
+          "core.stale-pages/site.uuid-one",
+          "info",
+          "1 page not saved in 90 days",
+          "days-90",
+        ],
+      ],
+    );
+    assert.deepEqual(items[0].i18n, {
+      description: "stalePages",
+      params: { count: 2, days: 365 },
+    });
+    assert.deepEqual(items[0].action, {
+      type: "link",
+      href: "/_sites/asked/?admin=reports-freshness",
+    });
+  });
+
   test("page check findings, the welcome and today's tip, worst first", async (t) => {
     const root = useRoot(t);
     writeSite(root, "review", "uuid-review", { fix: 0, check: 2 });
