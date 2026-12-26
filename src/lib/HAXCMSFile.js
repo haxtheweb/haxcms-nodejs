@@ -1463,6 +1463,8 @@ class HAXCMSFile {
             await dataStore.buildFileRecordFromDisk(fileApiPath);
           if (storeRecord) {
             dataStore.upsertRecord(storeRecord);
+            // the one the index keeps: another file can hold the first choice
+            returnData.file.uuid = storeRecord.uuid;
           }
         } catch {
           // best-effort; never block an otherwise-successful upload
