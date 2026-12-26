@@ -21,6 +21,7 @@ const FileContentScanner = require("../../../lib/FileContentScanner.js");
 const { applySkeletonChoices } = require("../../../lib/skeletonChoices.js");
 const { applyKitConfig } = require("../../../lib/kitConfig.js");
 const kitPlugins = require("../../../lib/kitPlugins.js");
+const { describePageImages } = require("../../../lib/pageImageInfo.js");
 const publishing = require("../../../lib/publishing.js");
 const lineageLib = require("../../../lib/lineage.js");
 const {
@@ -1139,6 +1140,14 @@ async function createSite(req, res) {
       }
       if (Object.keys(filesToDownload).length > 0) {
         await linkImportedPageFiles(site);
+        // the files are in: page images get their size and small copy
+        // (haxtheweb/issues#3578)
+        if (
+          (await describePageImages(site.siteDirectory, site.manifest.items)) >
+          0
+        ) {
+          await site.manifest.save(false);
+        }
       }
     }
     // download user-customized theme and custom files (imported from another instance)

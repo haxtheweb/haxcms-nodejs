@@ -7,6 +7,7 @@ const {
 } = require("./sanitizeContent.js");
 const { planItemSave } = require("./itemSave.js");
 const { platformAllows } = require("./platformFeatures.js");
+const { describePageImage } = require("./pageImageInfo.js");
 const FileContentScanner = require("./FileContentScanner.js");
 const {
   toPlainText,
@@ -465,6 +466,8 @@ async function writePage(site, page, message) {
     pageContentForScan,
   );
 
+  // the page image's size and small copy (haxtheweb/issues#3578)
+  await describePageImage(site.siteDirectory, page.metadata);
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
   await site.manifest.save(false);
   await site.updateAlternateFormats();
