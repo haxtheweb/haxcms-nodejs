@@ -96,6 +96,7 @@ const v1ContentRoutes = require("../siteRoutes/v1/content.js");
 const v1ContentBlockRoutes = require("../siteRoutes/v1/contentBlocks.js");
 const v1LinkCheckRoutes = require("../siteRoutes/v1/linkChecks.js");
 const v1PageCheckRoutes = require("../siteRoutes/v1/pageCheck.js");
+const v1InsightsRoutes = require("../siteRoutes/v1/insights.js");
 
 const V1_ENTITY_ROUTE_DEFINITIONS = [
   { route: "site", file: "site", detailParam: "" },
@@ -364,6 +365,25 @@ addRouteHandler(
   "post",
   "v1/site/page-check",
   v1PageCheckRoutes.reportSitePageCheck,
+);
+// haxtheweb/issues#3574: what Reports keeps for a site (private)
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/site/insights",
+  v1InsightsRoutes.getSiteInsights,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "patch",
+  "v1/site/insights",
+  v1InsightsRoutes.updateSiteInsights,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/site/insights/scans",
+  v1InsightsRoutes.addSiteInsightsScan,
 );
 addRouteHandler(
   SiteRoutesMap,

@@ -36,6 +36,7 @@
 const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
+const insightsStore = require("./insightsStore.js");
 const pluginSystem = require("./plugins/pluginSystem.js");
 
 const KINDS = ["status", "announcement", "tip", "job"];
@@ -602,14 +603,13 @@ function tipOfTheDay(items, now = new Date()) {
   return items[h % items.length];
 }
 
-/** core: page check findings on your sites (the same roll-up as listSites) */
-function pageCheckSource(ctx) {
-  const HAXCMS = ctx.HAXCMS;
+/** your sites, by folder name: [{ name, site }], site being its site.json */
+function readSites(HAXCMS) {
   const dir = path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory);
   if (!fs.existsSync(dir)) {
     return [];
   }
-  const items = [];
+  const sites = [];
   for (const name of fs.readdirSync(dir).sort()) {
     if (name.startsWith(".")) {
       continue;
@@ -620,9 +620,18 @@ function pageCheckSource(ctx) {
     } catch {
       continue;
     }
-    if (!site || typeof site !== "object" || !site.id) {
-      continue;
+    if (site && typeof site === "object" && site.id) {
+      sites.push({ name, site });
     }
+  }
+  return sites;
+}
+
+/** core: page check findings on your sites (the same roll-up as listSites) */
+function pageCheckSource(ctx) {
+  const HAXCMS = ctx.HAXCMS;
+  const items = [];
+  for (const { name, site } of readSites(HAXCMS)) {
     const summary = pageCheckStatus.summarize(
       pageCheckStatus.readRecord(HAXCMS.configDirectory, site.id),
       site.items,
@@ -651,6 +660,53 @@ function pageCheckSource(ctx) {
       action: {
         type: "link",
         href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/`,
+      },
+    });
+  }
+  return items;
+}
+
+/**
+ * core: pages nobody has saved in a while, on sites where someone asked to be
+ * reminded (Reports > Freshness, haxtheweb/issues#3574). Worked out from the
+ * dates in site.json when the bell is read, so it needs no scheduled job.
+ */
+function stalePagesSource(ctx) {
+  const HAXCMS = ctx.HAXCMS;
+  const when = ctx.now instanceof Date ? ctx.now.getTime() : Date.now();
+  const items = [];
+  for (const { name, site } of readSites(HAXCMS)) {
+    const { settings } = insightsStore.readRecord(
+      HAXCMS.configDirectory,
+      site.id,
+    );
+    const days = settings.reminderDays;
+    const count = days
+      ? insightsStore.stalePages(site.items, days, Math.floor(when / 1000))
+      : 0;
+    if (count === 0) {
+      continue;
+    }
+    items.push({
+      id: `site.${site.id}`,
+      kind: "status",
+      severity: "info",
+      icon: "icons:update",
+      title: site.title || name,
+      description:
+        count === 1
+          ? `1 page not saved in ${days} days`
+          : `${count} pages not saved in ${days} days`,
+      i18n: {
+        description: count === 1 ? "stalePagesOne" : "stalePages",
+        params: { count, days },
+      },
+      // a new interval is a new question; another page aging in is not
+      fingerprint: `days-${days}`,
+      dismiss: "snooze",
+      action: {
+        type: "link",
+        href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/?admin=reports-freshness`,
       },
     });
   }
@@ -823,6 +879,7 @@ function coreSources() {
   return new Map([
     ["core.jobs", jobsSource],
     ["core.page-check", pageCheckSource],
+    ["core.stale-pages", stalePagesSource],
     ["core.release", releaseSource],
     ["core.tips", tipSource],
   ]);
