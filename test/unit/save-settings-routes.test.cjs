@@ -364,7 +364,8 @@ describe("saveManifest", () => {
           theme: {
             "manifest-metadata-theme-element": "my-theme",
             "manifest-metadata-theme-variables-image": "files/hero.png",
-            "manifest-metadata-theme-variables-imageAlt": "Hero",
+            "manifest-metadata-theme-variables-imageAlt":
+              " Smith & <b>Sons</b> ",
             "manifest-metadata-theme-variables-imageLink":
               "https://example.com",
             "manifest-metadata-theme-variables-cssVariable": "blue",
@@ -425,7 +426,7 @@ describe("saveManifest", () => {
     );
     assert.equal(manifest.metadata.theme.variables.palette, "my-palette");
     assert.equal(manifest.metadata.theme.variables.image, "files/hero.png");
-    assert.equal(manifest.metadata.theme.variables.imageAlt, "Hero");
+    assert.equal(manifest.metadata.theme.variables.imageAlt, "Smith & Sons");
     assert.equal(
       manifest.metadata.theme.variables.imageLink,
       "https://example.com",

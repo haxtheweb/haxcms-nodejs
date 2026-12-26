@@ -1,5 +1,6 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
+const { stripTags } = require("../../../lib/phpStrings.js");
 const {
   sanitizeURLValue,
   sanitizeSettingText,
@@ -313,8 +314,10 @@ async function saveAppearanceSettings(req, res) {
         .json({ status: 400, data: { message: "invalid imageAlt value" } });
       return;
     }
+    // plain text, not entity-encoded: themes escape it when they draw it, so
+    // an encoded & would be read out as "&amp;"
     site.manifest.metadata.theme.variables.imageAlt =
-      sanitizeSettingText(imageAltValue);
+      stripTags(imageAltValue).trim();
   }
   if (
     Object.prototype.hasOwnProperty.call(

@@ -255,11 +255,13 @@ async function saveManifest(req, res) {
             "manifest-metadata-theme-variables-imageAlt"
           ] !== "undefined"
         ) {
-          site.manifest.metadata.theme.variables.imageAlt = sanitizeSettingText(
+          // plain text, not entity-encoded: themes escape it when they draw
+          // it, so an encoded & would be read out as "&amp;"
+          site.manifest.metadata.theme.variables.imageAlt = stripTags(
             req.body["manifest"]["theme"][
               "manifest-metadata-theme-variables-imageAlt"
             ],
-          );
+          ).trim();
         }
         if (
           typeof req.body["manifest"]["theme"][
