@@ -174,7 +174,7 @@ function siteDetailsSummary(site) {
   };
 }
 
-async function applySiteDetailOperation(site, details = {}) {
+async function applySiteDetailOperation(site, details = {}, opts = {}) {
   if (!site || !site.manifest || !site.manifest.metadata) {
     throw createStatusError(404, "Unable to resolve site context");
   }
@@ -406,7 +406,16 @@ async function applySiteDetailOperation(site, details = {}) {
     site.manifest.metadata.site = {};
   }
   site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
+  // a plugin may refuse the change before anything is written
+  const pluginSave =
+    typeof opts.beforeSave === "function" ? await opts.beforeSave(site) : null;
+  if (pluginSave && pluginSave.veto) {
+    return { operation, veto: pluginSave.veto };
+  }
   await site.manifest.save(false);
+  if (pluginSave) {
+    await pluginSave.after();
+  }
   if (REBUILDS_MANAGED_FILES.has(operation)) {
     await site.rebuildManagedFiles();
   }

@@ -1952,6 +1952,82 @@ describe("settings screens and the other page writes fire the manifest and page 
     setProbe({});
   });
 
+  test("editing one site field in place goes through the manifest hooks; a veto writes nothing", async () => {
+    const {
+      updateSiteDetails,
+    } = require("../../src/siteRoutes/v1/siteDetails.js");
+    // refuses a site title with "forbidden" in it, and says when it was asked
+    const guard = path.join(testRoot, "_plugins", "fx-site-guard");
+    fs.outputFileSync(
+      path.join(guard, "plugin.yaml"),
+      [
+        'specVersion: "0.1.0"',
+        "id: fx-site-guard",
+        "uuid: 7c2f4b1e-93a8-4d57-8e21-5f0b6c9d3a14",
+        "title: fx-site-guard (test fixture)",
+        "description: Refuses a site title that contains forbidden.",
+        "version: 0.1.0",
+        "runtimes: [nodejs]",
+        "entry:",
+        "  nodejs: src/nodejs/index.js",
+        "hooks:",
+        "  - name: manifest.before.save",
+        "  - name: manifest.after.save",
+        "",
+      ].join("\n"),
+    );
+    fs.outputFileSync(
+      path.join(guard, "src", "nodejs", "index.js"),
+      `const title = (r) => String((r && r.title) || "");
+export default { hooks: {
+  "manifest.before.save": (ctx) => {
+    ctx.log.info("asked " + title(ctx.previous) + " > " + title(ctx.subject));
+    if (/forbidden/i.test(title(ctx.subject))) return ctx.veto("that title is not allowed");
+  },
+  "manifest.after.save": (ctx) => { ctx.log.info("saved " + title(ctx.subject)); },
+} };
+`,
+    );
+    pluginSystem.reset();
+    const on = await pluginSystem.enable(null, "fx-site-guard", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+    pluginSystem.reset();
+    try {
+      const rename = async (title) => {
+        const res = stubRes();
+        await updateSiteDetails(
+          siteReq(await hooksSite(), { operation: "setTitle", title }),
+          res,
+        );
+        return res;
+      };
+      const heard = async () =>
+        (await pluginSystem.host(await hooksSite(), { user: null })).log
+          .map((l) => l.message)
+          .filter((m) => /^(asked|saved) /.test(m));
+      const was = (await hooksSite()).manifest.title;
+      assert.equal((await rename("Renamed in place")).statusCode, 200);
+      assert.equal((await hooksSite()).manifest.title, "Renamed in place");
+      // the before hook compares with what is on disk
+      assert.deepEqual(await heard(), [
+        `asked ${was} > Renamed in place`,
+        "saved Renamed in place",
+      ]);
+      const refused = await rename("A forbidden title");
+      assert.equal(refused.statusCode, 409);
+      assert.deepEqual(refused.body.data, {
+        message: "that title is not allowed",
+        plugin: "fx-site-guard",
+      });
+      assert.equal((await hooksSite()).manifest.title, "Renamed in place");
+      assert.equal((await heard()).length, 3, "and nothing was saved");
+    } finally {
+      await pluginSystem.disable(null, "fx-site-guard", {});
+      fs.removeSync(guard);
+      pluginSystem.reset();
+    }
+  });
+
   test("a page write outside the page save fires the page hooks; a veto refuses it", async () => {
     const s = await hooksSite();
     const page = s.manifest.items[0];
