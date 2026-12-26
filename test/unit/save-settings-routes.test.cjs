@@ -989,7 +989,7 @@ describe("saveNode", () => {
     assert.equal(res.body.data.message, "failed to write");
   });
 
-  test("a full page-break save updates page attributes, metadata, and schema media", async (t) => {
+  test("a full page-break save updates page attributes, metadata, and media lists", async (t) => {
     const page = makeFakePage();
     const placeBefore = { indent: page.indent, order: page.order };
     const site = makeFakeSite();
@@ -1007,12 +1007,9 @@ describe("saveNode", () => {
             'description="A page" tags="t1" icon="icons:home" accent-color="blue" related-items="r-1" ' +
             'image="files/img.png" link-url="https://x.example.com" link-target="_blank" ' +
             'page-type="two-col" order="2" depth="1" override-pathauto="true"></page-break>' +
-            "<p>Hello world</p>",
-          schema: [
-            { tag: "img", properties: { src: "img.png" } },
-            { tag: "media-image", properties: { source: "hero.png" } },
-            { tag: "video-player", properties: { source: "video.mp4" } },
-          ],
+            '<p>Hello world <img src="img.png"></p>' +
+            '<media-image source="hero.png"></media-image>' +
+            '<video-player source="video.mp4"></video-player>',
         },
       }),
       res,

@@ -37,6 +37,7 @@ const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
 const insightsStore = require("./insightsStore.js");
+const linkRecord = require("./linkRecord.js");
 const pluginSystem = require("./plugins/pluginSystem.js");
 
 const KINDS = ["status", "announcement", "tip", "job"];
@@ -713,6 +714,54 @@ function stalePagesSource(ctx) {
   return items;
 }
 
+/**
+ * core: outside links that worked and stopped, on sites where someone asked
+ * for them to be checked again (Reports > Links, haxtheweb/issues#3574). Goes
+ * by the answers already stored: reading the bell checks nothing.
+ */
+function brokenLinksSource(ctx) {
+  const HAXCMS = ctx.HAXCMS;
+  const items = [];
+  for (const { name, site } of readSites(HAXCMS)) {
+    const { settings } = insightsStore.readRecord(
+      HAXCMS.configDirectory,
+      site.id,
+    );
+    if (!settings.linkRecheckDays) {
+      continue;
+    }
+    const { count, newest } = linkRecord.stoppedWorking(
+      linkRecord.readLinks(HAXCMS.configDirectory, site.id),
+    );
+    if (count === 0) {
+      continue;
+    }
+    items.push({
+      id: `site.${site.id}`,
+      kind: "status",
+      severity: "warning",
+      icon: "icons:warning",
+      title: site.title || name,
+      description:
+        count === 1
+          ? "1 outside link stopped working"
+          : `${count} outside links stopped working`,
+      i18n: {
+        description: count === 1 ? "brokenLinksOne" : "brokenLinks",
+        params: { count },
+      },
+      // comes back when another link stops, not when one is fixed
+      fingerprint: `broke-${newest}`,
+      dismiss: "snooze",
+      action: {
+        type: "link",
+        href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/?admin=reports-links`,
+      },
+    });
+  }
+  return items;
+}
+
 /** core: "Welcome to HAX <version>", until you dismiss it */
 async function releaseSource(ctx) {
   const latest = await latestRelease(ctx);
@@ -880,6 +929,7 @@ function coreSources() {
     ["core.jobs", jobsSource],
     ["core.page-check", pageCheckSource],
     ["core.stale-pages", stalePagesSource],
+    ["core.broken-links", brokenLinksSource],
     ["core.release", releaseSource],
     ["core.tips", tipSource],
   ]);

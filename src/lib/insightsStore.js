@@ -44,6 +44,9 @@ const SETTINGS = {
   reminderDays: [30, 3650],
   // Reports scans again when the last one is this many days old; not stored = off
   rescanDays: [1, 365],
+  // outside links are checked again when the last answer is this many days old,
+  // and the bell says which stopped working; not stored = off
+  linkRecheckDays: [1, 365],
 };
 
 // name: highest

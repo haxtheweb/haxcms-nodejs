@@ -29,6 +29,7 @@ const {
   cascadeSlugUpdates,
 } = require("../../../lib/nodeDetailOperations.js");
 const FileContentScanner = require("../../../lib/FileContentScanner.js");
+const { rebuildPageMedia } = require("../../../lib/pageMedia.js");
 const {
   pageDetailsSnapshot,
   pageSaveSummary,
@@ -80,14 +81,9 @@ async function saveNode(req, res) {
   ) {
     let bodyParams = req.body;
     let site = await HAXCMS.loadSite(req.body["site"]["name"]);
-    let schema = [];
     let body;
     if (bodyParams["node"]["body"]) {
       body = bodyParams["node"]["body"];
-      // we ship the schema with the body
-      if (bodyParams["node"]["schema"]) {
-        schema = bodyParams["node"]["schema"];
-      }
     }
     let details = {};
     // if we have details object then merge configure and advanced
@@ -658,52 +654,11 @@ async function saveNode(req, res) {
               readtime = 1;
             }
             page.metadata.readtime = readtime;
-            // reset because we rebuild this each page save
+            // the page's image and video lists, for metadata / theming
+            // purposes: read from the content as saved, like the files below
             page.metadata.videos = [];
             page.metadata.images = [];
-            // pull schema apart and see if we have any media
-            // that other things could use for metadata / theming purposes
-            let schemaElements = [];
-            if (Array.isArray(schema)) {
-              schemaElements = schema;
-            } else if (schema && typeof schema === "object") {
-              for (var schemaKey in schema) {
-                if (schema[schemaKey]) {
-                  schemaElements.push(schema[schemaKey]);
-                }
-              }
-            }
-            for (var elementKey in schemaElements) {
-              let element = schemaElements[elementKey];
-              if (!element || !element["tag"]) {
-                continue;
-              }
-              if (!element["properties"]) {
-                element["properties"] = {};
-              }
-              switch (element["tag"]) {
-                case "img":
-                  if (element["properties"]["src"]) {
-                    page.metadata.images.push(element["properties"]["src"]);
-                  }
-                  break;
-                case "a11y-gif-player":
-                  if (element["properties"]["src"]) {
-                    page.metadata.images.push(element["properties"]["src"]);
-                  }
-                  break;
-                case "media-image":
-                  if (element["properties"]["source"]) {
-                    page.metadata.images.push(element["properties"]["source"]);
-                  }
-                  break;
-                case "video-player":
-                  if (element["properties"]["source"]) {
-                    page.metadata.videos.push(element["properties"]["source"]);
-                  }
-                  break;
-              }
-            }
+            rebuildPageMedia(page, sanitizedContent);
             // #3043: rebuild page.metadata.files as a deduped uuid-string
             // array from a content path-scan. A file removed from the
             // content drops out of the set automatically.

@@ -24,6 +24,7 @@ const {
   materializeInlineImages,
 } = require("../../../lib/materializeInlineImages.js");
 const { cutPageImages } = require("../../../lib/pageImageCuts.js");
+const { rebuildPageMedia } = require("../../../lib/pageMedia.js");
 const {
   getRequestHeaderValue,
   assertSiteFeature,
@@ -490,12 +491,12 @@ async function createNode(req, res) {
             copied.forEach((detail) => {
               page.metadata[detail] = from[detail];
             });
-            if (copied.length) {
-              await site.manifest.save();
-            }
             // write it to the file system
             // this all seems round about but it's more secure
             alternateContent = sanitizeHTMLForStorage(content);
+            if (rebuildPageMedia(page, alternateContent) || copied.length) {
+              await site.manifest.save();
+            }
             await page.writeLocation(alternateContent, site.siteDirectory);
           }
         }
@@ -526,11 +527,14 @@ async function createNode(req, res) {
           // helper just saved), not pre-existing files/ refs.
           // only a page that brought files gets the list (same rule as
           // addPage and haxcms-php)
+          const mediaChanged = rebuildPageMedia(page, alternateContent);
           if (uuids.length > 0) {
             if (!page.metadata) {
               page.metadata = {};
             }
             page.metadata.files = uuids;
+          }
+          if (mediaChanged || uuids.length > 0) {
             await site.manifest.save();
           }
         }
