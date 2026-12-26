@@ -54,6 +54,11 @@ const { safeFetch } = safeFetchModule;
 const { sanitizeHTMLForStorage } = sanitizeContent;
 const { resolveContainedPath } = pathConfinement;
 
+// how long one hop of ctx.fetch may take (spec/13): core's own limit (15 s) unless the plugin asks, 2 minutes at most
+const MAX_FETCH_MS = 120000;
+export const fetchTimeout = (ms) =>
+  Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_FETCH_MS) : undefined;
+
 const clone = (v) =>
   v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 // drops "<...>" tag spans (as /<[^>]+>/g does) without a regex sanitizer; the result is a path segment of
@@ -715,6 +720,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const opts = Object.assign({}, init, {
       maxRedirects: 0,
       redirect: "manual",
+      timeoutMs: fetchTimeout(init && init.timeoutMs),
     });
     return safeFetch(url, opts);
   }
