@@ -15,10 +15,12 @@
 //   GET  .../plugins/<id>/assets/<path>          one of its front-end files (frontend/dist), no credentials
 //   GET  .../plugins/openapi.json|yaml           what the plugins that are on add to the API, for that scope
 //   GET  .../plugins/<id>/openapi.json|yaml      the same for one plugin
+//   POST /x/api/v1/plugins/insights.check        results plugins add to core's screens (JWT + site token)
 //   GET  /system/api/v1/plugins/<id>/page/<tag>  one of its admin elements on a page of its own, no credentials
 // assets, page, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
 // take them. PLATFORM_ROUTES, SITE_PLATFORM_ROUTES and SYSTEM_PLATFORM_ROUTES below are the list, and src/openapi documents each entry.
 const pluginSystem = require("./pluginSystem.js");
+const { insightsCheck } = require("./insightsCheck.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -159,6 +161,14 @@ const SITE_PLATFORM_ROUTES = [
     path: "/xapi.json",
     handler: "xapi",
     credentials: false,
+  },
+  // core's side of the insights.check contract (insightsCheck.js), at the contract's own name: a dot is never in a
+  // plugin id
+  {
+    method: "post",
+    path: "/insights.check",
+    handler: "insightsCheck",
+    credentials: true,
   },
 ];
 
@@ -579,6 +589,34 @@ function mountPluginRoutes(app, deps) {
     const data = await pluginSystem.registry(site, { user: userOf(auth) });
     return res.json({ status: 200, data });
   };
+  // POST x/api/v1/plugins/insights.check: results plugins add to core's screens. Not a site write: a check waits for
+  // another service, and it must not hold the site's write lock meanwhile (a plugin's own stores lock themselves)
+  const insightsCheckRoute = () => async (req, res) => {
+    try {
+      const site = await deps.resolveSite(req).catch(() => null);
+      const auth = deps.resolveAuth(req, site);
+      if (!site || !auth.jwt || !auth.siteToken) {
+        return refuse(res, 401, "access denied");
+      }
+      const user = userOf(auth);
+      const h = await pluginSystem.host(site, { user });
+      const entries = h ? await pluginSystem.registry(site, { user }) : [];
+      const r = await insightsCheck(h, entries, req.body, {
+        rateKey: `${auth.userName || ""}::${site.manifest.metadata.site.name || ""}`,
+      });
+      if (h) {
+        // what a plugin logged goes to the log sinks
+        await pluginSystem.settle(h);
+      }
+      if (r.retryAfterSeconds) {
+        res.set("Retry-After", String(r.retryAfterSeconds));
+      }
+      res.set("Cache-Control", "no-store");
+      return res.status(r.status).json({ status: r.status, data: r.data });
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   const toggle = (scope, action) => async (req, res) => {
     try {
       const site =
@@ -816,6 +854,7 @@ function mountPluginRoutes(app, deps) {
     webmcp: (scope) => webmcpRoute(scope),
     pageContent: () => pageContentRoute(),
     xapi: () => xapiRoute(),
+    insightsCheck: () => insightsCheckRoute(),
   };
   for (const [prefix, scope] of [
     [`${base}system/api/v1/plugins`, "system"],
