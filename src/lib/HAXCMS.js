@@ -351,6 +351,7 @@ const {
   escapeXMLValue,
 } = require("./sanitizeContent.js");
 const { materializeInlineImages } = require("./materializeInlineImages.js");
+const { rebuildPageMedia } = require("./pageMedia.js");
 const { cutPageImages, rebuildPageImages } = require("./pageImageCuts.js");
 const {
   applyPageMetadata,
@@ -2172,9 +2173,10 @@ class HAXCMSSite {
           page.metadata = {};
         }
         page.metadata.files = uuids;
-        if (!bulk) {
-          await this.manifest.save();
-        }
+      }
+      const mediaChanged = rebuildPageMedia(page, alternateContent);
+      if (!bulk && (mediaChanged || uuids.length > 0)) {
+        await this.manifest.save();
       }
     }
     this.writePageAlternateFormats(page, alternateContent);

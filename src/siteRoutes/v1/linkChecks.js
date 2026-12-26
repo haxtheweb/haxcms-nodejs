@@ -1,11 +1,82 @@
 const { HAXCMS } = require("../../lib/HAXCMS.js");
 const { siteHTMLContent } = require("../../lib/JOSHelpers.js");
 const linkChecker = require("../../lib/linkChecker.js");
+const linkRecord = require("../../lib/linkRecord.js");
+const siteWriteLock = require("../../lib/siteWriteLock.js");
 const {
   getApiBasePath,
   resolveSiteForRequest,
   sendFormattedResponse,
 } = require("./siteRouteUtils.js");
+
+/** the HTML of every page, published or not: authors fix links in drafts too */
+function loadSiteHtml(site) {
+  return siteHTMLContent(site, null, null, true);
+}
+
+/**
+ * Keep a check's answers (lib/linkRecord.js, haxtheweb/issues#3574). Best
+ * effort: the check has its answers whether or not they can be stored.
+ * @returns {Promise<Map>} the stored answers by href
+ */
+async function keepAnswers(site, rows, siteLinks) {
+  let kept = [];
+  if (linkRecord.recordPath(HAXCMS.configDirectory, site.manifest.id)) {
+    try {
+      // this request holds no write lock (siteWriteLock LOCK_FREE_ROUTES)
+      kept = await siteWriteLock.transaction(site, () =>
+        linkRecord.updateLinks(
+          HAXCMS.configDirectory,
+          site.manifest.id,
+          rows,
+          (href) => siteLinks.has(href),
+        ),
+      );
+    } catch (e) {
+      console.error("HAXcms: link check answers not stored:", e.message);
+    }
+  }
+  return new Map(kept.map((entry) => [entry.href, entry]));
+}
+
+/**
+ * Drop the answers for links that are no longer in the pages, so a link
+ * somebody removed stops being reported. Reads the pages only when there is
+ * something to report.
+ */
+async function forgetRemovedLinks(site) {
+  const links = linkRecord.readLinks(HAXCMS.configDirectory, site.manifest.id);
+  if (linkRecord.stoppedWorking(links).count > 0) {
+    await keepAnswers(
+      site,
+      [],
+      linkChecker.extractOutsideLinks(await loadSiteHtml(site)),
+    );
+  }
+}
+
+/**
+ * GET x/api/v1/site/check-links
+ *
+ * The last answer for each outside link, with when it stopped working.
+ * Private: authenticated-site at the route gate (site-spec.yaml).
+ */
+async function getSiteLinkChecks(req, res) {
+  const site = await resolveSiteForRequest(req);
+  if (!site || !site.manifest) {
+    return res.status(404).json({
+      status: 404,
+      data: {
+        message:
+          "Unable to resolve site context for /x/api/v1/site/check-links",
+      },
+    });
+  }
+  const results = linkRecord
+    .readLinks(HAXCMS.configDirectory, site.manifest.id)
+    .map(linkRecord.toRow);
+  return sendFormattedResponse(req, res, { count: results.length, results });
+}
 
 /**
  * POST x/api/v1/site/check-links
@@ -47,7 +118,7 @@ async function checkSiteLinks(req, res) {
   const outcome = await linkChecker.checkSiteLinks({
     site: site,
     links: links,
-    loadSiteHtml: (s) => siteHTMLContent(s, null, null, true),
+    loadSiteHtml: loadSiteHtml,
     rateKey: String(auth.userName || "") + "::" + String(auth.siteName || ""),
     rateSettings: rateSettings,
   });
@@ -63,6 +134,7 @@ async function checkSiteLinks(req, res) {
       },
     });
   }
+  const kept = await keepAnswers(site, outcome.results, outcome.siteLinks);
   const apiBasePath = getApiBasePath(req);
   return sendFormattedResponse(
     req,
@@ -72,7 +144,13 @@ async function checkSiteLinks(req, res) {
       checked: outcome.checked,
       cached: outcome.cached,
       deferred: outcome.deferred,
-      results: outcome.results,
+      results: outcome.results.map((row) => {
+        const entry = kept.get(row.href);
+        return {
+          ...row,
+          brokeAt: entry ? linkRecord.toRow(entry).brokeAt : null,
+        };
+      }),
       limits: {
         maxLinks: linkChecker.LINK_CHECK_MAX_LINKS,
         windowSeconds: Math.round(rateSettings.windowMs / 1000),
@@ -93,4 +171,6 @@ async function checkSiteLinks(req, res) {
 
 module.exports = {
   checkSiteLinks,
+  getSiteLinkChecks,
+  forgetRemovedLinks,
 };

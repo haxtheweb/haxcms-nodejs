@@ -2443,7 +2443,7 @@ const appReady = systemStructureContext().then((site) => {
           // spec/06 traces: how long this write waited for the site write lock (set as the route starts)
           const lockAsked = Date.now();
           const runSiteRoute = () => {
-            if (!siteWriteLock.isReadMethod(siteMethod)) {
+            if (siteWriteLock.takesWriteLock(siteMethod, siteRoute)) {
               req.haxSiteLockWaitedMs = Date.now() - lockAsked;
             }
             return runCommitScopedHandler(
@@ -2456,7 +2456,7 @@ const appReady = systemStructureContext().then((site) => {
               next,
             );
           };
-          if (siteWriteLock.isReadMethod(siteMethod)) {
+          if (!siteWriteLock.takesWriteLock(siteMethod, siteRoute)) {
             return runSiteRoute();
           }
           // haxtheweb/issues#3466: one write at a time per site
