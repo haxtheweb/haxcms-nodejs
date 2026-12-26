@@ -30,6 +30,7 @@ const fs = require("fs");
 const YAML = require("yaml");
 const records = require("./pluginRecords.js");
 const sitePluginList = require("./sitePluginList.js");
+const pluginFiles = require("./pluginFiles.js");
 const coreLog = require("../coreLog.js");
 const { AsyncLocalStorage } = require("async_hooks");
 // the core operation this async context is inside (operation() below): its site and its engine view
@@ -1034,6 +1035,25 @@ function outlineChanges(stored, submitted) {
   return out;
 }
 
+/**
+ * The file an address under a site asks for, when an active plugin of that site wrote it (pluginFiles.js); null
+ * otherwise. `requestPath` is decoded and below the site: /events.ics
+ */
+async function managedFile(site, requestPath, opts = {}) {
+  if (
+    process.env.HAXCMS_PLUGINS === "off" ||
+    !pluginFiles.pluginMayOwn(String(requestPath || "").replace(/^\//, "")) ||
+    !(await listening(site, opts))
+  ) {
+    return null;
+  }
+  return pluginFiles.fileFor(
+    site.siteDirectory,
+    (await rootHost(site, opts.root)).plugins,
+    requestPath,
+  );
+}
+
 /** rebuild.before / rebuild.after around core's managed-file rewrite (updateAlternateFormats). */
 async function rebuild(site, reason = "save", opts = {}) {
   if (!(await listening(site, opts))) {
@@ -1269,6 +1289,9 @@ async function enable(site, id, opts = {}) {
     // a static-capable plugin goes on the site's own list, so the site runs
     // it when it is built from its folder alone (spec/03)
     await sitePluginList.record(site, p.manifest, true);
+    if (!already) {
+      await writeManagedAgain(site, p, opts);
+    }
   }
   if (!site) {
     // every site's engine has to see the new system list
@@ -1309,6 +1332,18 @@ async function disable(site, id, opts = {}) {
   await records.markDisabled(configDirOf(opts.root), site, id);
   if (site) {
     await sitePluginList.record(site, p.manifest, false);
+    // what it generated goes with it; its settings and records stay (spec/03)
+    try {
+      pluginFiles.removePluginFiles(
+        site.siteDirectory,
+        p,
+        (await rootHost(site, opts.root)).plugins,
+      );
+    } catch (e) {
+      console.warn(
+        `HAXcms plugins: ${id}: its files could not be removed: ${e && e.message}`,
+      );
+    }
   }
   reset();
   const entry = await entryOf(site, id, opts);
@@ -1370,15 +1405,15 @@ async function saveSettings(site, id, values, opts = {}) {
   if (!site || (p.manifest.settingsScope || "system") === "system") {
     reset();
   }
-  await rebuildAfterSettings(site, p, opts);
+  await writeManagedAgain(site, p, opts);
   return { status: 200, body };
 }
 
 /**
- * A site plugin that writes managed files (the feeds plugin's rss.xml) writes them again when its settings change,
- * not at the next page save. The settings are stored by then, so a failed rebuild never fails the save.
+ * A site plugin that writes managed files (the feeds plugin's rss.xml) writes them again when its settings change
+ * and when it is turned on, not at the next page save. That is stored by then, so a failed rebuild never fails it.
  */
-async function rebuildAfterSettings(site, p, opts) {
+async function writeManagedAgain(site, p, opts) {
   const can = (p.manifest && p.manifest.capabilities) || [];
   if (!site || !can.includes("output:managedFiles")) {
     return;
@@ -1496,6 +1531,7 @@ module.exports = {
   before,
   after,
   rebuild,
+  managedFile,
   registry,
   enable,
   disable,

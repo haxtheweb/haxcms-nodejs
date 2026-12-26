@@ -87,6 +87,7 @@ const {
 const { resolveContainedPath } = require("./lib/pathConfinement.js");
 const { homePageItem } = require("./lib/outlineUpkeep.js");
 const pluginRender = require("./lib/plugins/pluginRender.js");
+const pluginSystem = require("./lib/plugins/pluginSystem.js");
 const {
   pluginCredentialMiddleware,
 } = require("./lib/plugins/pluginCredential.js");
@@ -2138,6 +2139,24 @@ const appReady = systemStructureContext().then((site) => {
                     siteName: siteName,
                   }),
                 );
+              return;
+            }
+            // a file one of the site's active plugins wrote and declares
+            // (events.ics); a site served on its own serves its whole folder
+            const pluginFile = await pluginSystem.managedFile(
+              siteContext,
+              decodeStaticRequestPath(siteSubPath),
+            );
+            if (pluginFile) {
+              if (rejectStaticWriteMethod(req, res)) {
+                return;
+              }
+              setStaticContentTypeWithCharset(
+                res,
+                pluginFile,
+                "application/octet-stream",
+              );
+              res.sendFile(pluginFile, { root: siteContext.siteDirectory });
               return;
             }
             if (siteContext && siteSubPath.indexOf("/x/") !== 0) {
