@@ -251,7 +251,8 @@ describe("saveAppearanceSettings — theme fields", () => {
       appearanceReq({
         "manifest-metadata-theme-element": "my-theme",
         "manifest-metadata-theme-variables-image": "files/hero.png",
-        "manifest-metadata-theme-variables-imageAlt": "A hero image",
+        "manifest-metadata-theme-variables-imageAlt":
+          " Smith & Sons' <b>shop</b> ",
         "manifest-metadata-theme-variables-imageLink":
           "https://example.com/hero",
         "manifest-metadata-theme-variables-cssVariable":
@@ -275,7 +276,7 @@ describe("saveAppearanceSettings — theme fields", () => {
     assert.equal(theme.name, "My Theme");
     assert.equal(theme.variables.hexCode, "#112233");
     assert.equal(theme.variables.image, "files/hero.png");
-    assert.equal(theme.variables.imageAlt, "A hero image");
+    assert.equal(theme.variables.imageAlt, "Smith & Sons' shop");
     assert.equal(theme.variables.imageLink, "https://example.com/hero");
     // cssVariable normalizes the prefix/suffix and stores the full token
     assert.equal(
