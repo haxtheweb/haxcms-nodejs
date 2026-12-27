@@ -13,6 +13,8 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+const insightsStore = require("../../src/lib/insightsStore.js");
+const linkRecord = require("../../src/lib/linkRecord.js");
 const pageCheckStatus = require("../../src/lib/pageCheckStatus.js");
 const notifications = require("../../src/lib/notifications.js");
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
@@ -322,7 +324,6 @@ describe("notification sources", () => {
 
   test("old pages, only on sites that asked, with a link to Freshness", async (t) => {
     const root = useRoot(t);
-    const insightsStore = require("../../src/lib/insightsStore.js");
     const now = Math.floor(ctx().now.getTime() / 1000);
     const page = (days) => ({
       id: `p${days}`,
@@ -371,6 +372,60 @@ describe("notification sources", () => {
     assert.deepEqual(items[0].action, {
       type: "link",
       href: "/_sites/asked/?admin=reports-freshness",
+    });
+  });
+
+  test("links that stopped working, only where re-checks were asked for", async (t) => {
+    const root = useRoot(t);
+    const stopped = (n) =>
+      ["a", "b", "c"].map((name, i) => ({
+        href: `https://example.org/${name}`,
+        state: i < n ? "broken" : "ok",
+        checked: 2000,
+        ...(i < n ? { brokeAt: 1000 + i } : {}),
+      }));
+    for (const [name, days, links] of [
+      ["asked", 7, stopped(2)],
+      ["fine", 7, stopped(0)],
+      ["not-asked", null, stopped(3)],
+      ["one", 30, stopped(1)],
+    ]) {
+      const id = `uuid-${name}`;
+      writeSite(root, name, id);
+      linkRecord.writeLinks(HAXCMS.configDirectory, id, links);
+      if (days) {
+        insightsStore.saveSettings(HAXCMS.configDirectory, id, {
+          linkRecheckDays: days,
+        });
+      }
+    }
+    const items = (await notifications.collectNotifications(ctx())).filter(
+      (i) => i.source === "core.broken-links",
+    );
+    assert.deepEqual(
+      items.map((i) => [i.id, i.severity, i.description, i.fingerprint]),
+      [
+        [
+          "core.broken-links/site.uuid-asked",
+          "warning",
+          "2 outside links stopped working",
+          "broke-1001",
+        ],
+        [
+          "core.broken-links/site.uuid-one",
+          "warning",
+          "1 outside link stopped working",
+          "broke-1000",
+        ],
+      ],
+    );
+    assert.deepEqual(items[0].i18n, {
+      description: "brokenLinks",
+      params: { count: 2 },
+    });
+    assert.deepEqual(items[0].action, {
+      type: "link",
+      href: "/_sites/asked/?admin=reports-links",
     });
   });
 

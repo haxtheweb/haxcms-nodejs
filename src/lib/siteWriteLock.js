@@ -388,7 +388,7 @@ function systemTransaction(work, options = {}) {
  * the site's file lock, which also covers other processes and the CLI.
  *
  * Invariant: every site API request that can change a site (any method but
- * GET, HEAD and OPTIONS) holds that site's lock from before its handler loads
+ * GET, HEAD and OPTIONS, and LOCK_FREE_ROUTES) holds that site's lock from before its handler loads
  * site.json until the handler has finished, so two saves cannot both read the
  * same outline and have the later write erase the earlier one. Reads are
  * never held up: site.json is replaced atomically (writeFileAtomic), so a
@@ -414,6 +414,23 @@ const requestHold = new AsyncLocalStorage();
 
 function isReadMethod(method) {
   return READ_METHODS.has(String(method || "").toUpperCase());
+}
+
+/**
+ * Requests that are not reads but write nothing in the site folder and can
+ * take many seconds, because they wait on other sites. Holding the lock for
+ * them would hold up, and time out, a page save. A route here must not touch
+ * site.json or the pages, and takes transaction() for any private record it
+ * writes.
+ */
+const LOCK_FREE_ROUTES = new Set(["POST v1/site/check-links"]);
+
+/** Whether a site API request waits its turn to write. */
+function takesWriteLock(method, route) {
+  return (
+    !isReadMethod(method) &&
+    !LOCK_FREE_ROUTES.has(`${String(method).toUpperCase()} ${route}`)
+  );
 }
 
 /**
@@ -507,6 +524,7 @@ module.exports = {
   WAIT_MS,
   RETRY_AFTER_SECONDS,
   isReadMethod,
+  takesWriteLock,
   withSiteWriteLock,
   afterRelease,
 };

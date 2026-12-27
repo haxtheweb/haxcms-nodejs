@@ -362,7 +362,7 @@ async function runPool(items, limit, worker) {
  * @param {Number} [o.now]
  * @param {Number} [o.budgetMs] per-request time budget (test seam)
  * @returns {Promise<Object>} { rateLimited, retryAfterSeconds, results,
- *   checked, cached, deferred, remaining }
+ *   checked, cached, deferred, remaining, siteLinks }
  */
 async function checkSiteLinks(o) {
   var now = typeof o.now === "number" ? o.now : Date.now();
@@ -476,6 +476,7 @@ async function checkSiteLinks(o) {
     retryAfterSeconds: 0,
     remaining: budget.remaining + deferred,
     results: results,
+    siteLinks: siteLinks,
     checked: toFetch.length - deferred,
     cached: cachedCount,
     deferred: deferred,

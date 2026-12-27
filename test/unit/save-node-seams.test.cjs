@@ -10,7 +10,7 @@
 //     removed from the page's metadata
 //   - developer-theme sets a copy of the theme (never the shared entry), and
 //     "_none_" or an unknown theme clears it
-//   - media in the schema becomes metadata.images / metadata.videos
+//   - media in the saved content becomes metadata.images / metadata.videos
 //
 // Constraints honored: CommonJS (.cjs), require(), node:test +
 // node:assert/strict, no optional chaining.
@@ -190,31 +190,25 @@ test("developer-theme sets a copy of the theme; _none_ and an unknown theme clea
   assert.equal("theme" in page.metadata, false);
 });
 
-test("media in the schema becomes the page's images and videos, list or keyed", async (t) => {
-  const schema = [
-    { tag: "img", properties: { src: "files/a.png" } },
-    { tag: "a11y-gif-player", properties: { src: "files/b.gif" } },
-    { tag: "media-image", properties: { source: "files/c.jpg" } },
-    { tag: "video-player", properties: { source: "https://v.example/1" } },
-    { tag: "img" },
-    { tag: "p", properties: { src: "ignored" } },
-    null,
-  ];
-  for (const shape of [schema, Object.assign({}, schema)]) {
-    const { site, page } = makeSite({
-      metadata: { images: ["stale.png"], videos: ["stale"] },
-    });
-    mockSession(t, site);
-    const res = stubRes();
-    await saveNode(save(BREAK(), shape), res);
-    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-    assert.deepEqual(page.metadata.images, [
-      "files/a.png",
-      "files/b.gif",
-      "files/c.jpg",
-    ]);
-    assert.deepEqual(page.metadata.videos, ["https://v.example/1"]);
-  }
+test("media in the saved content becomes the page's images and videos, whatever the schema says", async (t) => {
+  const { site, page } = makeSite({
+    metadata: { images: ["stale.png"], videos: ["stale"] },
+  });
+  mockSession(t, site);
+  const res = stubRes();
+  await saveNode(
+    save(
+      BREAK() +
+        '<p><img src="files/a.png" alt="a"></p>' +
+        '<grid-plate><media-image source="files/c.jpg"></media-image></grid-plate>' +
+        '<video-player source="https://v.example/1"></video-player>',
+      [{ tag: "img", properties: { src: "files/not-in-content.png" } }],
+    ),
+    res,
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(page.metadata.images, ["files/a.png", "files/c.jpg"]);
+  assert.deepEqual(page.metadata.videos, ["https://v.example/1"]);
 });
 
 // haxtheweb/issues#3293: site.json is written once per page save, then the

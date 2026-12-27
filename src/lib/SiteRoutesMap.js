@@ -95,6 +95,7 @@ const v1SiteDetailsRoutes = require("../siteRoutes/v1/siteDetails.js");
 const v1ContentRoutes = require("../siteRoutes/v1/content.js");
 const v1ContentBlockRoutes = require("../siteRoutes/v1/contentBlocks.js");
 const v1LinkCheckRoutes = require("../siteRoutes/v1/linkChecks.js");
+const v1MediaIndexRoutes = require("../siteRoutes/v1/mediaIndex.js");
 const v1PageCheckRoutes = require("../siteRoutes/v1/pageCheck.js");
 const v1InsightsRoutes = require("../siteRoutes/v1/insights.js");
 
@@ -359,6 +360,18 @@ addRouteHandler(
   "post",
   "v1/site/check-links",
   v1LinkCheckRoutes.checkSiteLinks,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "get",
+  "v1/site/check-links",
+  v1LinkCheckRoutes.getSiteLinkChecks,
+);
+addRouteHandler(
+  SiteRoutesMap,
+  "post",
+  "v1/site/media-index",
+  v1MediaIndexRoutes.rebuildSiteMediaIndex,
 );
 addRouteHandler(
   SiteRoutesMap,
