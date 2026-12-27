@@ -8,6 +8,7 @@ const {
   sanitizeURLValue,
   sanitizeHTMLForStorage,
 } = require("../../lib/sanitizeContent.js");
+const { describePageImage } = require("../../lib/pageImageInfo.js");
 const FileContentScanner = require("../../lib/FileContentScanner.js");
 // Security (SEC-ROUTE): client-safe exception text (no paths / stack internals)
 const { clientSafeErrorDetail } = require("../../lib/clientErrorMessage.js");
@@ -1114,6 +1115,8 @@ async function restoreItemRevision(req, res) {
     }
     // the files the restored content uses, not the ones it replaced
     await FileContentScanner.rebuildPageFilesUuids(site, page, revisionContent);
+    // the restored page image's size and small copy (haxtheweb/issues#3578)
+    await describePageImage(site.siteDirectory, page.metadata);
     const now = Math.floor(Date.now() / 1000);
     page.metadata.updated = now;
     if (

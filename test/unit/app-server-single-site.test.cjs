@@ -19,6 +19,7 @@ const fs = require("fs-extra");
 const os = require("os");
 const path = require("path");
 const axios = require("axios");
+const { installDayFeed } = require("../_helpers/day-feed-plugin.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const APP_ENTRY_PATH = path.join(REPO_ROOT, "src", "app.js");
@@ -233,6 +234,7 @@ globalThis.HAXCMS_RUNTIME_CREDENTIALS = {
   password: TEST_USER_PASSWORD,
 };
 
+installDayFeed(runtimeRoot);
 const appModule = require(APP_ENTRY_PATH);
 const { HAXCMS } = require(path.join(REPO_ROOT, "src", "lib", "HAXCMS.js"));
 
@@ -686,4 +688,30 @@ test("a half-written site.json keeps serving the last good copy, then recovers",
   });
   assert.equal(after.status, 200);
   assert.ok(after.bodyText.indexOf("About After Recovery") !== -1);
+});
+
+test("a plugin's files are served while it is on and gone once it is off", async (t) => {
+  const baseUrl = await baseUrlPromise;
+  const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+  const { systemStructureContext } = require("../../src/lib/HAXCMS.js");
+  // its records go in this run's own folder, outside the site
+  // (as ~/.haxcmsconfig is), never in the real one
+  pluginSystem.configure({
+    root: runtimeRoot,
+    configDirectory: path.join(tempRoot, "plugin-config"),
+  });
+  t.after(() => pluginSystem.configure({}));
+  const site = await systemStructureContext(runtimeRoot);
+  const user = pluginSystem.userRecord(TEST_USER_NAME);
+  const on = await pluginSystem.enable(site, "day-feed", { user });
+  assert.equal(on.status, 200, JSON.stringify(on.body));
+  const feed = await request("GET", baseUrl + "/day.ics", {});
+  assert.equal(feed.status, 200);
+  assert.match(feed.headers["content-type"], /^text\/calendar/);
+  // a static copy is made from this folder, so it carries the file until then
+  assert.ok(fs.existsSync(path.join(runtimeRoot, "day.ics")));
+  const off = await pluginSystem.disable(site, "day-feed", { user });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+  assert.equal((await request("GET", baseUrl + "/day.ics", {})).status, 404);
+  assert.equal(fs.existsSync(path.join(runtimeRoot, "day.ics")), false);
 });
