@@ -41,11 +41,14 @@ describe("restaurant Kit", () => {
     }
   });
 
-  test("every link inside the site goes to one of its pages", () => {
+  test("every link inside the site goes to one of its pages or files", () => {
     for (const item of items) {
       for (const m of item.content.matchAll(/(?:href|link)="([^"]*)"/g)) {
         if (!/^(https?:|mailto:|#)/.test(m[1])) {
-          assert.ok(slugs.has(m[1]), `${item.slug} links to ${m[1]}`);
+          assert.ok(
+            slugs.has(m[1]) || m[1] in kit.build.files,
+            `${item.slug} links to ${m[1]}`,
+          );
         }
       }
     }
@@ -54,7 +57,9 @@ describe("restaurant Kit", () => {
   test("build.files holds exactly the files its pages use", () => {
     const used = new Set();
     for (const item of items) {
-      for (const m of item.content.matchAll(/source="([^"]*)"/g)) {
+      for (const m of item.content.matchAll(
+        /(?:source="|link="(?=files\/))([^"]*)"/g,
+      )) {
         used.add(m[1]);
       }
     }
@@ -74,6 +79,12 @@ describe("restaurant Kit", () => {
     const elsewhere = JSON.stringify([kit.site, items]);
     assert.ok(!elsewhere.includes("<business-details"));
     assert.ok(!elsewhere.includes("555-0142"));
+  });
+
+  test("links to reviews and quotes nobody", () => {
+    const home = items.find((item) => item.slug === "home");
+    assert.match(home.content, /<business-reviews heading="[^"]+">\s*<\/bus/);
+    assert.ok(!JSON.stringify(items).includes("person-testimonial"));
   });
 
   test("a site made from it gets that block, nothing refused", async (t) => {
@@ -105,6 +116,7 @@ describe("restaurant Kit", () => {
     );
     assert.match(saved, /hours="Mon-Thu 11am-9pm; Fri-Sat 11am-11pm; Sun/);
     assert.match(saved, /phone="\(814\) 555-0142"/);
+    assert.match(saved, /review-link="https:\/\/example\.com\/reviews"/);
     assert.match(saved, /order-link="https:\/\/example\.com\/order"/);
   });
 });
