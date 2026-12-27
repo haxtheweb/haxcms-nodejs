@@ -90,6 +90,9 @@ const ALLOWED_MIME_BY_EXTENSION = {
     "application/zip",
     "application/x-zip-compressed",
   ],
+  // any other archive: stored as-is and only ever served as a download, or
+  // unpacked by a plugin under the engine's own limits (a SCORM package)
+  zip: ["application/zip", "application/x-zip-compressed"],
   css: ["text/css"],
   js: [
     "text/javascript",

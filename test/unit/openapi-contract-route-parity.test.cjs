@@ -355,7 +355,7 @@ describe("OpenAPI contract: plugin platform routes vs both specs", () => {
           r.path
             .replace("{plugin}", ":plugin")
             .replace("{tag}", ":tag")
-            .replace("{assetPath}", "*");
+            .replace(/\{(assetPath|filePath)\}/, "*");
         assert.ok(
           mounted.indexOf(r.method + " " + expressPath) !== -1,
           r.method + " " + expressPath,
