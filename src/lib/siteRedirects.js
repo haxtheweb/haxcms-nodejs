@@ -17,6 +17,8 @@
 // - a page always wins over a redirect at its address;
 // - a move is recorded after site.json is written, and a failure to record it
 //   is logged, never the save's failure;
+// - a private site records no moves: its addresses are not for visitors, and
+//   this file is public. What it holds already stays;
 // - a redirect to a page that is unpublished or gone answers exactly as no
 //   redirect does, so it never says that the page exists.
 
@@ -255,6 +257,12 @@ function recordMoves(redirects, before, after) {
   return withinLimits([...list.values()]);
 }
 
+// the site's "private" setting, stored as a boolean or as the text of one
+function isPrivate(site) {
+  const value = site.manifest?.metadata?.site?.settings?.private;
+  return value === true || value === "true";
+}
+
 /**
  * Keep the old addresses of pages a save moved. Never throws: the pages are
  * saved already, and a redirect that could not be kept must not fail that.
@@ -264,6 +272,9 @@ function recordMoves(redirects, before, after) {
  */
 async function remember(site, before, after) {
   try {
+    if (isPrivate(site)) {
+      return;
+    }
     const was = redirectsOf(site);
     const same = (list) => JSON.stringify(list) === JSON.stringify(was);
     // a move of unpublished pages only: no file is made for it

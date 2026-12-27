@@ -112,6 +112,26 @@ test("a save that moves nothing, a new page, a deleted page and an unpublished p
   assert.equal(fs.existsSync(file(site)), false);
 });
 
+for (const setting of [true, "true"]) {
+  test(`a private site (${typeof setting}) records nothing until it is public`, async (t) => {
+    const site = await siteWith(t, [page("a", "one")]);
+    const move = async (slug) => {
+      site.manifest.items[0].slug = slug;
+      await site.manifest.save(false);
+      return siteRedirects.redirectsOf(site).map((r) => r.from);
+    };
+    site.manifest.metadata.site = { settings: { private: setting } };
+    assert.deepEqual(await move("two"), []);
+    assert.equal(fs.existsSync(file(site)), false);
+    // public: from here on, and nothing from before
+    site.manifest.metadata.site.settings.private = false;
+    assert.deepEqual(await move("three"), ["two"]);
+    // private again: what is kept stays, nothing is added
+    site.manifest.metadata.site.settings.private = setting;
+    assert.deepEqual(await move("four"), ["two"]);
+  });
+}
+
 test("site.json that could not be written records nothing", async (t) => {
   const site = await siteWith(t, [page("a", "one")]);
   const write = JSONOutlineSchema.writeFileAtomic;
