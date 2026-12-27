@@ -1,6 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 // DRAFT plugin platform: site.before.duplicate / site.after.duplicate (spec/06)
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
+const {
+  rebuildAlternateFormatsLogged,
+} = require("../../../lib/rebuildAlternateFormatsLogged.js");
 const path = require("path");
 const fs = require("fs-extra");
 
@@ -137,6 +140,14 @@ async function cloneSite(req, res) {
   const nowSeconds = Math.floor(Date.now() / 1000);
   newSite.manifest.metadata.site.created = nowSeconds;
   newSite.manifest.metadata.site.updated = nowSeconds;
+  // a custom domain belongs to one site: the copy starts without it, so two
+  // sites never claim the same address (haxtheweb/issues#1210); haxcms-php
+  // cloneSite does the same
+  const hadDomain = !!newSite.manifest.metadata.site.domain;
+  if (hadDomain) {
+    newSite.manifest.metadata.site.domain = "";
+  }
+  await fs.remove(path.join(newSite.siteDirectory, "CNAME"));
   const cleanSitesDirectory = String(HAXCMS.sitesDirectory || "sites").replace(
     /^\/+|\/+$/g,
     "",
@@ -172,6 +183,18 @@ async function cloneSite(req, res) {
   });
 
   await newSite.save();
+  if (hadDomain) {
+    // the copied feeds, sitemap and managed files still name the domain
+    try {
+      await newSite.rebuildManagedFiles();
+    } catch (e) {
+      console.warn(
+        "[haxcms] managed files rebuild failed (cloneSite): " +
+          (e && e.message ? e.message : String(e)),
+      );
+    }
+    await rebuildAlternateFormatsLogged(newSite, "cloneSite");
+  }
   await pluginSystem.event(
     newSite,
     "site.after.duplicate",
