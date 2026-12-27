@@ -2076,6 +2076,42 @@ describe("refused site settings saves write nothing", () => {
     ["editor", "audience missing", {}, 400],
     ["editor", "audience not a string", { audience: 7 }, 400],
     ["editor", "unknown audience", { audience: "wizard" }, 400],
+    [
+      "editor",
+      "hiddenButtons not a list",
+      { audience: "expert", hiddenButtons: "bold" },
+      400,
+    ],
+    [
+      "editor",
+      "hiddenButtons null",
+      { audience: "expert", hiddenButtons: null },
+      400,
+    ],
+    [
+      "editor",
+      "a button id that is not one",
+      { audience: "expert", hiddenButtons: ["bold", "<b>"] },
+      400,
+    ],
+    [
+      "editor",
+      "a button id with a line break",
+      { audience: "expert", hiddenButtons: ["bold\n"] },
+      400,
+    ],
+    [
+      "editor",
+      "a button id not a string",
+      { audience: "expert", hiddenButtons: [1] },
+      400,
+    ],
+    [
+      "editor",
+      "too many buttons",
+      { audience: "expert", hiddenButtons: Array(101).fill("bold") },
+      400,
+    ],
     ["platform", "no platform", undefined, 400],
     ["platform", "no features", { audience: "expert" }, 400],
     [
@@ -2135,6 +2171,31 @@ describe("refused site settings saves write nothing", () => {
       },
     );
   }
+
+  // haxtheweb/issues#3574; same steps in haxcms-php OperationsSettingsTest
+  test("editor: hidden buttons are kept until they are sent", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    const save = async (platform) => {
+      const res = stubRes();
+      await saveEditorSettings(
+        siteReq({ site: { name: "demo" }, platform }),
+        res,
+      );
+      assert.equal(res.body.status, 200, JSON.stringify(res.body));
+      return site.manifest.metadata.platform;
+    };
+    let stored = await save({
+      audience: "expert",
+      hiddenButtons: ["keyboardKey", "code", "code"],
+    });
+    assert.deepEqual(stored.hiddenButtons, ["code", "keyboardKey"]);
+    // an older editor sends the level alone
+    stored = await save({ audience: "novice" });
+    assert.deepEqual(stored.hiddenButtons, ["code", "keyboardKey"]);
+    stored = await save({ audience: "novice", hiddenButtons: [] });
+    assert.equal("hiddenButtons" in stored, false);
+  });
 
   test("editor: a request without a valid site token is 403 and writes nothing", async (t) => {
     const site = makeFakeSite();

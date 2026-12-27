@@ -10,6 +10,24 @@ const {
   loadRequestSite,
 } = require("../siteRouteUtils.js");
 
+// ids of text toolbar buttons (webcomponents hax-toolbar-tools.js). The
+// editor owns the list and skips an id it does not know, so a new button
+// needs no change here; only the shape is checked
+const BUTTON_ID = /^[a-z][A-Za-z0-9]{0,39}$/;
+const MAX_HIDDEN_BUTTONS = 100;
+
+/** The hidden buttons sent, sorted and once each, or null when not valid. */
+function hiddenButtonsFrom(value) {
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_HIDDEN_BUTTONS ||
+    !value.every((id) => typeof id === "string" && BUTTON_ID.test(id))
+  ) {
+    return null;
+  }
+  return [...new Set(value)].sort();
+}
+
 /**
  * @OA\Post(
  *    path="/saveEditorSettings",
@@ -23,7 +41,7 @@ const {
  *    ),
  *    @OA\Response(
  *        response="200",
- *        description="Save editor settings into site.json metadata.platform.audience"
+ *        description="Save editor settings into site.json metadata.platform.audience and hiddenButtons"
  *   )
  * )
  */
@@ -81,6 +99,18 @@ async function saveEditorSettings(req, res) {
       return;
     }
 
+    // not sent: left as it is
+    const sendsButtons = req.body.platform.hiddenButtons !== undefined;
+    const hiddenButtons = sendsButtons
+      ? hiddenButtonsFrom(req.body.platform.hiddenButtons)
+      : null;
+    if (sendsButtons && !hiddenButtons) {
+      res
+        .status(400)
+        .json({ status: 400, data: { message: "invalid hiddenButtons" } });
+      return;
+    }
+
     ensureSiteMetadataContainers(site);
     if (
       !site.manifest.metadata.platform ||
@@ -91,6 +121,13 @@ async function saveEditorSettings(req, res) {
     }
 
     site.manifest.metadata.platform.audience = audienceRaw;
+    if (sendsButtons) {
+      if (hiddenButtons.length > 0) {
+        site.manifest.metadata.platform.hiddenButtons = hiddenButtons;
+      } else {
+        delete site.manifest.metadata.platform.hiddenButtons;
+      }
+    }
     site.manifest.metadata.site.updated = Math.floor(Date.now() / 1000);
 
     // DRAFT plugin platform: this screen writes site.json, so it is a manifest save (manifest.before.save, and
