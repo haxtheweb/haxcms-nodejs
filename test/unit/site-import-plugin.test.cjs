@@ -86,6 +86,15 @@ async function importReq(platform, { body = {}, files } = {}) {
   return res;
 }
 
+async function inspectReq(platform, { body = {}, files } = {}) {
+  const res = stubRes();
+  await siteImportInspect(
+    { params: { platform }, body, files, headers: {} },
+    res,
+  );
+  return res;
+}
+
 after(() => {
   fs.removeSync(testRoot);
 });
@@ -191,15 +200,6 @@ describe("site/import/:platform runs importer plugins", () => {
 });
 
 describe("site/import/:platform/inspect counts before importing", () => {
-  async function inspectReq(platform, { body = {}, files } = {}) {
-    const res = stubRes();
-    await siteImportInspect(
-      { params: { platform }, body, files, headers: {} },
-      res,
-    );
-    return res;
-  }
-
   before(async () => {
     pluginSystem.reset();
     for (const id of ["import-frontmatter", "import-source", "importer-hugo"]) {
@@ -471,5 +471,142 @@ describe("ELMS:LN is the importer-elmsln plugin, not core (haxtheweb/issues#3364
     assert.deepEqual(counted.body.data.outline, [
       { title: "Welcome", children: [{ title: "Lab" }] },
     ]);
+  });
+});
+
+// haxtheweb/issues#3585: a person chooses the kinds of content to bring over.
+describe("choosing what an import brings over (include)", () => {
+  const cartridge = fs.readFileSync(
+    path.join(
+      spec,
+      "optional-plugins",
+      "importer-cartridge",
+      "tests",
+      "fixtures",
+      "canvas-no-modules.imscc",
+    ),
+  );
+  const titles = (res) => res.body.data.items.map((i) => i.title);
+
+  // an importer that says which kinds can be chosen, and answers with the
+  // include it was given
+  const chooser = path.join(testRoot, "importer-chooser");
+
+  before(async () => {
+    fs.outputFileSync(
+      path.join(chooser, "plugin.yaml"),
+      YAML.stringify({
+        specVersion: "0.1.0",
+        id: "importer-chooser",
+        uuid: "7d0f4f52-6f0c-4b55-9d0a-2f6f3a1f3585",
+        title: "Chooser",
+        description: "Test importer with kinds to choose from.",
+        version: "0.1.0",
+        enableScopes: ["system"],
+        category: "integration",
+        icon: "icons:file-upload",
+        license: "Apache-2.0",
+        runtimes: ["nodejs"],
+        entry: { nodejs: "src/nodejs/index.js" },
+        implements: [{ name: "import.platform", input: ["url"] }],
+        staticCapable: false,
+      }),
+    );
+    fs.outputFileSync(
+      path.join(chooser, "src", "nodejs", "index.js"),
+      `export default { contracts: { "import.platform": {
+        async convert(ctx, input) {
+          return { title: "Chosen", items: [{ id: "item-1", title: JSON.stringify(input.include || null), parent: null, content: "<p>x</p>" }] };
+        },
+        async inspect(ctx, input) {
+          return { title: "Chosen", kinds: { page: 3, quiz: 2, files: 1 }, selectable: ["page", "quiz", "quiz", "essay", 7] };
+        },
+      } } };`,
+    );
+    process.env.HAXCMS_PLUGIN_DIRS = chooser;
+    pluginSystem.reset();
+    for (const id of ["importer-cartridge", "importer-chooser"]) {
+      const on = await pluginSystem.enable(null, id, {});
+      assert.equal(on.status, 200, JSON.stringify(on));
+    }
+    pluginSystem.reset();
+  });
+
+  after(() => {
+    delete process.env.HAXCMS_PLUGIN_DIRS;
+    pluginSystem.reset();
+  });
+
+  test("only the kinds named come over, from a list or from form text", async () => {
+    const all = await importReq("cartridge", {
+      files: uploadOf("course.imscc", cartridge),
+    });
+    assert.ok(titles(all).includes("Introduce yourself"));
+    for (const include of [
+      ["syllabus", "assignment"],
+      "syllabus, assignment",
+      "syllabus,assignment,syllabus",
+    ]) {
+      const some = await importReq("cartridge", {
+        body: { include },
+        files: uploadOf("course.imscc", cartridge),
+      });
+      assert.equal(some.statusCode, null, JSON.stringify(some.body));
+      assert.deepEqual(titles(some), [
+        "Syllabus",
+        "Assignments",
+        "Lab report",
+        "Essay",
+      ]);
+    }
+  });
+
+  test("nothing named is everything, and the importer is not handed an include", async () => {
+    for (const body of [{}, { include: "" }, { include: null }]) {
+      const res = await importReq("chooser", {
+        body: { url: "https://example.org", ...body },
+      });
+      assert.deepEqual(titles(res), ["null"], JSON.stringify(res.body));
+    }
+  });
+
+  test("an include that is not a list of kinds is refused, for the import and the count", async () => {
+    const wrong = [
+      "quiz,",
+      "../quiz",
+      ["quiz", 7],
+      { quiz: true },
+      7,
+      Array.from({ length: 51 }, (_, i) => `k${i}`),
+    ];
+    for (const include of wrong) {
+      for (const run of [importReq, inspectReq]) {
+        const res = await run("chooser", {
+          body: { url: "https://example.org", include },
+        });
+        assert.equal(res.statusCode, 400, JSON.stringify(include));
+        assert.match(res.body.data.error, /`include` must be a list/);
+      }
+    }
+  });
+
+  test("the count says which kinds can be chosen: only ones that were counted", async () => {
+    const res = await inspectReq("chooser", {
+      body: { url: "https://example.org" },
+    });
+    assert.deepEqual(res.body.data.kinds, { page: 3, quiz: 2, files: 1 });
+    assert.deepEqual(res.body.data.selectable, ["page", "quiz"]);
+  });
+
+  test("an importer with nothing to choose from has no selectable", async () => {
+    for (const id of ["import-frontmatter", "import-source", "importer-hugo"]) {
+      await pluginSystem.enable(null, id, {});
+    }
+    pluginSystem.reset();
+    const res = await inspectReq("hugo", {
+      files: uploadOf("field-notes.zip", hugoZip()),
+    });
+    assert.equal(res.body.data.counted, true);
+    assert.ok(!("selectable" in res.body.data));
   });
 });

@@ -86,6 +86,40 @@ function urlFrom(body) {
   return "";
 }
 
+// a kind of content as importers name them (quiz, assignment, pages, ...)
+const KIND_NAME = /^[a-z][a-z0-9_-]{0,39}$/i;
+const MAX_KINDS = 50;
+
+/**
+ * The kinds of content a request asks to bring over (`include`,
+ * haxtheweb/issues#3585): a list, or names separated by commas, as a
+ * multipart form sends them.
+ * @param {Object} body
+ * @returns {string[]|null|false} null when none is named (everything comes
+ *   over), false when it is not a list of kind names
+ */
+function includeFrom(body) {
+  const given = body && typeof body === "object" ? body.include : undefined;
+  if (given === undefined || given === null || given === "") {
+    return null;
+  }
+  const list = typeof given === "string" ? given.split(",") : given;
+  if (!Array.isArray(list) || list.length > MAX_KINDS) {
+    return false;
+  }
+  const kinds = [];
+  for (const entry of list) {
+    const kind = typeof entry === "string" ? entry.trim() : "";
+    if (!KIND_NAME.test(kind)) {
+      return false;
+    }
+    if (!kinds.includes(kind)) {
+      kinds.push(kind);
+    }
+  }
+  return kinds.length ? kinds : null;
+}
+
 /** The upload handles a request's input carries, forgotten once the plugin has answered. */
 function forgetUploads(h, input) {
   for (const f of (input && Array.isArray(input.files) && input.files) || []) {
@@ -179,6 +213,15 @@ async function importerRequest(req, res, platform) {
       ? req.files[0]
       : null;
   const url = urlFrom(req && req.body);
+  const include = includeFrom(req && req.body);
+  if (include === false) {
+    return sendError(
+      res,
+      400,
+      "`include` must be a list of kinds of content",
+      "INPUT",
+    );
+  }
   let input = null;
   let siteName = null;
   let uploadPath = null;
@@ -245,6 +288,9 @@ async function importerRequest(req, res, platform) {
         : "missing `url` param",
       "INPUT",
     );
+  }
+  if (include) {
+    input.include = include;
   }
   return { h, importer, input, siteName, uploadPath };
 }
@@ -352,6 +398,10 @@ async function inspectPluginImport(req, res, platform) {
     return sendError(res, 422, result.error);
   }
   const data = { ...base, counted: true, kinds: countsOf(result.kinds) };
+  const selectable = selectableOf(result.selectable, data.kinds);
+  if (selectable.length) {
+    data.selectable = selectable;
+  }
   if (typeof result.title === "string" && result.title.trim() !== "") {
     data.title = result.title.trim();
   }
@@ -377,15 +427,21 @@ function countsOf(kinds) {
     return out;
   }
   for (const [kind, n] of Object.entries(kinds)) {
-    if (
-      /^[a-z][a-z0-9_-]{0,39}$/i.test(kind) &&
-      Number.isInteger(n) &&
-      n >= 0
-    ) {
+    if (KIND_NAME.test(kind) && Number.isInteger(n) && n >= 0) {
       out[kind] = n;
     }
   }
   return out;
+}
+
+/** The kinds a person can leave out: those the plugin says it can, that it also counted. */
+function selectableOf(list, counts) {
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return [...new Set(list)].filter(
+    (kind) => typeof kind === "string" && Object.hasOwn(counts, kind),
+  );
 }
 
 /** The outline a plugin gave, titles only, as text, no deeper than MAX_OUTLINE_DEPTH. */
