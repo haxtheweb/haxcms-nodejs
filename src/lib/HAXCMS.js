@@ -86,6 +86,7 @@ const HAXCMS_ROOT = withTrailingSeparator(
   process.env.HAXCMS_ROOT || path.join(process.cwd(), "/"),
 );
 const { syncIndentToDepth } = require("./outlineUpkeep.js");
+const siteRedirects = require("./siteRedirects.js");
 const HAXCMS_DEFAULT_THEME = "clean-two";
 const HAXCMS_FALLBACK_HEX = "#3f51b5";
 // Scoped .htaccess written into every site's .well-known/agent-skills/ dir.
@@ -716,6 +717,9 @@ class HAXCMSSite {
       throw new Error("Site name resolves outside the sites directory");
     }
     this.manifest = new JSONOutlineSchema();
+    this.manifest.onPagesMoved((before, after) =>
+      siteRedirects.remember(this, before, after),
+    );
     await this.manifest.load(path.join(siteRoot, "site.json"));
     this.siteDirectory = siteRoot;
   }
@@ -727,6 +731,9 @@ class HAXCMSSite {
     this.basePath = "/";
     this.directory = directory;
     this.manifest = new JSONOutlineSchema();
+    this.manifest.onPagesMoved((before, after) =>
+      siteRedirects.remember(this, before, after),
+    );
     await this.manifest.load(path.join(directory, SITE_FILE_NAME));
     // set additional value to ensure things requiring root find it since it is the root
     this.siteDirectory = path.dirname(path.join(directory, SITE_FILE_NAME));

@@ -15,11 +15,15 @@
 // - an address that leaves the site is http(s) with a plain host, and only
 //   ever comes from what was stored, never from the request;
 // - a page always wins over a redirect at its address;
+// - a move is recorded after site.json is written, and a failure to record it
+//   is logged, never the save's failure;
 // - a redirect to a page that is unpublished or gone answers exactly as no
 //   redirect does, so it never says that the page exists.
 
+const coreLog = require("./coreLog.js");
 const EntityRegistry = require("./EntityRegistry.js");
 const ConfigStorage = require("./ConfigStorage.js");
+const { join } = require("path");
 
 const KEY = "redirects";
 const SOURCES = ["auto", "import", "manual"];
@@ -145,17 +149,8 @@ async function save(site, redirects) {
   await storage.update(KEY, () => ({ redirects }));
 }
 
-/**
- * The site's redirects. A file edited by hand still loads: entries that
- * break a rule are left out, and the first of two with one path counts.
- */
-function redirectsOf(site) {
-  let doc = null;
-  try {
-    doc = storageFor(site).read(KEY);
-  } catch {
-    return [];
-  }
+// the entries of a stored document that keep the rules
+function entriesOf(doc) {
   const seen = new Set();
   return (doc && Array.isArray(doc.redirects) ? doc.redirects : []).filter(
     (entry) => {
@@ -166,6 +161,18 @@ function redirectsOf(site) {
       return true;
     },
   );
+}
+
+/**
+ * The site's redirects. A file edited by hand still loads: entries that
+ * break a rule are left out, and the first of two with one path counts.
+ */
+function redirectsOf(site) {
+  try {
+    return entriesOf(storageFor(site).read(KEY));
+  } catch {
+    return [];
+  }
 }
 
 // a slug as it was saved, compared as a path ("/a" was written by old releases)
@@ -248,6 +255,95 @@ function recordMoves(redirects, before, after) {
   return withinLimits([...list.values()]);
 }
 
+/**
+ * Keep the old addresses of pages a save moved. Never throws: the pages are
+ * saved already, and a redirect that could not be kept must not fail that.
+ * @param {Object} site
+ * @param {Map} before as recordMoves
+ * @param {Map} after as recordMoves
+ */
+async function remember(site, before, after) {
+  try {
+    const was = redirectsOf(site);
+    const same = (list) => JSON.stringify(list) === JSON.stringify(was);
+    // a move of unpublished pages only: no file is made for it
+    if (same(recordMoves(was, before, after))) {
+      return;
+    }
+    // read again inside the site's lock
+    await storageFor(site).update(KEY, (doc) => ({
+      redirects: recordMoves(entriesOf(doc), before, after),
+    }));
+  } catch (e) {
+    coreLog.writeFailed(
+      "keeping old page addresses in",
+      join(String(site.siteDirectory), "_config/settings/redirects.json"),
+      e,
+    );
+  }
+}
+
+// a page variant's address: the page's own plus one of these
+const VARIANT = /^(.*)\.(html|md|json|ya?ml|xml)$/i;
+
+// a slug as it is written in an address, the same bytes as PHP's rawurlencode
+function encodePath(slug) {
+  return slug
+    .split("/")
+    .map((segment) =>
+      encodeURIComponent(segment).replace(
+        /[!'()*]/g,
+        (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase(),
+      ),
+    )
+    .join("/");
+}
+
+/**
+ * The address to send a request to, for a path the site has no page at.
+ * The way to a page is relative to the address asked for, so it holds
+ * wherever the site is served from: its own domain, a folder, a proxy.
+ * @param {Array} items the site's pages
+ * @param {Array} redirects from redirectsOf
+ * @param {string} requestPath the path inside the site as it was sent
+ *   ("/old/lesson%20one")
+ * @param {string} query what follows "?", as it was sent
+ * @returns {string|null} for a Location header
+ */
+function locationFor(items, redirects, requestPath, query = "") {
+  let target = resolve(items, redirects, pathFromRequest(requestPath));
+  let ending = "";
+  const variant = VARIANT.exec(requestPath);
+  if (variant) {
+    const pagePath = pathFromRequest(variant[1]);
+    // the page is there, so its variant is not for a redirect to answer
+    if (pagePath === null || items.some((i) => slugOf(i) === pagePath)) {
+      return null;
+    }
+    if (!target) {
+      target = resolve(items, redirects, pagePath);
+      ending = "." + variant[2].toLowerCase();
+      // an address set by hand has no variants
+      if (target && target.url !== undefined) {
+        return null;
+      }
+    }
+  }
+  if (!target) {
+    return null;
+  }
+  if (target.url !== undefined) {
+    return target.url;
+  }
+  const up = requestPath.replace(/^\//, "").split("/").length - 1;
+  return (
+    (up > 0 ? "../".repeat(up) : "./") +
+    encodePath(target.slug) +
+    ending +
+    (query === "" ? "" : "?" + query)
+  );
+}
+
 module.exports = {
   normalizePath,
   pathFromRequest,
@@ -255,5 +351,7 @@ module.exports = {
   redirectsOf,
   resolve,
   recordMoves,
+  remember,
+  locationFor,
   RedirectsError,
 };

@@ -896,6 +896,7 @@ test("updated: adding a page dates the new page and leaves the others", async (t
 // recorded from (haxtheweb/issues#3580)
 // ---------------------------------------------------------------------------
 
+const siteRedirects = require("../../src/lib/siteRedirects.js");
 const slugMoves = JSON.parse(
   fs.readFileSync(
     path.join(__dirname, "../fixtures/outline-slug-moves.json"),
@@ -954,6 +955,22 @@ slugMoves.cases.forEach((c, index) => {
     }
     assert.deepEqual(slugs, c.slugs);
     assert.equal(after.length, Object.keys(c.slugs).length);
+    // and every address a page left is kept for it (one another page has now
+    // stays quiet, RED-21)
+    const left = {};
+    for (const item of after) {
+      const was = made.find((i) => i.id === item.id).slug;
+      if (was !== item.slug) {
+        left[was] = item.id;
+      }
+    }
+    const kept = {};
+    siteRedirects
+      .redirectsOf({ siteDirectory: siteDir(siteName) })
+      .forEach((r) => {
+        kept[r.from] = r.item;
+      });
+    assert.deepEqual(kept, left);
   });
 });
 

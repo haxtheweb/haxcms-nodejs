@@ -16,6 +16,24 @@ const { getLicenseMap } = require("./licenses.js");
  * accurately.
  */
 
+// outlines someone asked to hear about moved pages from (onPagesMoved), with
+// the addresses last read from or written to the file. Kept beside the
+// outline, never on it, so nothing of it can reach site.json
+const watched = new WeakMap();
+
+// every page's address, and whether visitors could see it, by page id
+function addressesOf(items) {
+  const pages = new Map();
+  for (const key in items) {
+    const item = items[key];
+    pages.set(String(item.id), {
+      slug: item.slug,
+      published: !(item.metadata && item.metadata.published === false),
+    });
+  }
+  return pages;
+}
+
 class JSONOutlineSchema {
   /**
    * Establish defaults
@@ -198,6 +216,9 @@ class JSONOutlineSchema {
           }
         }
       }
+      if (watched.has(this)) {
+        watched.get(this).pages = addressesOf(this.items);
+      }
       return true;
     }
     return false;
@@ -295,6 +316,38 @@ class JSONOutlineSchema {
       );
     }
     JSONOutlineSchema.writeFileAtomic(file, output);
+    const watch = watched.get(this);
+    if (watch && watch.pages) {
+      const before = watch.pages;
+      const after = addressesOf(this.items);
+      watch.pages = after;
+      for (const [id, page] of after) {
+        if (before.has(id) && before.get(id).slug !== page.slug) {
+          await watch.listener(before, after);
+          break;
+        }
+      }
+    }
+  }
+  /**
+   * Hear about pages whose address a save changed (haxtheweb/issues#3580).
+   * Called after site.json is written, never when the write failed, with
+   * every page's { slug, published } by id before and after. Ask before
+   * load(). Mirrors JSONOutlineSchema::onPagesMoved in haxcms-php.
+   * @param {(before: Map, after: Map) => Promise<void>} listener must not throw
+   */
+  onPagesMoved(listener) {
+    watched.set(this, { listener, pages: null });
+  }
+  /**
+   * This outline is read again from the same file as another: whoever hears
+   * about that one's moved pages hears about this one's. Ask before load().
+   * @param {JSONOutlineSchema} other
+   */
+  reportMovesLike(other) {
+    if (watched.has(other)) {
+      this.onPagesMoved(watched.get(other).listener);
+    }
   }
   /**
    * Invariant: a site.json write is atomic. Readers and the next request see
