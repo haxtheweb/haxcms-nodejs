@@ -890,3 +890,106 @@ test("updated: adding a page dates the new page and leaves the others", async (t
     C: "new",
   });
 });
+
+// ---------------------------------------------------------------------------
+// addresses when pages are renamed, moved or deleted: what page redirects are
+// recorded from (haxtheweb/issues#3580)
+// ---------------------------------------------------------------------------
+
+const slugMoves = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, "../fixtures/outline-slug-moves.json"),
+    "utf8",
+  ),
+);
+
+slugMoves.cases.forEach((c, index) => {
+  test(`addresses: ${c.title}`, async (t) => {
+    const siteName = "beh-moves-" + index;
+    await buildSite(t, siteName, { pathauto: c.pathauto });
+    let res = await save(
+      siteName,
+      c.start.map((p, order) =>
+        newPage(p.id, p.title, {
+          parent: p.parent,
+          order,
+          contents: `<p>Words of ${p.id}</p>`,
+        }),
+      ),
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const made = readItems(siteName);
+    const idOf = {};
+    c.start.forEach((p) => {
+      idOf[p.id] = made.find((i) => i.title === p.title).id;
+    });
+    res = await save(
+      siteName,
+      c.start.map((p) => {
+        const change = Object.assign({}, c.change[p.id]);
+        if (change.parent) {
+          change.parent = idOf[change.parent];
+        }
+        return sent(
+          made.find((i) => i.id === idOf[p.id]),
+          change,
+        );
+      }),
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const after = readItems(siteName);
+    const slugs = {};
+    for (const id of Object.keys(idOf)) {
+      const item = after.find((i) => i.id === idOf[id]);
+      if (item) {
+        slugs[id] = item.slug;
+        // whatever the address does, the page keeps its file and its words
+        const was = made.find((i) => i.id === item.id);
+        assert.equal(item.location, was.location, id);
+        assert.match(
+          fs.readFileSync(path.join(siteDir(siteName), item.location), "utf8"),
+          new RegExp(`Words of ${id}<`),
+        );
+      }
+    }
+    assert.deepEqual(slugs, c.slugs);
+    assert.equal(after.length, Object.keys(c.slugs).length);
+  });
+});
+
+test("addresses: renaming a parent with 300 pages below it moves them all and nothing else", async (t) => {
+  const siteName = "beh-moves-many";
+  await buildSite(t, siteName, { pathauto: true });
+  const pages = [newPage("top", "Top"), newPage("apart", "Apart")];
+  for (let s = 0; s < 10; s++) {
+    pages.push(newPage(`s${s}`, `Section ${s}`, { parent: "top" }));
+    for (let p = 0; p < 29; p++) {
+      pages.push(newPage(`s${s}p${p}`, `Page ${s} ${p}`, { parent: `s${s}` }));
+    }
+  }
+  pages.forEach((page, order) => {
+    page.order = order;
+  });
+  assert.equal((await save(siteName, pages)).statusCode, 200);
+  const before = readItems(siteName);
+  assert.equal(before.length, 302);
+  const res = await save(
+    siteName,
+    before.map((i) =>
+      sent(i, i.title === "Top" ? { title: "Course", slug: "" } : {}),
+    ),
+  );
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  const after = readItems(siteName);
+  assert.deepEqual(
+    after.map((i) => [i.id, i.slug, i.parent, i.order, i.location]),
+    before.map((i) => [
+      i.id,
+      i.slug.replace(/^top(?=\/|$)/, "course"),
+      i.parent,
+      i.order,
+      i.location,
+    ]),
+  );
+  assert.equal(after.filter((i) => i.slug.startsWith("course")).length, 301);
+});

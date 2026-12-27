@@ -78,7 +78,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       };
     }
 
-    test("returns merged set matching entities.yaml (16 types)", async () => {
+    test("returns merged set matching entities.yaml (17 types)", async () => {
       const req = makeSiteReq();
       const res = mockRes();
       await entities(req, res);
@@ -86,9 +86,9 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.ok(res.body);
       const data = res.body.data;
       assert.ok(data);
-      assert.equal(data.count, 16);
+      assert.equal(data.count, 17);
       assert.ok(Array.isArray(data.entities));
-      assert.equal(data.entities.length, 16);
+      assert.equal(data.entities.length, 17);
       const types = data.entities.map((e) => e.type);
       for (const expected of KNOWN_TYPES) {
         assert.ok(
@@ -109,13 +109,14 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
         "item",
         "lineage",
         "publishing",
+        "redirects",
         "region",
         "site-plugins",
         "site-settings",
         "template",
         "theme-settings",
       ]);
-      assert.equal(data.count, 9);
+      assert.equal(data.count, 10);
     });
 
     test("scope=system filters to config, job, plugin, theme, skeleton, site, system", async () => {
@@ -194,7 +195,7 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       };
     }
 
-    test("returns merged set matching entities.yaml (16 types)", async () => {
+    test("returns merged set matching entities.yaml (17 types)", async () => {
       const req = makeSystemReq();
       const res = mockRes();
       await systemEntities(req, res);
@@ -202,9 +203,9 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
       assert.ok(res.body);
       const data = res.body.data;
       assert.ok(data);
-      assert.equal(data.count, 16);
+      assert.equal(data.count, 17);
       assert.ok(Array.isArray(data.entities));
-      assert.equal(data.entities.length, 16);
+      assert.equal(data.entities.length, 17);
       const types = data.entities.map((e) => e.type);
       for (const expected of KNOWN_TYPES) {
         assert.ok(
@@ -225,13 +226,14 @@ describe("Entities endpoints — Phase 1 (#3043)", () => {
         "item",
         "lineage",
         "publishing",
+        "redirects",
         "region",
         "site-plugins",
         "site-settings",
         "template",
         "theme-settings",
       ]);
-      assert.equal(data.count, 9);
+      assert.equal(data.count, 10);
     });
 
     test("scope=system filters to config, job, plugin, theme, skeleton, site, system", async () => {
@@ -327,13 +329,14 @@ describe("/x/api/v1/entities listing scope (#3220)", () => {
           "item",
           "lineage",
           "publishing",
+          "redirects",
           "region",
           "site-plugins",
           "site-settings",
           "template",
           "theme-settings",
         ]);
-        assert.equal(res.body.data.count, 9);
+        assert.equal(res.body.data.count, 10);
         for (const e of res.body.data.entities) {
           assert.equal(e.scope, "site");
         }
@@ -413,7 +416,7 @@ describe("/x/api/v1/entities listing scope (#3220)", () => {
     const merged = mockRes();
     await entities(req({}, signedIn, headers), merged);
     assert.equal(merged.statusCode, 200);
-    assert.equal(merged.body.data.count, 16);
+    assert.equal(merged.body.data.count, 17);
     const system = mockRes();
     await entities(req({ scope: "system" }, signedIn, headers), system);
     const types = system.body.data.entities.map((e) => e.type).sort();
