@@ -7,6 +7,8 @@
 //     whole folder)
 //   - removePluginFiles: takes them away when the plugin is turned off for the
 //     site, so no backend and no static copy goes on giving out old ones
+//   - packageFileFor: a file of a package a plugin unpacked into its folder
+//     of files/haxcms-managed/packages/ (a SCORM course)
 //
 // Security (SEC-ROUTE): only a file that an active plugin declares is ever
 // sent this way, and a manifest cannot open up anything else: hidden (.x) and
@@ -167,4 +169,121 @@ function removePluginFiles(siteDirectory, plugin, plugins) {
   return files;
 }
 
-module.exports = { pluginMayOwn, matches, fileFor, removePluginFiles };
+// Security (SEC-UPLOAD): a package is somebody else's HTML and JavaScript. It
+// runs in an origin of its own: no allow-same-origin, ever, so it cannot reach
+// the site's sessions, storage or API, inside a frame or opened on its own.
+// Core decides this header; a plugin cannot loosen it.
+const PACKAGE_CSP =
+  "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads";
+
+// Content types packages are made of. No charset: a page says its own, and a
+// script or style follows the page. Anything else is sent as plain bytes.
+const PACKAGE_TYPES = {
+  html: "text/html",
+  htm: "text/html",
+  xhtml: "application/xhtml+xml",
+  css: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  json: "application/json",
+  xml: "application/xml",
+  txt: "text/plain",
+  vtt: "text/vtt",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  ogg: "audio/ogg",
+  wav: "audio/wav",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  wasm: "application/wasm",
+  pdf: "application/pdf",
+};
+
+// Each plugin's packages are in a folder of its own, named by its id. It is
+// below haxcms-managed/, so the media library never lists what is in them.
+const PACKAGES_DIR = "files/haxcms-managed/packages";
+
+/**
+ * A file of a package the plugin unpacked into the site, by its path below the plugin's own package folder; null when
+ * there is none, the plugin is off or its manifest does not say `unpacksPackages`. A link is never followed out.
+ * @param {string} siteDirectory
+ * @param {object} plugin as the engine has it
+ * @param {string} requestPath decoded: <package>/index.html
+ * @returns {null|{root: string, file: string, type: string}} root and file as res.sendFile takes them
+ */
+function packageFileFor(siteDirectory, plugin, requestPath) {
+  const rel = String(requestPath || "");
+  if (
+    !siteDirectory ||
+    !plugin ||
+    plugin.status !== "active" ||
+    !plugin.manifest ||
+    plugin.manifest.unpacksPackages !== true ||
+    !/^[a-z][a-z0-9-]*$/.test(String(plugin.manifest.id)) ||
+    !/^[A-Za-z0-9._/-]+$/.test(rel) ||
+    rel.split("/").some((part) => part === "" || part.startsWith("."))
+  ) {
+    return null;
+  }
+  try {
+    const root = fs.realpathSync(
+      path.join(siteDirectory, PACKAGES_DIR, String(plugin.manifest.id)),
+    );
+    const wanted = path.resolve(root, rel);
+    if (!wanted.startsWith(root + path.sep)) {
+      return null;
+    }
+    const full = fs.realpathSync(wanted);
+    if (!full.startsWith(root + path.sep) || !fs.statSync(full).isFile()) {
+      return null;
+    }
+    const ext = path.extname(full).slice(1).toLowerCase();
+    return {
+      root,
+      file: path.relative(root, full),
+      type: Object.hasOwn(PACKAGE_TYPES, ext)
+        ? PACKAGE_TYPES[ext]
+        : "application/octet-stream",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The headers every package file is sent with. The page runs in an opaque origin, so its own scripts, fonts and data
+ * are cross-origin requests to it: CORS and CORP let those through. They are public files either way.
+ */
+function packageHeaders(type) {
+  return {
+    "Content-Type": type,
+    "Content-Security-Policy": PACKAGE_CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex",
+    "Access-Control-Allow-Origin": "*",
+    "Cross-Origin-Resource-Policy": "cross-origin",
+    "Cache-Control": "public, max-age=300",
+  };
+}
+
+module.exports = {
+  pluginMayOwn,
+  matches,
+  fileFor,
+  removePluginFiles,
+  packageFileFor,
+  packageHeaders,
+};

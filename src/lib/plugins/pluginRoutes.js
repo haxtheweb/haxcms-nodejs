@@ -13,14 +13,16 @@
 //   POST /x/api/v1/plugins/<id>/disable
 //   GET, POST .../plugins/<id>/settings          a plugin's settings form and values; secrets are write-only
 //   GET  .../plugins/<id>/assets/<path>          one of its front-end files (frontend/dist), no credentials
+//   GET  /x/api/v1/plugins/<id>/unpacked/<path>  a file of a package it unpacked in the site, sandboxed, no credentials
 //   GET  .../plugins/openapi.json|yaml           what the plugins that are on add to the API, for that scope
 //   GET  .../plugins/<id>/openapi.json|yaml      the same for one plugin
 //   POST /x/api/v1/plugins/insights.check        results plugins add to core's screens (JWT + site token)
 //   GET  /system/api/v1/plugins/<id>/page/<tag>  one of its admin elements on a page of its own, no credentials
-// assets, page, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
+// assets, unpacked, page, openapi.json, openapi.yaml, enable, disable and settings are reserved sub-paths: a plugin operation cannot
 // take them. PLATFORM_ROUTES, SITE_PLATFORM_ROUTES and SYSTEM_PLATFORM_ROUTES below are the list, and src/openapi documents each entry.
 const pluginSystem = require("./pluginSystem.js");
 const { insightsCheck } = require("./insightsCheck.js");
+const { packageFileFor, packageHeaders } = require("./pluginFiles.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -148,6 +150,13 @@ const PLATFORM_ROUTES = [
 
 /** The routes core answers itself under .../plugins at site scope only, in the same shape. */
 const SITE_PLATFORM_ROUTES = [
+  // a file of a package the plugin unpacked in the site (spec/07 8.4), in an origin of its own
+  {
+    method: "get",
+    path: "/{plugin}/unpacked/{filePath}",
+    handler: "packageFile",
+    credentials: false,
+  },
   // a page's content as the plugins leave it for visitors (spec/07 8.3): the page shell names it when one changes content
   {
     method: "get",
@@ -718,6 +727,46 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // GET /x/api/v1/plugins/<id>/unpacked/<path> (spec/07 8.4): a file of a package the plugin unpacked in the site, such
+  // as a SCORM course. files/ itself never shows a page; here one runs, and only in an origin of its own (pluginFiles.js).
+  // The address has no files/ in it: every address with one is sent as a download (uploadSecurity.js, .htaccess).
+  const packageFileRoute = () => async (req, res) => {
+    try {
+      const site = await deps.resolveSite(req).catch(() => null);
+      const h = site ? await pluginSystem.host(site, { user: null }) : null;
+      const rest = String(
+        (req.params[1] !== undefined ? req.params[1] : req.params[0]) || "",
+      );
+      const found = h
+        ? packageFileFor(
+            site.siteDirectory,
+            h.get(String(req.params.plugin)),
+            rest,
+          )
+        : null;
+      if (!found) {
+        return refuse(res, 404, "not found");
+      }
+      // a package with a files/ folder of its own has an address every upload rule reads as a download
+      res.removeHeader("Content-Disposition");
+      // setHeader, not set: Express would add a charset, and a package's pages name their own
+      for (const [k, v] of Object.entries(packageHeaders(found.type))) {
+        res.setHeader(k, v);
+      }
+      // ranges (a video is asked for in parts), ETag and 304
+      return res.sendFile(
+        found.file,
+        { root: found.root, cacheControl: false },
+        (e) => {
+          if (e && !res.headersSent) {
+            refuse(res, 404, "not found");
+          }
+        },
+      );
+    } catch {
+      return refuse(res, 500, "server error");
+    }
+  };
   // GET .../plugins/elements.json (spec/07 8.3): tag -> path, relative to this address, for the elements of every
   // installed plugin that is not refused, so placed blocks render for visitors. Public, like assets; {} when there are none
   const elementsRoute = (scope) => async (req, res) => {
@@ -850,6 +899,7 @@ function mountPluginRoutes(app, deps) {
     settings: (scope) => settingsRoute(scope, false),
     saveSettings: (scope) => settingsRoute(scope, true),
     asset: (scope) => assetRoute(scope),
+    packageFile: () => packageFileRoute(),
     elements: (scope) => elementsRoute(scope),
     webmcp: (scope) => webmcpRoute(scope),
     pageContent: () => pageContentRoute(),
@@ -868,7 +918,9 @@ function mountPluginRoutes(app, deps) {
     for (const route of routes) {
       app[route.method](
         prefix +
-          route.path.replace("{plugin}", ":plugin").replace("{assetPath}", "*"),
+          route.path
+            .replace("{plugin}", ":plugin")
+            .replace(/\{(assetPath|filePath)\}/, "*"),
         handlers[route.handler](scope),
       );
     }

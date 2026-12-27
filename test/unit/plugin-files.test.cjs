@@ -15,6 +15,8 @@ const {
   matches,
   fileFor,
   removePluginFiles,
+  packageFileFor,
+  packageHeaders,
 } = require("../../src/lib/plugins/pluginFiles.js");
 
 const plugin = (id, managedFiles, more = {}) => ({
@@ -104,4 +106,162 @@ test("removing takes only its own, and leaves what another plugin declares", (t)
     "rss.xml",
     "shared.csv",
   ]);
+});
+
+// a package a plugin unpacked in the site (haxtheweb/issues#1611). Mirrors haxcms-php PluginFilesTest
+const PACKAGES = "files/haxcms-managed/packages";
+const packager = (more = {}, manifest = {}) => ({
+  status: "active",
+  manifest: { id: "scorm", unpacksPackages: true, ...manifest },
+  ...more,
+});
+
+test("a package file is found only in the plugin's own package folder", (t) => {
+  const dir = folder(t, [
+    `${PACKAGES}/scorm/a1/index.html`,
+    `${PACKAGES}/scorm/a1/media/clip.mp4`,
+    `${PACKAGES}/scorm/a1/data.bin`,
+    `${PACKAGES}/scorm/.hidden/x.js`,
+    `${PACKAGES}/other/index.html`,
+    `${PACKAGES}/scormy/index.html`,
+    "files/loose.html",
+    "site.json",
+  ]);
+  const found = packageFileFor(dir, packager(), "a1/index.html");
+  assert.equal(
+    fs.realpathSync(path.join(found.root, found.file)),
+    fs.realpathSync(path.join(dir, `${PACKAGES}/scorm/a1/index.html`)),
+  );
+  assert.equal(found.type, "text/html");
+  assert.equal(
+    packageFileFor(dir, packager(), "a1/media/clip.mp4").type,
+    "video/mp4",
+  );
+  assert.equal(
+    packageFileFor(dir, packager(), "a1/data.bin").type,
+    "application/octet-stream",
+  );
+  for (const bad of [
+    "",
+    "a1",
+    "a1/",
+    "a1/none.html",
+    "../other/index.html",
+    "../scormy/index.html",
+    "a1/../../other/index.html",
+    "../../../loose.html",
+    "../../../../site.json",
+    "a1//index.html",
+    ".hidden/x.js",
+    "a1\\index.html",
+    "/a1/index.html",
+  ]) {
+    assert.equal(packageFileFor(dir, packager(), bad), null, bad);
+  }
+  for (const [why, p] of [
+    ["off", packager({ status: "available" })],
+    ["inactive", packager({ status: "inactive" })],
+    ["not said", packager({}, { unpacksPackages: undefined })],
+    ["another plugin", packager({}, { id: "log" })],
+    ["no id of its own", packager({}, { id: "../packages/scorm" })],
+    ["none", null],
+  ]) {
+    assert.equal(packageFileFor(dir, p, "a1/index.html"), null, why);
+  }
+});
+
+test("a link never leads out of the package folder", (t) => {
+  const dir = folder(t, [`${PACKAGES}/scorm/a/index.html`, "secret/key.txt"]);
+  fs.symlinkSync(
+    path.join(dir, "secret"),
+    path.join(dir, `${PACKAGES}/scorm/out`),
+  );
+  assert.equal(packageFileFor(dir, packager(), "out/key.txt"), null);
+});
+
+test("a package always runs in an origin of its own", () => {
+  const headers = packageHeaders("text/html");
+  assert.match(headers["Content-Security-Policy"], /^sandbox allow-scripts /);
+  assert.doesNotMatch(
+    headers["Content-Security-Policy"],
+    /allow-same-origin|allow-top-navigation/,
+  );
+  assert.equal(headers["X-Content-Type-Options"], "nosniff");
+  assert.equal(headers["Access-Control-Allow-Origin"], "*");
+  assert.equal(headers["Cross-Origin-Resource-Policy"], "cross-origin");
+});
+
+test("the route answers the same at the top level, in a sub-folder and for one of many sites", async (t) => {
+  const express = require("express");
+  const http = require("node:http");
+  const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+  const {
+    mountPluginRoutes,
+  } = require("../../src/lib/plugins/pluginRoutes.js");
+  const {
+    shouldForceDownloadFilesRequest,
+    setForcedDownloadHeaders,
+  } = require("../../src/lib/uploadSecurity.js");
+  const dir = folder(t, [
+    `${PACKAGES}/scorm/a1/index.html`,
+    `${PACKAGES}/scorm/a1/files/menu.html`,
+    `${PACKAGES}/scorm/a1/clip.mp4`,
+    "secret.html",
+  ]);
+  t.mock.method(pluginSystem, "host", async () => ({
+    get: (id) => (id === "scorm" ? packager() : null),
+  }));
+  for (const [basePath, at] of [
+    ["/", "/"],
+    ["/haxcms/", "/haxcms/"],
+    ["/", "/_sites/demo/"],
+    ["/haxcms/", "/haxcms/_sites/demo/"],
+  ]) {
+    const app = express();
+    // as app.js: every address that looks like an upload's is a download
+    app.use((req, res, next) => {
+      if (shouldForceDownloadFilesRequest(req.url)) {
+        setForcedDownloadHeaders(res);
+      }
+      next();
+    });
+    mountPluginRoutes(app, {
+      basePath,
+      sitesDirectory: "_sites",
+      resolveSite: async () => ({ siteDirectory: dir }),
+      resolveAuth: () => ({}),
+    });
+    const server = http.createServer(app).listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    const base = `http://127.0.0.1:${server.address().port}${at}x/api/v1/plugins/scorm/unpacked/`;
+    try {
+      for (const file of ["a1/index.html", "a1/files/menu.html"]) {
+        const page = await fetch(base + file);
+        assert.equal(page.status, 200, at + file);
+        // no charset: the page names its own
+        assert.equal(page.headers.get("content-type"), "text/html");
+        assert.match(
+          page.headers.get("content-security-policy"),
+          /^sandbox allow-scripts(?!.*allow-same-origin)/,
+        );
+        assert.equal(page.headers.get("content-disposition"), null);
+        assert.equal(await page.text(), "x");
+      }
+      const part = await fetch(base + "a1/clip.mp4", {
+        headers: { Range: "bytes=0-0" },
+      });
+      assert.equal(part.status, 206);
+      assert.equal(part.headers.get("content-range"), "bytes 0-0/1");
+      for (const bad of [
+        "a1/none.html",
+        "%2e%2e/%2e%2e/%2e%2e/%2e%2e/secret.html",
+        "..%2f..%2f..%2f..%2fsecret.html",
+      ]) {
+        assert.equal((await fetch(base + bad)).status, 404, at + bad);
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
 });

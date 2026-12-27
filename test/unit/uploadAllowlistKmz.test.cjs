@@ -226,6 +226,23 @@ describe("kmz upload allowlist", () => {
       );
     });
 
+    test("any other zip is imported, and a page renamed to .zip is refused", async () => {
+      stubNetwork({
+        "https://example.org/course.zip": { body: KMZ },
+        "https://example.org/fake.zip": { body: NOT_AN_ARCHIVE },
+      });
+      for (const name of ["course.zip", "fake.zip"]) {
+        await importBuildFile(
+          site,
+          "files/" + name,
+          "https://example.org/" + name,
+          0,
+        );
+      }
+      assert.ok(entityAt("files/course.zip"), "files.json records the zip");
+      assert.equal(entityAt("files/fake.zip"), null);
+    });
+
     test("a page renamed to .kmz is refused and not recorded", async () => {
       stubNetwork({ "https://example.org/fake.kmz": { body: NOT_AN_ARCHIVE } });
       // importBuildFile reports true for any file that downloaded, even when
