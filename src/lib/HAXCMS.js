@@ -352,6 +352,7 @@ const {
 } = require("./sanitizeContent.js");
 const { materializeInlineImages } = require("./materializeInlineImages.js");
 const { cutPageImages, rebuildPageImages } = require("./pageImageCuts.js");
+const { describePageImage, describePageImages } = require("./pageImageInfo.js");
 const {
   applyPageMetadata,
   applyNewPageFlags,
@@ -1668,11 +1669,21 @@ class HAXCMSSite {
    * stored content asks for (site:rebuild). Pages written before createNode
    * and addPage cut, and photos copied into files/ by hand, get their files
    * here. Best effort; files already there are kept. Returns
-   * { pages, framings, variants }. Mirrors haxcms-php
+   * { pages, framings, variants, described }, the last being how many pages
+   * had their image's size or small copy updated (haxtheweb/issues#3578);
+   * site.json is saved when any did. Mirrors haxcms-php
    * HAXCMSSite::rebuildPageImages (haxtheweb/issues#3439).
    */
   async rebuildPageImages() {
-    return await rebuildPageImages(this);
+    const result = await rebuildPageImages(this);
+    result.described = await describePageImages(
+      this.siteDirectory,
+      this.manifest.items,
+    );
+    if (result.described > 0) {
+      await this.manifest.save(false);
+    }
+    return result;
   }
   /**
    * Copy the boilerplate .well-known/agent-skills/ directory into the site.
@@ -2088,6 +2099,10 @@ class HAXCMSSite {
     if (metadata) {
       applyPageMetadata(page, metadata, { themes: HAXCMS.getThemes() });
     }
+    // an image already in the site gets its size and small copy; a Kit's or
+    // import's arrive later and createSite describes them then. What the
+    // request says about its size is never kept.
+    await describePageImage(this.siteDirectory, page.metadata);
     // published, locked and hideInMenu are always written for a new page
     applyNewPageFlags(page);
     // an imported page keeps its own created / updated times

@@ -37,6 +37,7 @@ const {
   cutPageImages,
   cutPageImageFraming,
 } = require("../../../lib/pageImageCuts.js");
+const { describePageImage } = require("../../../lib/pageImageInfo.js");
 const { serializeFraming } = require("../../../lib/imageFraming.js");
 // plugin platform: page.before.save / page.after.save around the write
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
@@ -727,6 +728,8 @@ async function saveNode(req, res) {
             // leaves site.json and the generated files as they were.
             // the page image's framing cuts, best effort like the content's
             await cutPageImageFraming(site.siteDirectory, page.metadata);
+            // and its size and small copy, for themes that list pages
+            await describePageImage(site.siteDirectory, page.metadata);
             await site.updateNode(page, false);
             await site.writePageAlternateFormats(page, sanitizedContent);
             // stamp the site as updated and save site.json in tree order

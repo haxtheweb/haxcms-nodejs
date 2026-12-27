@@ -16,6 +16,7 @@
 const fs = require("fs");
 const path = require("path");
 const canonicalFormat = require("./canonicalFormat.js");
+const { describePageImage } = require("./pageImageInfo.js");
 const FileContentScanner = require("./FileContentScanner.js");
 const FilesDataStore = require("./FilesDataStore.js");
 const { buildFilePublicUrl } = require("./siteFileUrl.js");
@@ -305,6 +306,8 @@ async function applyReferences(site, plan) {
     }
     page.metadata = entry.metadata;
     await FileContentScanner.rebuildPageFilesUuids(site, page, entry.content);
+    // a page image that moved gets a small copy under its new name
+    await describePageImage(site.siteDirectory, page.metadata);
     page.metadata.updated = now;
     await site.updateNode(page, false);
     if (typeof site.writePageAlternateFormats === "function") {

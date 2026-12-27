@@ -216,8 +216,25 @@ function simpleImgPlan(html, limited) {
 }
 
 /**
+ * The small copies site.json's page images use (metadata.imageInfo.small,
+ * pageImageInfo.js), or null when site.json is there but can't be read
+ */
+function pageImageCopies(siteDirectory) {
+  const file = resolveContainedPath(siteDirectory, "site.json");
+  if (file === false || !fs.pathExistsSync(file)) return [];
+  try {
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    return (Array.isArray(manifest.items) ? manifest.items : [])
+      .map((item) => item?.metadata?.imageInfo?.small)
+      .filter((small) => typeof small === "string");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Remove the variants of the photos named by `stems` that no page in the
- * site uses any more. Only files in the variant folder whose names are
+ * site uses any more, in its content or as its page image. Only files in the variant folder whose names are
  * variants of those photos are ever removed, and never a location listed in
  * `keep` (the save in hand). Returns the locations removed.
  */
@@ -231,9 +248,13 @@ function cleanSimpleImgVariants(siteDirectory, stems, keep) {
   } catch {
     pages = null;
   }
+  const copies = pageImageCopies(siteDirectory);
   // can't tell what is in use: remove nothing
-  if (pages === null) return removed;
+  if (pages === null || copies === null) return removed;
   const used = {};
+  copies.forEach((location) => {
+    used[location] = true;
+  });
   (keep || []).forEach((location) => {
     used[location] = true;
   });
