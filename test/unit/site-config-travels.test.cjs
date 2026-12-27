@@ -184,6 +184,39 @@ describe("site _config travels with the site; private scopes stay behind", () =>
     );
   });
 
+  test("clone starts without the source's custom domain", async () => {
+    const source = await makeSite("domainsrc");
+    const domain = "https://canonical.example.com";
+    const sourceSite = await HAXCMS.loadSite(source.name);
+    sourceSite.manifest.metadata.site.domain = domain;
+    await sourceSite.save();
+    await sourceSite.updateAlternateFormats();
+    const sourceDirectory = path.join(sitesRoot, source.name);
+    fs.writeFileSync(path.join(sourceDirectory, "CNAME"), domain);
+    const res = stubRes();
+    await lifecycle.cloneSite(request(source.name), res);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    const cloneDirectory = path.join(sitesRoot, res.body.data.name);
+    const readJson = (directory) =>
+      JSON.parse(fs.readFileSync(path.join(directory, "site.json"), "utf8"));
+    assert.equal(readJson(cloneDirectory).metadata.site.domain, "");
+    assert.equal(fs.existsSync(path.join(cloneDirectory, "CNAME")), false);
+    for (const file of ["rss.xml", "atom.xml", "sitemap.xml"]) {
+      const at = path.join(cloneDirectory, file);
+      assert.ok(fs.existsSync(at), `${file} was generated`);
+      assert.ok(
+        !fs.readFileSync(at, "utf8").includes("canonical.example.com"),
+        `${file} does not name the source's domain`,
+      );
+    }
+    // the source keeps its domain
+    assert.equal(readJson(sourceDirectory).metadata.site.domain, domain);
+    assert.equal(
+      fs.readFileSync(path.join(sourceDirectory, "CNAME"), "utf8"),
+      domain,
+    );
+  });
+
   test("export (the zip download) holds _config and nothing private", async () => {
     const source = await makeSite("exportsrc");
     const res = stubRes();
