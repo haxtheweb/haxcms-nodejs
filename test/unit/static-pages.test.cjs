@@ -77,6 +77,7 @@ const {
   REGION_INDEX_FILE,
   MAX_PAGE_BYTES,
   capDrawnWeight,
+  lightDrawnPage,
   lightPageTitle,
   remixTerms,
   renderStaticPages,
@@ -2702,7 +2703,12 @@ test("capDrawnWeight takes the largest roots when one copy of each is still too 
 
 test("a drawn page over the cap is written within it; text and theme stay", async () => {
   await withTheme("clean-one", {}, async () => {
-    const heavy = drawnCopies("x-card", 60, 4000);
+    // each copy's sheet is its own, so there is nothing to share
+    const heavy = Array.from({ length: 60 }, (_, i) =>
+      drawnCopies("x-card", 1, 4000)
+        .replace("a".repeat(4000), "a".repeat(4000) + "/*" + i + "*/")
+        .replace("copy 0<", "copy " + i + "<"),
+    ).join("");
     const draw = {
       renderShell: async ({ content }) => ({
         shadow: SHADOW,
@@ -2731,6 +2737,102 @@ test("a drawn page over the cap is written within it; text and theme stay", asyn
     ).html;
     assert.equal(usual, full);
   });
+});
+
+test("a repeated element's styles are written once in a drawn page (#3560)", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const css = "a".repeat(20000);
+    const draw = {
+      renderShell: async ({ content }) => ({
+        shadow: SHADOW,
+        content: content + drawnCopies("x-card", 60, 20000),
+      }),
+    };
+    const pages = await renderStaticPages(site, draw);
+    const about = byPath(pages, "about/index.html").html;
+    // 1.2 MB of sheets before; every copy is still drawn, under the cap
+    assert.ok(Buffer.byteLength(about) <= MAX_PAGE_BYTES);
+    assert.equal(about.split(css).length - 1, 1);
+    assert.equal(
+      about.split('<template shadowrootmode="open"><haxcms-ssr-style').length -
+        1,
+      60,
+    );
+    // the file later copies link with JavaScript off is in the output
+    const href = /<noscript><link rel="stylesheet" href="([^"]+)">/.exec(
+      about,
+    )[1];
+    assert.match(
+      href,
+      /^\/static-site\/files\/haxcms-managed\/ssr\/[0-9a-f]{16}\.css$/,
+    );
+    const file = href.substring("/static-site/".length);
+    assert.equal(byPath(pages, file).html, css);
+    assert.equal(pages.filter((page) => page.path === file).length, 1);
+    // the script that puts the styles in comes before the body
+    assert.ok(
+      about.indexOf("<script data-haxcms-ssr-style>") <
+        about.indexOf("</head>"),
+    );
+  });
+});
+
+test("without an address the shared styles are linked from each page's own folder (#3560)", async () => {
+  await withTheme("clean-one", {}, async () => {
+    const known = site.manifest.metadata.site.domain;
+    site.manifest.metadata.site.domain = "";
+    try {
+      const pages = await renderStaticPages(site, {
+        renderShell: async ({ content }) => ({
+          shadow: SHADOW,
+          content: content + drawnCopies("x-card", 3, 5000),
+        }),
+      });
+      const linked = (file) =>
+        /rel="stylesheet" href="([^"]*)files\/haxcms-managed\/ssr\//.exec(
+          byPath(pages, file).html,
+        )[1];
+      assert.equal(linked("index.html"), "./");
+      assert.equal(linked("about.html"), "./");
+      assert.equal(linked("about/index.html"), "../");
+      assert.equal(linked("about/team/index.html"), "../../");
+      for (const page of pages) {
+        assert.equal(String(page.html).indexOf("{haxcms-ssr-styles}"), -1);
+      }
+    } finally {
+      site.manifest.metadata.site.domain = known;
+    }
+  });
+});
+
+test("a page still over the cap once shared is cut back, never the copy others need (#3560)", () => {
+  const card = (i) =>
+    '<x-card n="' +
+    i +
+    '"><template shadowrootmode="open"><style>' +
+    "a".repeat(3000) +
+    "</style><p>" +
+    String(i).repeat(3000).substring(0, 3000) +
+    "</p></template>copy " +
+    i +
+    "</x-card>";
+  let body = "";
+  for (let i = 0; i < 60; i++) {
+    body += card(i);
+  }
+  const page = "<html><head></head><body>" + body + "</body></html>";
+  const { html } = lightDrawnPage(page, 100000, "/");
+  assert.ok(Buffer.byteLength(html) <= 100000);
+  assert.equal(html.split("<style>").length - 1, 1);
+  assert.ok(
+    html.indexOf("<style>") < html.indexOf('<noscript><link rel="style'),
+  );
+  for (let i = 0; i < 60; i++) {
+    assert.ok(html.indexOf("copy " + i + "</x-card>") !== -1);
+  }
+  // no cap: every copy stays drawn
+  const all = lightDrawnPage(page, 0, "/").html;
+  assert.equal(all.split("<template shadowrootmode").length - 1, 60);
 });
 
 test("a drawn theme whose h1 can't be copied gets the page title as light DOM", async () => {

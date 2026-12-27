@@ -78,10 +78,14 @@
 // - the MCP servers a site lists for agents (metadata.site.mcp, an opt in;
 //   siteDiscovery.js) get their server cards in .well-known/mcp/, never over
 //   a card the site placed itself; ard.json and llms.txt list them
+// - a drawn page carries each repeated element's stylesheet once
+//   (sharedStyles.js, haxtheweb/issues#3560). The files later copies link
+//   when JavaScript is off go to files/haxcms-managed/ssr/<hash>.css, linked
+//   from the site's address when it is known, otherwise from the page's own
+//   folder
 // - a drawn page stays under a size cap (options.maxPageBytes, 768 KiB by
-//   default; capDrawnWeight): a server-drawn element carries its whole
-//   stylesheet in every copy, so a page with many of one element grew past
-//   a megabyte. Over the cap, the copies of an element after the first few
+//   default; capDrawnWeight), counted after its styles are shared. Over the
+//   cap, the copies of an element after the first few
 //   are written without their declarative shadow root (the element draws
 //   itself when its code loads, as it did before pages were drawn), then
 //   the largest remaining ones, until the page fits. The theme's own shadow
@@ -136,6 +140,7 @@ const {
 const lineage = require("./lineage.js");
 const pluginRender = require("./plugins/pluginRender.js");
 const staticPlugins = require("./plugins/staticPlugins.js");
+const { SHARED_STYLE_SCRIPT, shareDrawnStyles } = require("./sharedStyles.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -1011,6 +1016,62 @@ function capDrawnWeight(html, maxBytes) {
   return out + html.substring(at);
 }
 
+// stands for the way up to the site root in the shared styles' addresses until
+// each page's path is known (the same page is written at two depths)
+const STYLES_BASE = "{haxcms-ssr-styles}/";
+
+/**
+ * A drawn page with its repeated stylesheets written once
+ * (haxtheweb/issues#3560), then within the size cap. Sharing comes first in
+ * what counts: a page is only cut back by what it still weighs once shared.
+ * Cutting works on the page before sharing, so the copy that carries a sheet
+ * for the others is never the one taken out from under them.
+ * @param {string} html
+ * @param {number} maxBytes 0 for no cap
+ * @param {string} base see shareDrawnStyles
+ * @returns {{html: string, files: Array<{path: string, html: string}>}}
+ */
+function lightDrawnPage(html, maxBytes, base) {
+  const finish = (page) => {
+    const shared = shareDrawnStyles(page, base);
+    if (shared.files.length === 0) {
+      return shared;
+    }
+    // with JavaScript off the browser learns of the files before the body
+    const preloads =
+      "<noscript>" +
+      shared.links
+        .map((href) => '<link rel="preload" as="style" href="' + href + '">')
+        .join("") +
+      "</noscript>";
+    return {
+      html: atHeadEnd(
+        insertBeforeShellScripts(shared.html, SHARED_STYLE_SCRIPT),
+        preloads,
+      ),
+      files: shared.files,
+    };
+  };
+  let result = finish(html);
+  if (!(maxBytes > 0)) {
+    return result;
+  }
+  const size = Buffer.byteLength(html, "utf8");
+  let limit = size;
+  for (;;) {
+    const over = Buffer.byteLength(result.html, "utf8") - maxBytes;
+    if (over <= 0) {
+      return result;
+    }
+    if (limit <= maxBytes) {
+      return result;
+    }
+    // at least a 64th of the page each time, so this ends in a few rounds
+    limit = Math.max(maxBytes, limit - Math.max(over, Math.ceil(size / 64)));
+    result = finish(capDrawnWeight(html, limit));
+  }
+}
+
 function isAbsoluteHttpUrl(value) {
   return typeof value === "string" && /^https?:\/\/[^/\s]+/i.test(value);
 }
@@ -1479,7 +1540,7 @@ function readTemplate(site) {
  * the server that edits it), when the caller knows it: a block of a plugin
  * that needs the live site links to its page there (haxtheweb/issues#3513).
  * options.maxPageBytes: the size cap for a page with a drawn theme, in
- * bytes (capDrawnWeight); 768 KiB when not given, never under 64 KiB, and 0
+ * bytes (lightDrawnPage); 768 KiB when not given, never under 64 KiB, and 0
  * for no cap.
  *
  * Returns [{ path, html }] (paths relative to the site folder, "/"
@@ -1491,7 +1552,8 @@ function readTemplate(site) {
  * servers' cards (".well-known/mcp/server-card.json", ...), then "openapi.json"
  * (unless the site has its own) and, with a known address,
  * ".well-known/api-catalog", then an empty "_config/entities/regions.json"
- * when the site has no region records file. `html` is the text to write for every entry.
+ * when the site has no region records file, then the shared stylesheets
+ * ("files/haxcms-managed/ssr/<hash>.css") when a drawn page has any. `html` is the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
@@ -1701,6 +1763,9 @@ async function renderStaticPages(site, options = {}) {
   const liveBase = isAbsoluteHttpUrl(options.liveUrl)
     ? trimTrailingSlashes(options.liveUrl) + "/"
     : "";
+  // the stylesheets drawn pages link when JavaScript is off, by path
+  const styleFiles = new Map();
+  const stylesBase = domain !== "" ? escapeHtml(basePath + "/") : STYLES_BASE;
   async function renderPage(item, canonicalPath, pagePath, bodyContent) {
     let metadata = await site.getSiteMetadata(
       item || null,
@@ -1791,7 +1856,11 @@ async function renderStaticPages(site, options = {}) {
       if (siteChrome !== "") {
         html = atBodyStart(html, siteChrome + CHROME_READ_SCRIPT);
       }
-      html = capDrawnWeight(html, maxPageBytes);
+      const light = lightDrawnPage(html, maxPageBytes, stylesBase);
+      html = light.html;
+      for (const file of light.files) {
+        styleFiles.set(file.path, file);
+      }
     } else {
       html = replaceSiteBuilderContent(
         html,
@@ -2007,8 +2076,15 @@ async function renderStaticPages(site, options = {}) {
   // the page's folder before the route script has set the <base>
   for (let i = 0; i < pages.length; i++) {
     if (/\.html$/.test(pages[i].path) && typeof pages[i].html === "string") {
-      pages[i].html = rootPageHints(pages[i].html, upToSiteRoot(pages[i].path));
+      const up = upToSiteRoot(pages[i].path);
+      pages[i].html = rootPageHints(pages[i].html, up);
+      if (styleFiles.size > 0) {
+        pages[i].html = pages[i].html.split(STYLES_BASE).join(up || "./");
+      }
     }
+  }
+  for (const file of styleFiles.values()) {
+    pages.push(file);
   }
   // the carried plugins' files and their registry, in the managed folder;
   // after the page fix-ups, which are for pages only
@@ -2071,6 +2147,7 @@ module.exports = {
   REGION_INDEX_FILE,
   MAX_PAGE_BYTES,
   capDrawnWeight,
+  lightDrawnPage,
   lightPageTitle,
   remixTerms,
   renderStaticPages,
