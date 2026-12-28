@@ -662,6 +662,26 @@ test("pages added or renamed after boot resolve without a restart", async (t) =>
   assert.ok(about.bodyText.indexOf("About Renamed") !== -1);
 });
 
+test("an old page address answers with a redirect, on a site served on its own", async (t) => {
+  const baseUrl = await baseUrlPromise;
+  const siteJsonPath = path.join(runtimeRoot, "site.json");
+  const original = fs.readFileSync(siteJsonPath, "utf8");
+  t.after(() => {
+    fs.writeFileSync(siteJsonPath, original);
+    fs.removeSync(path.join(runtimeRoot, "_config/settings/redirects.json"));
+  });
+  const { HAXCMSSite } = require(path.join(REPO_ROOT, "src/lib/HAXCMS.js"));
+  const site = new HAXCMSSite();
+  await site.loadSingle(runtimeRoot);
+  site.manifest.items.find((i) => i.id === "about").slug = "who/we-are";
+  await site.manifest.save(false);
+  const res = await fetch(baseUrl + "/about?a=1", { redirect: "manual" });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get("cache-control"), "no-cache");
+  assert.equal(res.headers.get("location"), "./who/we-are?a=1");
+  assert.equal((await fetch(baseUrl + "/about")).status, 200);
+});
+
 test("a half-written site.json keeps serving the last good copy, then recovers", async (t) => {
   const baseUrl = await baseUrlPromise;
   const siteJsonPath = path.join(runtimeRoot, "site.json");

@@ -356,6 +356,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
       return;
     }
     const fresh = new JSONOutlineSchema();
+    fresh.reportMovesLike(this.haxSite.manifest);
     if (await fresh.load(this.haxSite.manifest.file))
       this.haxSite.manifest = fresh;
     this.hydrate();
@@ -375,6 +376,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     let site = this.haxSite;
     if (site) {
       const fresh = new JSONOutlineSchema();
+      fresh.reportMovesLike(site.manifest);
       if (await fresh.load(site.manifest.file)) site.manifest = fresh;
     }
     const next = new HaxcmsPluginHost({

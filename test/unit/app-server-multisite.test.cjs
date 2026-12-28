@@ -1436,3 +1436,41 @@ test("a site serves the files its own active plugins wrote, and only those", asy
     "another site's files are left alone",
   );
 });
+
+// ---------------------------------------------------------------------------
+// old page addresses (haxtheweb/issues#3580)
+// ---------------------------------------------------------------------------
+test("a page saved at a new address answers its old one with a redirect", async () => {
+  const site = await HAXCMS.loadSite(SITE_NAME);
+  const page = site.manifest.items[0];
+  const was = page.slug;
+  page.slug = "moved/here";
+  await site.manifest.save(false);
+  const base = runtime.baseUrl + "/_sites/" + SITE_NAME + "/";
+  for (const method of ["GET", "HEAD"]) {
+    const res = await request(method, base + was + "?a=1", { maxRedirects: 0 });
+    assert.equal(res.status, 301, method);
+    assert.equal(res.headers["cache-control"], "no-cache");
+    assert.equal(
+      new URL(res.headers.location, base + was).href,
+      base + "moved/here?a=1",
+    );
+    assert.equal(res.bodyText, "");
+  }
+  const variant = await request("GET", base + was + ".json", {
+    maxRedirects: 0,
+  });
+  assert.equal(variant.status, 301);
+  assert.equal(
+    new URL(variant.headers.location, base + was).href,
+    base + "moved/here.json",
+  );
+  assert.equal((await request("GET", base + was, {})).status, 200);
+  assert.equal((await request("GET", base + "never-a-page", {})).status, 404);
+  // a new page may use the address: the page wins
+  const again = await HAXCMS.loadSite(SITE_NAME);
+  again.manifest.items[0].slug = was;
+  await again.manifest.save(false);
+  const back = await request("GET", base + was, { maxRedirects: 0 });
+  assert.equal(back.status, 200);
+});

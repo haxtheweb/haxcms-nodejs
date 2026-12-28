@@ -79,6 +79,7 @@ const PAGE_VARIANT_CONTENT_TYPES = {
 // HAXcms core settings
 process.env.haxcms_middleware = "node-express";
 const { HAXCMS, systemStructureContext } = require("./lib/HAXCMS.js");
+const siteRedirects = require("./lib/siteRedirects.js");
 const {
   INLINE_SCRIPT_OPEN_TAG_PATTERN,
   replaceManagedHeadMarkup,
@@ -4676,6 +4677,28 @@ async function tryServePageVariantRequest(
         canonicalPath: null,
         notFound: false,
       };
+    }
+    // an address a page used to have, or one set by hand (haxtheweb/issues#3580)
+    if (req.method === "GET" || req.method === "HEAD") {
+      const mark = String(req.url).indexOf("?");
+      const location = siteRedirects.locationFor(
+        site.manifest.items,
+        siteRedirects.redirectsOf(site),
+        requestPath,
+        mark === -1 ? "" : String(req.url).slice(mark + 1),
+      );
+      if (location !== null) {
+        // checked again every time, so the address can be used by a new page
+        res.setHeader("Cache-Control", "no-cache");
+        res.setHeader("Location", location);
+        res.status(301).end();
+        return {
+          served: true,
+          item: null,
+          canonicalPath: null,
+          notFound: true,
+        };
+      }
     }
     const missingCanonicalPath = buildCanonicalPagePath(routePrefix, slug);
     if (explicitInfo.format) {
