@@ -8,7 +8,8 @@
  * 1 MB for haxtheweb.org's home page). An element may define a static
  * `ssrStyles` getter with the smaller set its first paint needs; the full
  * set arrives when it hydrates, as it always has. DDDSuper gives every DDD
- * element a default.
+ * element a default. Either set is written without comments and extra
+ * whitespace, which were most of a published page's weight.
  *
  * The caller supplies @lit-labs/ssr's LitElementRenderer, so this module
  * depends on neither Lit nor @lit-labs/ssr:
@@ -17,6 +18,7 @@
  *   const ShellRenderer = shellStylesRenderer(LitElementRenderer);
  *   render(template, { elementRenderers: [ShellRenderer] });
  */
+import { compactCss } from "./globalStyles.mjs";
 
 // written first in the shadow root of an element that renders into its own
 // children; lightDomInPlace() takes that shadow root away again
@@ -178,6 +180,27 @@ export function ssrStylesOf(ctor) {
   return Array.isArray(styles) ? styles : null;
 }
 
+// each class's last styles and what they compact to: a class writes the same
+// ones into every shadow root it draws, on every page
+const compacted = new WeakMap();
+
+/**
+ * @param {Function} ctor element class
+ * @param {string} css its styles
+ * @returns {string} the same rules without comments and extra whitespace
+ */
+function compactStylesOf(ctor, css) {
+  const last = ctor && compacted.get(ctor);
+  if (last && last.css === css) {
+    return last.compact;
+  }
+  const compact = compactCss(css);
+  if (ctor) {
+    compacted.set(ctor, { css, compact });
+  }
+  return compact;
+}
+
 /**
  * A LitElementRenderer whose shadow roots carry each element's ssrStyles in
  * place of its full styles, after its template (where adopted stylesheets
@@ -214,16 +237,19 @@ export function shellStylesRenderer(LitElementRenderer) {
       // ssrStyles, those take the place of the full set.
       const open = result.indexOf("<style>");
       const close = open === -1 ? -1 : result.indexOf("</style>", open);
-      let styles = [];
+      let full = [];
       if (open !== -1 && close !== -1) {
-        styles = result.splice(open, close - open + 1);
+        full = result.splice(open, close - open + 1).slice(1, -1);
       }
-      const shell = ssrStylesOf(this.element && this.element.constructor);
-      if (shell !== null) {
-        const css = shellCssText(shell);
-        styles = css ? ["<style>", css, "</style>"] : [];
+      const ctor = this.element && this.element.constructor;
+      const shell = ssrStylesOf(ctor);
+      const css = compactStylesOf(
+        ctor,
+        shell === null ? full.join("") : shellCssText(shell),
+      );
+      if (css) {
+        result.push("<style>", css, "</style>");
       }
-      result.push(...styles);
       return result;
     }
   };

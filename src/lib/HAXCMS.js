@@ -8006,7 +8006,6 @@ class HAXCMSClass {
       "@haxtheweb/haxcms-elements/lib/core/haxcms-site-router.js",
       "@haxtheweb/haxcms-elements/lib/core/HAXCMSThemeWiring.js",
       "@haxtheweb/haxcms-elements/lib/core/HAXCMSLitElementTheme.js",
-      "@haxtheweb/utils/utils.js",
     ];
     if (themePath) {
       themePath = String(themePath);
