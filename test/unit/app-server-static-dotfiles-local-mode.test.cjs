@@ -287,6 +287,48 @@ test("a plugin folder is never served as static files", async () => {
   }
 });
 
+test("a package a plugin unpacked is never served as static files, whatever its type", async () => {
+  const site = "/_sites/" + SITE_NAME;
+  const managed = path.join(sitesRoot, SITE_NAME, "files", "haxcms-managed");
+  const dir = path.join(managed, "packages", "scorm", "a1");
+  fs.ensureDirSync(dir);
+  const names = ["html", "xht", "shtml", "xsl", "xsd", "rdf", "js", "bin"].map(
+    (ext) => "page." + ext,
+  );
+  for (const name of names) {
+    fs.writeFileSync(path.join(dir, name), "somebody-elses-code");
+  }
+  // a folder beside it that only starts the same stays reachable
+  fs.ensureDirSync(path.join(managed, "packages-list"));
+  fs.writeFileSync(
+    path.join(managed, "packages-list", "ok.txt"),
+    "public file\n",
+  );
+  const base = site + "/files/haxcms-managed/packages/scorm/a1/";
+  const attempts = names
+    .map((name) => base + name)
+    .concat([
+      base + "page.xht?x=1",
+      base + "page%2exht",
+      site + "/files/haxcms-managed/%70ackages/scorm/a1/page.xht",
+      site + "/FILES/HAXCMS-MANAGED/PACKAGES/scorm/a1/page.xht",
+      site + "/files//haxcms-managed/.//packages/scorm/a1/page.xht",
+      site + "/files%2fhaxcms-managed%2fpackages%2fscorm%2fa1%2fpage.xht",
+      site + "/files/haxcms-managed/x/../packages/scorm/a1/page.xht",
+      site + "/files/haxcms-managed/x/%2e%2e/packages/scorm/a1/page.xht",
+    ]);
+  for (const attempt of attempts) {
+    const res = await rawRequest("GET", attempt);
+    assert.equal(res.status, 404, attempt);
+    assert.doesNotMatch(res.body, /somebody-elses-code/, attempt);
+  }
+  const beside = await rawRequest(
+    "GET",
+    site + "/files/haxcms-managed/packages-list/ok.txt",
+  );
+  assert.equal(beside.status, 200);
+});
+
 test("a site's packaging files are never served as static files", async () => {
   const siteDir = path.join(sitesRoot, SITE_NAME);
   fs.ensureDirSync(path.join(siteDir, "docker"));
