@@ -31,6 +31,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const pluginSystem = require("./pluginSystem.js");
+const { localizedTitle } = require("./pluginLocales.js");
 const NOTICE = require("../shared/live-only-notice.json");
 
 const MANAGED_DIR = "files/haxcms-managed/plugins";
@@ -40,6 +41,8 @@ const XAPI_FILE = MANAGED_DIR + "/xapi.json";
 // a page's content as the plugins and the notices leave it, {id} the page's id
 const PAGE_CONTENT_FILE = "files/haxcms-managed/page-content/{id}.html";
 const TEXT_EXT = /\.(m?js|css|json|map|svg|html|txt|md)$/i;
+// a block's settings labels in other languages: only the editor asks for them
+const EDITOR_LABELS = /\.haxProperties\.[A-Za-z-]+\.json$/;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_FILES = 200;
 const TAG = /^[a-z][a-z0-9]*-[a-z0-9-]*$/;
@@ -81,7 +84,11 @@ function textFiles(dir) {
       const child = rel === "" ? e.name : rel + "/" + e.name;
       if (e.isDirectory()) {
         walk(child);
-      } else if (e.isFile() && TEXT_EXT.test(e.name)) {
+      } else if (
+        e.isFile() &&
+        TEXT_EXT.test(e.name) &&
+        !EDITOR_LABELS.test(e.name)
+      ) {
         const full = path.join(dir, child);
         try {
           if (fs.statSync(full).size <= MAX_FILE_BYTES) {
@@ -194,6 +201,8 @@ async function staticPluginPlan(site, pages = null) {
         liveOnly.push({
           id: p.id,
           title,
+          manifest: p.manifest,
+          dir: p.dir,
           tags: used.map((e) => e.tag),
           pages: read
             .filter((page) => used.some((e) => uses(page.content, e.tag)))
@@ -300,7 +309,7 @@ function liveOnlyNotice(plugin, liveUrl, lang = "en") {
     ' style="border:var(--ddd-border-sm,1px solid) var(--ddd-theme-default-limestoneGray,#a2aaad);' +
     "border-radius:var(--ddd-radius-sm,4px);padding:var(--ddd-spacing-3,12px);" +
     'margin:var(--ddd-spacing-3,12px) 0">' +
-    `${escapeHtml(words.needs).replace("{title}", () => escapeHtml(plugin.title))}${link}` +
+    `${escapeHtml(words.needs).replace("{title}", () => escapeHtml(localizedTitle(plugin, lang) || plugin.title))}${link}` +
     "</div>"
   );
 }

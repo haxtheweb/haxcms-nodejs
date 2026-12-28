@@ -23,6 +23,7 @@
 const pluginSystem = require("./pluginSystem.js");
 const { insightsCheck } = require("./insightsCheck.js");
 const { packageFileFor, packageHeaders } = require("./pluginFiles.js");
+const { localizeContributions } = require("./pluginLocales.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -463,6 +464,12 @@ function mountPluginRoutes(app, deps) {
     const v = req && req.query ? String(req.query.surface || "") : "";
     return ["admin", "cli", "mcp"].includes(v) ? v : "admin";
   };
+  // ?lang=fr on the registry, contributions, settings, enable and disable: what plugins say about themselves in that
+  // language, where they have it (pluginLocales.js); anything else answers English
+  const langOf = (req) => {
+    const v = req && req.query ? req.query.lang : "";
+    return typeof v === "string" ? v : "";
+  };
   const contributions = (surface) => async (req, res) => {
     const site = surface === "site" ? await deps.resolveSite(req) : null;
     const auth = deps.resolveAuth(req, site);
@@ -508,14 +515,18 @@ function mountPluginRoutes(app, deps) {
       status: 200,
       // choices (spec/07): the importers (and any other contract a person picks one implementer for) offered on
       // admin screens, with what each asks for, so the import screen builds its form without naming a plugin
-      data: {
-        contributions: items,
-        choices: h.contractChoices(choiceSurface(req)),
-        contracts: h.advertisedContracts(),
-        merlin: fe.merlin,
-        admin: fe.admin,
-        webmcp: fe.webmcp || [],
-      },
+      data: localizeContributions(
+        {
+          contributions: items,
+          choices: h.contractChoices(choiceSurface(req)),
+          contracts: h.advertisedContracts(),
+          merlin: fe.merlin,
+          admin: fe.admin,
+          webmcp: fe.webmcp || [],
+        },
+        h.plugins,
+        langOf(req),
+      ),
     });
   };
   // GET /.well-known/<name> (spec/05): a public, system-scope GET a plugin marks with x-hax-well-known, served at the
@@ -585,6 +596,7 @@ function mountPluginRoutes(app, deps) {
     const data = await pluginSystem.registry(null, {
       user: userOf(auth),
       sitesDirectory: deps.sitesDirectory,
+      lang: langOf(req),
     });
     return res.json({ status: 200, data });
   };
@@ -595,7 +607,10 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 401, "access denied");
     }
     await moveMediaKeys();
-    const data = await pluginSystem.registry(site, { user: userOf(auth) });
+    const data = await pluginSystem.registry(site, {
+      user: userOf(auth),
+      lang: langOf(req),
+    });
     return res.json({ status: 200, data });
   };
   // POST x/api/v1/plugins/insights.check: results plugins add to core's screens. Not a site write: a check waits for
@@ -646,6 +661,7 @@ function mountPluginRoutes(app, deps) {
       const r = await pluginSystem[action](site, String(req.params.plugin), {
         user: userOf(auth),
         sitesDirectory: deps.sitesDirectory,
+        lang: langOf(req),
         ...(action === "enable"
           ? {
               options: body.options,
@@ -681,7 +697,7 @@ function mountPluginRoutes(app, deps) {
       if (!allowed) {
         return refuse(res, 401, "access denied");
       }
-      const opts = { user: userOf(auth) };
+      const opts = { user: userOf(auth), lang: langOf(req) };
       const r = write
         ? await pluginSystem.saveSettings(
             site,
