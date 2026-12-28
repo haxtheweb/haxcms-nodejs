@@ -1717,6 +1717,66 @@ test("getSiteMetadata honors theme hex codes and cdn preconnect", async () => {
   );
 });
 
+// every place a page head is written for: the preloads name what the first
+// render imports, and only their base moves with the deployment
+for (const deployment of [
+  { name: "single site at the top level", context: "single" },
+  {
+    name: "single site in a sub-folder",
+    context: "single",
+    domain: "https://unit.example/courses/web",
+  },
+  {
+    name: "vanity domain",
+    context: "multisite",
+    domain: "https://vanity.example",
+  },
+  { name: "multi-site", context: "multisite" },
+  {
+    name: "static host on the CDN",
+    context: "single",
+    cdn: "https://cdn.example/cdn/",
+  },
+  { name: "HAXiam (no import graph)", context: "multisite", private: true },
+]) {
+  test(`getSiteMetadata preloads only first-render modules: ${deployment.name}`, async () => {
+    const site = await HAXCMS.loadSite("unit-website");
+    const context = HAXCMS.operatingContext;
+    const address = process.env.IAM_PRIVATE_ADDRESS_SPACE;
+    HAXCMS.operatingContext = deployment.context;
+    if (deployment.private) {
+      process.env.IAM_PRIVATE_ADDRESS_SPACE = "1";
+    }
+    try {
+      const meta = await site.getSiteMetadata(
+        null,
+        deployment.domain || "https://unit.example",
+        deployment.cdn || "",
+      );
+      const prefix = `${deployment.cdn || "./"}build/es6/node_modules/`;
+      const hints = [
+        ...meta.matchAll(/<link rel="modulepreload" href="([^"]+)"/g),
+      ].map((hint) => hint[1]);
+      for (const file of [
+        "@haxtheweb/wc-autoload/wc-autoload.js",
+        "@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js",
+        "@haxtheweb/haxcms-elements/lib/core/HAXCMSLitElementTheme.js",
+      ]) {
+        assert.ok(hints.includes(prefix + file), file);
+      }
+      assert.ok(!hints.includes(`${prefix}@haxtheweb/utils/utils.js`));
+      assert.equal(new Set(hints).size, hints.length);
+    } finally {
+      HAXCMS.operatingContext = context;
+      if (address === undefined) {
+        delete process.env.IAM_PRIVATE_ADDRESS_SPACE;
+      } else {
+        process.env.IAM_PRIVATE_ADDRESS_SPACE = address;
+      }
+    }
+  });
+}
+
 test("getSiteMetadata emits verbatim hints for custom themes and registry-prefixed hints for registry themes", async () => {
   const site = await HAXCMS.loadSite("unit-website");
   const originalThemePath = site.manifest.metadata.theme.path;

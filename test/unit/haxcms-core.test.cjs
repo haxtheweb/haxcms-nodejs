@@ -1546,7 +1546,74 @@ test("buildShellModulepreloadPaths falls back to the fixed shell list without a 
     path.join(tempRoot, "no-graph-here"),
   );
   assert.ok(paths.indexOf("@haxtheweb/wc-autoload/wc-autoload.js") !== -1);
-  assert.ok(paths.indexOf("@haxtheweb/utils/utils.js") !== -1);
+  assert.equal(paths.length, 7);
+});
+
+test("the boilerplate pages preload the same fixed shell list", () => {
+  const shell = HAXCMS.buildShellModulepreloadPaths(
+    null,
+    path.join(tempRoot, "no-graph-here"),
+  );
+  for (const file of ["index.html", "ghpages.html"]) {
+    const html = fs.readFileSync(
+      path.join(__dirname, "../../src/boilerplate/site", file),
+      "utf8",
+    );
+    const hints = [
+      ...html.matchAll(
+        /<link rel="modulepreload" (?:data-haxcms-cdn-)?href="\.\/build\/es6\/node_modules\/([^"]+)"/g,
+      ),
+    ].map((hint) => hint[1]);
+    assert.deepEqual(hints, shell, file);
+  }
+});
+
+// a preload nothing in the first render imports only delays what it does.
+// The graph is the one this release ships; every theme it lists is checked.
+test("every shell preload is part of the first render, for every theme", () => {
+  const publicDir = path.join(__dirname, "../../src/public");
+  const graph = JSON.parse(
+    fs.readFileSync(path.join(publicDir, "wc-registry-graph.json"), "utf8"),
+  );
+  const index = new Map(graph.paths.map((file, i) => [file, i]));
+  const themes = Object.values(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(__dirname, "../../src/coreConfig/themes.json"),
+        "utf8",
+      ),
+    ),
+  )
+    .map((theme) => theme.path)
+    .filter((file) => index.has(file));
+  assert.ok(themes.length > 20);
+  // what the page loads whatever its theme, by name (build.js, autoloader)
+  const roots = [
+    "@haxtheweb/wc-autoload/wc-autoload.js",
+    "@haxtheweb/haxcms-elements/lib/core/haxcms-site-builder.js",
+  ];
+  const imported = (entries) => {
+    const found = new Set();
+    const queue = entries.map((file) => index.get(file));
+    while (queue.length > 0) {
+      const at = queue.pop();
+      if (at !== undefined && !found.has(at)) {
+        found.add(at);
+        queue.push(...(graph.adj[at] || []));
+      }
+    }
+    return found;
+  };
+  for (const theme of themes) {
+    const closure = imported([...roots, theme]);
+    for (const file of HAXCMS.buildShellModulepreloadPaths(
+      null,
+      publicDir + path.sep,
+      theme,
+    )) {
+      assert.ok(closure.has(index.get(file)), `${theme}: ${file}`);
+    }
+  }
 });
 
 test("buildShellModulepreloadPaths walks graph adjacency, dedupes, and caps the result", () => {
@@ -1560,9 +1627,9 @@ test("buildShellModulepreloadPaths walks graph adjacency, dedupes, and caps the 
     5,
   );
   // the cap only limits the depth-2 adjacency walk, so the fixed shell list
-  // (8 entries) plus the theme still resolves in full
+  // (7 entries) plus the theme still resolves in full
   assert.ok(withTheme.indexOf("@haxtheweb/two/two.js") !== -1);
-  assert.ok(withTheme.length >= 8);
+  assert.ok(withTheme.length === 8);
   const deduped = HAXCMS.buildShellModulepreloadPaths(graphSite, "./", "", 20);
   const unique = deduped.filter(function (value, index, self) {
     return self.indexOf(value) === index;

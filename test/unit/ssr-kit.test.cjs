@@ -252,6 +252,64 @@ test("compactCss leaves quoted strings alone", async () => {
   assert.equal(compactCss(null), "");
 });
 
+test("compactCss keeps what a comment or space holds apart", async () => {
+  const { compactCss } = await kit();
+  const same = [
+    // tokens with only a comment between them
+    [".a/* x */.b{c:d}", ".a/**/.b{c:d}"],
+    ["a{b:1px/* x */2px}", "a{b:1px/**/2px}"],
+    // which also can't join into the end of the style element
+    ["a{b:c}</* x */style>", "a{b:c}</**/style>"],
+    // a url's text is not a comment, a string or whitespace to collapse
+    [
+      "a{b:url(//x.y/*.png) /* z */ url( 'c  d' )}",
+      "a{b:url(//x.y/*.png) url( 'c  d' )}",
+    ],
+    // an escaped quote opens no string, a hex escape owns one space
+    ['.a\\"b   {c:d}  .e{f:"  "}', '.a\\"b {c:d} .e{f:"  "}'],
+    [".\\31   .b{c:d}", ".\\31  .b{c:d}"],
+    // an empty custom property
+    ["a{--b:/**/;--c: /* d */ ;}", "a{--b:;--c: ;}"],
+    ["a{b:c;/* d */e:f}/* g */h{i:j}", "a{b:c;e:f}h{i:j}"],
+  ];
+  for (const [css, compact] of same) {
+    assert.equal(compactCss(css), compact);
+    // and it settles in one pass
+    assert.equal(compactCss(compact), compact);
+  }
+  // long values don't run the matcher out of stack
+  const data = `a{b:url(data:image/png;base64,${"A".repeat(4e6)})}`;
+  assert.equal(compactCss(data), data);
+});
+
+test("shellStylesRenderer writes styles without comments and extra whitespace", async () => {
+  const { shellStylesRenderer } = await kit();
+  const Renderer = shellStylesRenderer(FakeLitElementRenderer);
+  class Full {
+    static elementStyles = [
+      sheet(":host {\n  /* note */\n  color: red;\n}\n"),
+      sheet("p::before {\n  content: '  ';\n}"),
+    ];
+  }
+  let shell = [sheet("a {\n  b: c;\n}")];
+  class Shelled {
+    static elementStyles = [];
+    static get ssrStyles() {
+      return shell;
+    }
+  }
+  const styleOf = (ctor) => new Renderer(new ctor()).renderShadow({})[2];
+  assert.equal(
+    styleOf(Full),
+    ":host { color: red; } p::before { content: '  '; }",
+  );
+  assert.equal(styleOf(Shelled), "a { b: c; }");
+  assert.equal(styleOf(Shelled), "a { b: c; }");
+  // a class whose styles change is written with the new ones
+  shell = [sheet("d {\n  e: f;\n}")];
+  assert.equal(styleOf(Shelled), "d { e: f; }");
+});
+
 test("withGlobalStyles emits one style element that markup cannot close early", async () => {
   const { withGlobalStyles } = await kit();
   assert.equal(
@@ -358,7 +416,7 @@ test("shellStylesRenderer writes an element's ssrStyles in place of its full sty
   ]);
 });
 
-test("shellStylesRenderer leaves elements without ssrStyles as they were", async () => {
+test("shellStylesRenderer keeps the full styles of elements without ssrStyles", async () => {
   const { shellStylesRenderer } = await kit();
   const Renderer = shellStylesRenderer(FakeLitElementRenderer);
   class Plain {
@@ -373,8 +431,7 @@ test("shellStylesRenderer leaves elements without ssrStyles as they were", async
   assert.deepEqual(new Renderer(new Plain()).renderShadow({}), [
     "<template-part>",
     "<style>",
-    "a{}",
-    "b{}",
+    "a{}b{}",
     "</style>",
   ]);
   assert.deepEqual(new Renderer(new Broken()).renderShadow({}), [
