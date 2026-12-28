@@ -28,6 +28,7 @@
 const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
+const { localizeEntry, localizeSettings } = require("./pluginLocales.js");
 const records = require("./pluginRecords.js");
 const sitePluginList = require("./sitePluginList.js");
 const pluginFiles = require("./pluginFiles.js");
@@ -1152,7 +1153,8 @@ function savesSettingsIn(site, manifest, root) {
 
 /**
  * The registry for the system (site null) or for one site: one entry per installed plugin with its status, what it
- * needs from a backend, how it fits each target and what is limited here (spec/03, spec/14).
+ * needs from a backend, how it fits each target and what is limited here (spec/03, spec/14). opts.lang puts what each
+ * says about itself in that language, where the plugin has it (pluginLocales.js).
  */
 async function registry(site, opts = {}) {
   const root = haxRootOf(opts.root);
@@ -1183,7 +1185,7 @@ async function registry(site, opts = {}) {
     if (!site) {
       entry.sites = using[e.id] || [];
     }
-    return entry;
+    return localizeEntry(entry, (h.get(e.id) || {}).dir, opts.lang);
   });
 }
 
@@ -1360,7 +1362,10 @@ async function settings(site, id, opts = {}) {
   const h = site ? await host(site, opts) : await systemHost(opts);
   const view = h && ID.test(String(id)) ? h.settingsView(id) : null;
   return view
-    ? { status: 200, body: view }
+    ? {
+        status: 200,
+        body: localizeSettings(view, h.get(id).dir, opts.lang),
+      }
     : { status: 404, body: { error: refusals.notInstalled } };
 }
 
@@ -1399,7 +1404,7 @@ async function saveSettings(site, id, values, opts = {}) {
   if (r.status !== 200) {
     return r;
   }
-  const body = h.settingsView(id);
+  const body = localizeSettings(h.settingsView(id), p.dir, opts.lang);
   // every loaded site's engine holds a copy of the system settings: load them again, so a key set for everyone works
   // on each site at once
   if (!site || (p.manifest.settingsScope || "system") === "system") {
