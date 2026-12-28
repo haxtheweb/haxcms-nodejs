@@ -19,6 +19,13 @@
  * (document.write, right where the first of them was), so it is read only
  * after the <base> exists and resolves against the site root at any host
  * prefix. The scanner never sees those hints and fetches nothing wrong.
+ * The page's other "./" addresses (build.js, images, links in its content)
+ * stay in the markup, so the same page also carries a plain
+ * <base href="../"> (one "../" per folder), right after the script that
+ * writes the real one. A document uses its first <base>, so with JavaScript
+ * the scripted one still decides, at any host prefix; the plain one is what
+ * the preload scanner, and a reader that runs no scripts, resolve against.
+ * It is relative, so it names the site root wherever the site is mounted.
  * Hints the page shows the scanner from the site root (a root page, or a
  * page with a real <base> tag, as haxcms-php writes) are left as they are,
  * and so is everything that is not such a hint.
@@ -49,18 +56,32 @@ function isPageHint(tag) {
 }
 
 /**
+ * The page with <base href="../"> (up) after the script that writes its real
+ * <base>, never before it: the first <base> is the one a document uses.
+ */
+function addPlainBase(html, baseAt, up) {
+  const scriptEnd = html.indexOf("</script>", baseAt);
+  if (scriptEnd === -1) {
+    return html;
+  }
+  const at = scriptEnd + "</script>".length;
+  return html.slice(0, at) + `\n  <base href="${up}" />` + html.slice(at);
+}
+
+/**
  * The page's HTML with its "./" preload and modulepreload hints written by
  * script after the <base> ("up" is upToSiteRoot's answer: "" is a page at
  * the site root, which changes nothing).
  */
-function rootPageHints(html, up) {
-  if (!up || typeof html !== "string") {
-    return html;
+function rootPageHints(source, up) {
+  if (!up || typeof source !== "string") {
+    return source;
   }
-  const baseAt = html.search(SCRIPT_BASE);
+  const baseAt = source.search(SCRIPT_BASE);
   if (baseAt === -1) {
-    return html;
+    return source;
   }
+  const html = addPlainBase(source, baseAt, up);
   const hints = [];
   let firstAt = -1;
   const rest = html.slice(baseAt).replace(/<link\b[^>]*>/gi, (tag, offset) => {

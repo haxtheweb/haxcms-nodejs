@@ -73,3 +73,26 @@ test("a private or loopback address is never fetched: only the url comes back", 
     assert.deepEqual(res.payload, { status: 200, data: { url: q } });
   }
 });
+
+test("ard.json's example requests name the site, and nothing is made up", () => {
+  const { representativeQueries } = require("../../src/lib/siteDiscovery.js");
+  assert.deepEqual(
+    representativeQueries("site", "Cats", ["fur", "naps", "toys", "fish"]),
+    [
+      "What is on Cats?",
+      "Search the pages of Cats",
+      "What does Cats say about fur?",
+      "What does Cats say about naps?",
+      "What does Cats say about toys?",
+    ],
+  );
+  assert.equal(representativeQueries("site", "Cats").length, 2);
+  assert.equal(representativeQueries("mcp", "mcp.example.com").length, 2);
+  // every skill the boilerplate ships has its own
+  const shipped = require("../../src/boilerplate/site/.well-known/agent-skills/index.json");
+  for (const skill of shipped.skills) {
+    assert.equal(representativeQueries("skill", skill.name).length, 2);
+  }
+  assert.deepEqual(representativeQueries("skill", "my-own-skill"), []);
+  assert.deepEqual(representativeQueries("skill", "constructor"), []);
+});

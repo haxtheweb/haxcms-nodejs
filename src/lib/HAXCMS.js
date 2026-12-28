@@ -2685,6 +2685,11 @@ class HAXCMSSite {
       title = "HAXcms site";
     }
     const entries = [];
+    const siteQueries = siteDiscovery.representativeQueries(
+      "site",
+      title,
+      siteDiscovery.siteKeywords(this.manifest),
+    );
     if (!staticHost) {
       entries.push({
         identifier: "urn:air:" + host + ":api:" + urnName("site"),
@@ -2696,6 +2701,7 @@ class HAXCMSSite {
         ),
         description:
           "Read this site's pages, outline and search without logging in.",
+        representativeQueries: siteQueries,
         tags: ["haxcms", "openapi", "read-only"],
         auth: { status: "none" },
       });
@@ -2709,6 +2715,7 @@ class HAXCMSSite {
         url: this.getLLMSResourceURL(domain, STATIC_OPENAPI_FILE),
         description:
           "Read this site's outline (site.json), each page as markdown and the search index. Static files, read-only, no account or key.",
+        representativeQueries: siteQueries,
         tags: ["haxcms", "openapi", "read-only", "static"],
         auth: { status: "none" },
       });
@@ -2725,6 +2732,10 @@ class HAXCMSSite {
         description:
           "An MCP server (Streamable HTTP) agents can use with this site: " +
           mcpServers[i],
+        representativeQueries: siteDiscovery.representativeQueries(
+          "mcp",
+          serverHost,
+        ),
         tags: ["haxcms", "mcp"],
       });
     }
@@ -2771,6 +2782,10 @@ class HAXCMSSite {
       };
       if (typeof skill.description === "string" && skill.description !== "") {
         entry.description = skill.description;
+      }
+      const queries = siteDiscovery.representativeQueries("skill", skill.name);
+      if (queries.length > 0) {
+        entry.representativeQueries = queries;
       }
       entries.push(entry);
     }

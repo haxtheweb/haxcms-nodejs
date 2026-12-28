@@ -132,6 +132,52 @@ test("rootPageHints writes a nested page's ./ hints by script after the <base>",
   assert.equal(rootPageHints(realBase, "../"), realBase);
 });
 
+test("a nested page also carries a plain relative <base>, after the scripted one", () => {
+  const head =
+    "<head><script>document.write(\"<base href='/repo/' />\");</script>\n" +
+    '<script src="./build.js"></script></head>';
+  const out = rootPageHints(head, "../");
+  const plain = '<base href="../" />';
+  assert.equal(out.split(plain).length, 2, out);
+  // after the script (the first <base> is the one a document uses) and
+  // before the first address the preload scanner reads
+  assert.ok(out.indexOf(plain) > out.indexOf("</script>"));
+  assert.ok(out.indexOf(plain) < out.indexOf("./build.js"));
+  assert.equal(rootPageHints(head, "").indexOf(plain), -1);
+  // what the scanner asks for, however the site is deployed: a domain root
+  // or vanity domain, a sub-folder, a multi-site server, HAXiam and a static
+  // project site
+  for (const [address, root] of [
+    ["https://learn.example/start/cat", "https://learn.example/"],
+    [
+      "https://example.edu/dept/site/start/cat",
+      "https://example.edu/dept/site/",
+    ],
+    [
+      "https://hax.example/sites/pizza/start/cat",
+      "https://hax.example/sites/pizza/",
+    ],
+    [
+      "https://hax.example/abc123/sites/pizza/start/cat",
+      "https://hax.example/abc123/sites/pizza/",
+    ],
+    ["https://x.github.io/repo/start/cat.html", "https://x.github.io/repo/"],
+  ]) {
+    assert.equal(
+      new URL("./build.js", new URL("../", address)).href,
+      root + "build.js",
+    );
+  }
+  for (const [pathname, root] of [
+    ["/a/b/c", "https://x.example/"],
+    ["/a/b/", "https://x.example/"],
+    ["/a/", "https://x.example/"],
+  ]) {
+    const up = upToSiteRoot(pathname);
+    assert.equal(new URL(up, "https://x.example" + pathname).href, root);
+  }
+});
+
 test("a written hint resolves against the <base> the page set, at any host prefix", () => {
   // what the parser does with the written tag: read it once <base> exists
   const out = rootPageHints(
