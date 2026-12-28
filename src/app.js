@@ -1484,6 +1484,20 @@ function isSensitiveStaticPath(url = "") {
       return true;
     }
   }
+  // Security (SEC-UPLOAD): a package a plugin unpacked (a SCORM course) is
+  // somebody else's HTML and JavaScript, in any file type. It is served only by
+  // the plugin's unpacked route, in an origin of its own, never as a static
+  // file in the site's origin. Same rule as the haxcms-php root and site
+  // .htaccess and nginx config.
+  for (let i = 2; i < resolved.length; i++) {
+    if (
+      resolved[i] === "packages" &&
+      resolved[i - 1] === "haxcms-managed" &&
+      resolved[i - 2] === "files"
+    ) {
+      return true;
+    }
+  }
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i];
     if (segment === "") {
