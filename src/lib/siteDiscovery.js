@@ -33,6 +33,61 @@ const MCP_SERVERS_MAX_COUNT = 4;
 const SERVER_CARD_SCHEMA =
   "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
 
+// the skills every HAX site ships (boilerplate .well-known/agent-skills): what
+// someone would ask for that each one answers
+const SKILL_QUERIES = Object.freeze({
+  "hax-site-structure": [
+    "How is a HAXcms site laid out on disk?",
+    "Where is a page's content kept in a HAX site?",
+  ],
+  "hax-content-authoring": [
+    "Write a page for a HAX site",
+    "Which HAX web components can I use in page content?",
+  ],
+  "hax-managed-files": [
+    "Which HAXcms files are generated and should not be edited by hand?",
+    "Is it safe to run a build on this HAX site?",
+  ],
+  "hax-design-system": [
+    "Style a web component with the DDD design system",
+    "Check CSS for DDD design tokens",
+  ],
+  "hax-a11y-audit": [
+    "Check a HAX page for WCAG 2.2 AA problems",
+    "Are the images on this page described for screen readers?",
+  ],
+});
+
+/**
+ * Example requests an ard.json entry answers (representativeQueries, what
+ * discovery services build their search index from). For the site's files or
+ * API they name the site and its first keywords; a skill HAX ships has its
+ * own. [] for anything else (a skill the site added): nothing is made up for
+ * it, and the entry goes without.
+ * @param {string} kind "site", "mcp" or "skill"
+ * @param {string} name the site's title, the server's host or the skill's name
+ * @param {string[]} keywords the site's keywords (kind "site")
+ * @returns {string[]}
+ */
+function representativeQueries(kind, name, keywords = []) {
+  if (kind === "site") {
+    return [
+      "What is on " + name + "?",
+      "Search the pages of " + name,
+      ...keywords
+        .slice(0, 3)
+        .map((word) => "What does " + name + " say about " + word + "?"),
+    ];
+  }
+  if (kind === "mcp") {
+    return [
+      "Connect to the MCP server at " + name,
+      "What tools does " + name + " offer?",
+    ];
+  }
+  return Object.hasOwn(SKILL_QUERIES, name) ? [...SKILL_QUERIES[name]] : [];
+}
+
 /**
  * The site's keywords from an array or a comma or line separated string.
  * @param {*} input
@@ -174,6 +229,7 @@ module.exports = {
   MCP_SERVERS_MAX_COUNT,
   normalizeKeywords,
   normalizeMcpServers,
+  representativeQueries,
   siteKeywords,
   siteMcpServers,
   serverCardPath,

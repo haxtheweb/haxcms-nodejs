@@ -879,8 +879,16 @@ test("the search page is published at the search route", async () => {
   assert.match(searchPage.html, /<h1>Search<\/h1>/);
   assert.match(searchPage.html, /data-haxcms-static-route/);
   assert.match(searchPage.html, /var route = "\/x\/displays\/search";/);
-  // the form's own address (no "/") is answered with the same page
-  assert.equal(byPath(pages, SEARCH_ROUTE + ".html").html, searchPage.html);
+  // the form's own address (no "/") is answered with the same page, one
+  // folder nearer the site root
+  assert.ok(searchPage.html.indexOf('<base href="../../../" />') !== -1);
+  assert.equal(
+    byPath(pages, SEARCH_ROUTE + ".html").html,
+    searchPage.html.replace(
+      '<base href="../../../" />',
+      '<base href="../../" />',
+    ),
+  );
 });
 
 test("a site whose own x/ folder exists keeps it; no search page is returned", async () => {
@@ -2242,7 +2250,7 @@ test("getArdCatalog writes the same bytes as haxcms-php", () => {
     };
     assert.equal(
       twin.getArdCatalog("https://meta.example.com/sites/meta/"),
-      '{\n    "specVersion": "1.0",\n    "host": {\n        "displayName": "Meta Test Site",\n        "documentationUrl": "https://meta.example.com/sites/meta/llms.txt"\n    },\n    "entries": [\n        {\n            "identifier": "urn:air:meta.example.com:api:sites.meta.site",\n            "displayName": "Meta Test Site site API",\n            "type": "application/vnd.oai.openapi+json",\n            "url": "https://meta.example.com/sites/meta/x/api/openapi.json?profile=public",\n            "description": "Read this site\'s pages, outline and search without logging in.",\n            "tags": [\n                "haxcms",\n                "openapi",\n                "read-only"\n            ],\n            "auth": {\n                "status": "none"\n            }\n        },\n        {\n            "identifier": "urn:air:meta.example.com:skill:sites.meta.hax-site-structure",\n            "displayName": "hax-site-structure",\n            "type": "application/agent-skills+md",\n            "url": "https://meta.example.com/sites/meta/.well-known/agent-skills/hax-site-structure/SKILL.md",\n            "tags": [\n                "haxcms",\n                "agent-skill"\n            ],\n            "description": "Read a HAX site."\n        }\n    ]\n}\n',
+      '{\n    "specVersion": "1.0",\n    "host": {\n        "displayName": "Meta Test Site",\n        "documentationUrl": "https://meta.example.com/sites/meta/llms.txt"\n    },\n    "entries": [\n        {\n            "identifier": "urn:air:meta.example.com:api:sites.meta.site",\n            "displayName": "Meta Test Site site API",\n            "type": "application/vnd.oai.openapi+json",\n            "url": "https://meta.example.com/sites/meta/x/api/openapi.json?profile=public",\n            "description": "Read this site\'s pages, outline and search without logging in.",\n            "representativeQueries": [\n                "What is on Meta Test Site?",\n                "Search the pages of Meta Test Site"\n            ],\n            "tags": [\n                "haxcms",\n                "openapi",\n                "read-only"\n            ],\n            "auth": {\n                "status": "none"\n            }\n        },\n        {\n            "identifier": "urn:air:meta.example.com:skill:sites.meta.hax-site-structure",\n            "displayName": "hax-site-structure",\n            "type": "application/agent-skills+md",\n            "url": "https://meta.example.com/sites/meta/.well-known/agent-skills/hax-site-structure/SKILL.md",\n            "tags": [\n                "haxcms",\n                "agent-skill"\n            ],\n            "description": "Read a HAX site.",\n            "representativeQueries": [\n                "How is a HAXcms site laid out on disk?",\n                "Where is a page\'s content kept in a HAX site?"\n            ]\n        }\n    ]\n}\n',
     );
   } finally {
     fs.removeSync(dir);
@@ -3097,7 +3105,7 @@ test("server cards and an ard.json with an MCP server write the same bytes as ha
     );
     assert.equal(
       hash(twin.getArdCatalog("https://meta.example.com/sites/meta/")),
-      "9d194fdf01e96648f661e168c7747095a858c701cc6c2bc1db2db17c932f33d0",
+      "b590e48694b4822d0d0bcabc08940084461643048ec03ff3c5800b580c93bfe1",
     );
   } finally {
     fs.removeSync(dir);
