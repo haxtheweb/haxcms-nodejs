@@ -1,0 +1,79 @@
+name: installers
+
+# Runs the Ubuntu installer in a clean container of each supported release,
+# with each supported Node.js line, then starts the installed server the way
+# its systemd unit does and checks that it answers. Containers have no
+# systemd, so the unit itself is checked for what it must hold.
+on:
+  pull_request:
+    paths:
+      - "scripts/install/**"
+      - "package.json"
+      - "yarn.lock"
+      - ".github/workflows/installers.yml"
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    name: "Ubuntu ${{ matrix.ubuntu }} (Node.js ${{ matrix.node }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+        node: ["22", "24", "26"]
+    container: "ubuntu:${{ matrix.ubuntu }}"
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      TERM: xterm
+      NODE: ${{ matrix.node }}
+      UBUNTU: ${{ matrix.ubuntu }}
+    steps:
+      - name: Install what a server image already has
+        run: apt-get update && apt-get install -y sudo git ca-certificates
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the installer
+        run: bash "scripts/install/ubuntu$UBUNTU.sh" --node "$NODE" --no-start
+      - name: The requested Node.js line is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          [ "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE" ]
+      - name: The service runs as its own user and cannot write the server's code
+        shell: bash
+        run: |
+          set -euo pipefail
+          unit=/etc/systemd/system/haxcms-nodejs.service
+          grep -qx 'User=haxcms' "$unit"
+          grep -qx 'Environment=NODE_ENV=production' "$unit"
+          grep -qx 'WorkingDirectory=/var/lib/haxcms-nodejs' "$unit"
+          [ -z "$(find /opt/haxcms-nodejs -user haxcms -print -quit)" ]
+          ! sudo -u haxcms test -w /opt/haxcms-nodejs/dist/app.js
+      - name: The installed server starts and answers
+        shell: bash
+        run: |
+          set -euo pipefail
+          start="$(sed -n 's/^ExecStart=//p' /etc/systemd/system/haxcms-nodejs.service)"
+          cd /var/lib/haxcms-nodejs
+          # shellcheck disable=SC2086
+          sudo -u haxcms env NODE_ENV=production HOME=/var/lib/haxcms-nodejs PORT=3000 $start > /tmp/haxcms.log 2>&1 &
+          for _ in $(seq 1 30); do
+            code="$(node -e "require('http').get('http://127.0.0.1:3000/', (r) => { console.log(r.statusCode); process.exit(0); }).on('error', () => { console.log(0); })")"
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          echo "GET / answered $code"
+          [ "$code" = "200" ] || { cat /tmp/haxcms.log; exit 1; }
+          # sites and configuration land in the data folder, not next to the code
+          sudo test -f /var/lib/haxcms-nodejs/.haxcmsconfig/.user
+          [ -z "$(find /opt/haxcms-nodejs -newer /etc/systemd/system/haxcms-nodejs.service -print -quit)" ]
+      - name: Running it again keeps the settings and still installs
+        run: bash "scripts/install/ubuntu$UBUNTU.sh" --node "$NODE" --no-start

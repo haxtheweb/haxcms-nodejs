@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Supported Node.js lines (package.json engines). e2e below stays on 24.
+        # Supported Node.js lines (package.json engines). e2e below runs on 26, the latest LTS.
         node-version: [22, 24, 26]
     runs-on: ubuntu-latest
     steps:
@@ -111,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [26]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Gating (haxtheweb/issues#3224): a failing e2e workflow fails the run.
@@ -182,7 +182,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: 26
       - name: Install
         run: yarn install --frozen-lockfile
       - name: Build
