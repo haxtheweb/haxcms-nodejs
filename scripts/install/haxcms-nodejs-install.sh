@@ -164,7 +164,8 @@ chown -R "${SERVICE_USER}:${SERVICE_USER}" "${BUILD_DIR}"
 # build. Proxy and certificate settings are kept: a server may need them to
 # reach the package registry.
 SERVICE_ENV=(HOME="${DATA_DIR}" PATH="${PATH}" LANG=C.UTF-8)
-for name in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY NODE_EXTRA_CA_CERTS; do
+for name in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY \
+  NODE_EXTRA_CA_CERTS SSL_CERT_FILE npm_config_cafile YARN_CAFILE NODE_USE_SYSTEM_CA NODE_OPTIONS; do
   [[ -n "${!name:-}" ]] && SERVICE_ENV+=("${name}=${!name}")
 done
 as_service() { runuser -u "${SERVICE_USER}" -- env -i "${SERVICE_ENV[@]}" "$@"; }
