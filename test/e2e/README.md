@@ -12,7 +12,7 @@ Tracks: haxtheweb/issues#2939
 - **Chrome/Chromium** installed on the host. The harness auto-detects
   `/usr/bin/google-chrome` (and common alternatives). Override with
   `PUPPETEER_EXECUTABLE_PATH=/path/to/chrome` for CI or non-standard installs.
-- **Node >= 18.20.3** (matches `package.json` engines).
+- **Node >= 22.12** (matches `package.json` engines; CI runs these on 26, the latest LTS).
 - Dependencies (`puppeteer-core`, `sharp`, `axe-core`, `pixelmatch`, `pngjs`) are
   already in `package.json` — just run `npm install` at the repo root.
 

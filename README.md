@@ -69,6 +69,32 @@ delete `.initial-admin-password`. When `HAXCMS_RUNTIME_USERNAME` /
 instead: no admin is created, and no `.user` or password file is written. A
 later start without them creates the admin then.
 
+### Ubuntu server
+
+On Ubuntu 24.04 or 26.04, the installer sets up Node.js, a `haxcms` system
+user, the built server and a systemd service. No web server is installed:
+Node serves HTTP itself, on port 3000 unless you pass `--port`.
+
+```bash
+git clone https://github.com/haxtheweb/haxcms-nodejs.git
+sudo bash haxcms-nodejs/scripts/install/haxcms-nodejs-install.sh
+```
+
+- Node.js 26 (the latest LTS) by default; `--node 22` or `--node 24` pick
+  another supported line. It comes from nodejs.org and is checked against the
+  release's published SHA-256.
+- The server is built into `/opt/haxcms-nodejs`. Sites and configuration live
+  in `/var/lib/haxcms-nodejs` (`_sites` and `.haxcmsconfig`), which is what to
+  back up. Service settings (`PORT`, `HAXCMS_HOST`) are in
+  `/etc/haxcms-nodejs.env`.
+- First sign-in: `sudo cat /var/lib/haxcms-nodejs/.haxcmsconfig/.initial-admin-password`.
+- To update, `git pull` in the checkout and run the installer again. It
+  rebuilds and restarts the service and leaves sites and settings alone.
+- `scripts/install/ubuntu24.04.sh` and `ubuntu26.04.sh` run the same installer
+  for one release. `--help` lists every flag.
+
+Then set the [production settings](#production-settings) below.
+
 ### Docker
 
 The image runs as the non-root `node` user and declares two volumes:

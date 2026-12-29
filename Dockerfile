@@ -1,13 +1,13 @@
 # HAXcms Node.js server — production container.
 #
 # Babel-transpiles src/ -> dist/ at build time, then runs the Express server
-# as the non-root `node` user (uid 1000, shipped with node:22-slim). Runtime
+# as the non-root `node` user (uid 1000, shipped with node:26-slim). Runtime
 # HAX sites are persisted under /app/_sites — HAXCMS.js sets sitesDirectory to
 # '_sites' relative to cwd / HAXCMS_ROOT.
 # Pinned by digest (scorecard Pinned-Dependencies); Renovate's docker manager
 # keeps the tag + digest current.
 # --- Build stage: full install (devDependencies hold @babel/*) + transpile ---
-FROM node:22-slim@sha256:9f0dde62d10e7ff7a310ecaebd66225f6b46c17e6cb778449a77b05d3541bea2 AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 
 WORKDIR /app
 RUN chown node:node /app
@@ -28,7 +28,7 @@ RUN yarn run build
 # running package lifecycle scripts (--ignore-scripts), so devDependencies and
 # any install-time script never reach the running container. `husky install`
 # (the `prepare` script) is build-time tooling and is skipped on purpose.
-FROM node:22-slim@sha256:9f0dde62d10e7ff7a310ecaebd66225f6b46c17e6cb778449a77b05d3541bea2
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 WORKDIR /app
 
@@ -83,7 +83,7 @@ VOLUME /home/node/.haxcmsconfig
 # Network binding: the server listens on all interfaces here (required for
 # published ports). HAXCMS_HOST=<address> pins a specific interface.
 
-# node:22-slim ships no curl or wget, so the health probe uses Node's built-in
+# node:26-slim ships no curl or wget, so the health probe uses Node's built-in
 # `http` core module — zero extra packages added to the image. Any 2xx/3xx
 # response is treated as healthy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
