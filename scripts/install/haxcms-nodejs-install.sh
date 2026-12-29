@@ -135,16 +135,13 @@ NODE_BIN="$(command -v node)"
 # yarn (classic) reads this repo's yarn.lock
 if ! command -v yarn >/dev/null 2>&1; then
   npm install --global --no-audit --no-fund "yarn@${YARN_VERSION}"
+  # npm puts it in its own bin folder, next to the node it belongs to
+  NPM_BIN="$(npm prefix --global)/bin"
+  [[ -x "${NPM_BIN}/yarn" ]] || fail "yarn was installed but is not in ${NPM_BIN}."
+  ln -sfn "${NPM_BIN}/yarn" /usr/local/bin/yarn
   hash -r
 fi
-YARN_BIN="$(command -v yarn || true)"
-if [[ -z "${YARN_BIN}" ]]; then
-  # npm's global bin folder is next to the node it belongs to
-  YARN_BIN="$(dirname "$(readlink -f "$(command -v npm)")")/yarn"
-  [[ -x "${YARN_BIN}" ]] || fail "yarn was installed but cannot be found."
-  ln -sfn "${YARN_BIN}" /usr/local/bin/yarn
-  YARN_BIN="/usr/local/bin/yarn"
-fi
+YARN_BIN="$(command -v yarn)"
 
 # --- Service user and folders -------------------------------------------------
 if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
