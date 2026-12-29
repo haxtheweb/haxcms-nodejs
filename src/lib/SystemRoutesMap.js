@@ -176,6 +176,18 @@ addRouteHandler(
   "session/magic-link",
   sessionRoutes.magicLinkConsume,
 );
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "session/assurance",
+  sessionRoutes.assurance,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "session/reauthenticate",
+  sessionRoutes.reauthenticate,
+);
 addRouteHandler(SystemRoutesMap, "get", "session", sessionRoutes.session);
 addRouteHandler(SystemRoutesMap, "post", "session", sessionRoutes.session);
 addRouteHandler(

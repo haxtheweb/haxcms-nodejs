@@ -71,7 +71,7 @@ async function loginRoute(req, res) {
     // same shape refresh and connection-test return.
     let sessionTokens = {};
     try {
-      sessionTokens = await HAXCMS.getSessionRequestTokens(req);
+      sessionTokens = await HAXCMS.getSessionRequestTokens(req, u);
     } catch {
       sessionTokens = {};
     }

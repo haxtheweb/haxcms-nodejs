@@ -1,11 +1,12 @@
-const loginRoute = require('./routes/login.js');
-const logoutRoute = require('./routes/logout.js');
-const refreshAccessTokenRoute = require('./routes/refreshAccessToken.js');
-const sessionRoute = require('./routes/session.js');
-const connectionSettingsRoute = require('./routes/connectionSettings.js');
-const connectionTestRoute = require('./routes/connectionTest.js');
-const getUserDataRoute = require('./routes/getUserData.js');
-const magicLinkRoute = require('./routes/magicLink.js');
+const loginRoute = require("./routes/login.js");
+const logoutRoute = require("./routes/logout.js");
+const refreshAccessTokenRoute = require("./routes/refreshAccessToken.js");
+const sessionRoute = require("./routes/session.js");
+const connectionSettingsRoute = require("./routes/connectionSettings.js");
+const connectionTestRoute = require("./routes/connectionTest.js");
+const getUserDataRoute = require("./routes/getUserData.js");
+const magicLinkRoute = require("./routes/magicLink.js");
+const reauthenticationRoute = require("./routes/reauthentication.js");
 
 async function login(req, res, next) {
   return loginRoute(req, res, next);
@@ -42,10 +43,20 @@ async function magicLinkConsume(req, res, next) {
   return magicLinkRoute.magicLinkConsume(req, res, next);
 }
 
+async function assurance(req, res, next) {
+  return reauthenticationRoute.assurance(req, res, next);
+}
+
+async function reauthenticate(req, res, next) {
+  return reauthenticationRoute.reauthenticate(req, res, next);
+}
+
 module.exports = {
   login,
   magicLinkConfirm,
   magicLinkConsume,
+  assurance,
+  reauthenticate,
   logout,
   refreshAccessToken,
   session,
