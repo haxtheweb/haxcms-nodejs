@@ -364,5 +364,6 @@ module.exports = {
   recordMoves,
   remember,
   locationFor,
+  encodePath,
   RedirectsError,
 };

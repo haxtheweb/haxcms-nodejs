@@ -90,6 +90,12 @@
 //   itself when its code loads, as it did before pages were drawn), then
 //   the largest remaining ones, until the page fits. The theme's own shadow
 //   root, light DOM and every word of the page's text stay.
+// - an address a page used to have, or one set by hand, is a small page that
+//   sends the visitor on (redirectFiles, haxtheweb/issues#3580), only where
+//   the output and the site have no file, and never for a page that is not in
+//   the output. The published list of redirects leaves those out too, so it
+//   never names a page a visitor can't see. Hosts that read a _redirects
+//   file (Netlify) answer with a real redirect
 // - the search page the search form opens (x/displays/search) is published
 //   as a page too, so it answers 200 on a static host
 // - the home page says where the site lives (<meta name="haxcms-base-path">,
@@ -141,6 +147,7 @@ const lineage = require("./lineage.js");
 const pluginRender = require("./plugins/pluginRender.js");
 const staticPlugins = require("./plugins/staticPlugins.js");
 const { SHARED_STYLE_SCRIPT, shareDrawnStyles } = require("./sharedStyles.js");
+const siteRedirects = require("./siteRedirects.js");
 
 const STATIC_TEMPLATE = "ghpages.html";
 const MAX_SLUG_LENGTH = 1024;
@@ -170,6 +177,9 @@ const WEBMCP_CONFIG = "/* haxcms-webmcp-config */ {}";
 const OPENAPI_FILE = "openapi.json";
 // where site-region reads the site's region records on a static host
 const REGION_INDEX_FILE = "_config/entities/regions.json";
+// the site's redirects as published, and the rules Netlify reads
+const REDIRECTS_FILE = "_config/settings/redirects.json";
+const HOST_REDIRECTS_FILE = "_redirects";
 // a drawn page's size cap, and the least a caller may set it to
 const MAX_PAGE_BYTES = 768 * 1024;
 const MIN_PAGE_BYTES = 64 * 1024;
@@ -1553,7 +1563,10 @@ function readTemplate(site) {
  * (unless the site has its own) and, with a known address,
  * ".well-known/api-catalog", then an empty "_config/entities/regions.json"
  * when the site has no region records file, then the shared stylesheets
- * ("files/haxcms-managed/ssr/<hash>.css") when a drawn page has any. `html` is the text to write for every entry.
+ * ("files/haxcms-managed/ssr/<hash>.css") when a drawn page has any, then,
+ * for a site with redirects, the redirect pages (`redirect: true`),
+ * "_redirects" and "_config/settings/redirects.json", which replaces the
+ * site's own in a copy. `html` is the text to write for every entry.
  */
 async function renderStaticPages(site, options = {}) {
   if (!site || !site.manifest || !Array.isArray(site.manifest.items)) {
@@ -2091,7 +2104,179 @@ async function renderStaticPages(site, options = {}) {
   for (const file of pluginFiles.files) {
     pages.push(file);
   }
+  // last, so they give way to everything else
+  for (const file of redirectFiles(site, pages, domain, settings.lang)) {
+    pages.push(file);
+  }
   return pages;
+}
+
+/**
+ * A page that sends the visitor to another address. The link works without
+ * JavaScript and is what a reader sees if nothing else moves them; the script
+ * keeps the query string and fragment of the address they used.
+ */
+function redirectPage({ to, canonical, title, lang, external }) {
+  const href = escapeHtml(to);
+  return (
+    "<!DOCTYPE html>\n" +
+    `<html lang="${escapeHtml(lang || "en")}">\n<head>\n` +
+    '<meta charset="utf-8">\n' +
+    `<title>${escapeHtml(title)}</title>\n` +
+    (canonical === ""
+      ? ""
+      : `<link rel="canonical" href="${escapeHtml(canonical)}">\n`) +
+    '<meta name="robots" content="noindex">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '<meta name="color-scheme" content="light dark">\n' +
+    `<meta http-equiv="refresh" content="0; url=${href}">\n` +
+    "</head>\n<body>\n" +
+    `<main><h1><a href="${href}">${escapeHtml(title)}</a></h1></main>\n` +
+    (external
+      ? ""
+      : '<script>(function (a) { location.replace(a.href + location.search + location.hash); })(document.querySelector("a"));</script>\n') +
+    "</body>\n</html>\n"
+  );
+}
+
+/**
+ * The files that keep old page addresses working on a static host
+ * (haxtheweb/issues#3580): a page at each old address, the _redirects rules,
+ * and the site's list of redirects without those that lead nowhere here.
+ * [] when the site has no redirects.
+ * @param {Object} site
+ * @param {Array<{path: string}>} pages everything else in the output
+ * @param {string} domain the site's address, or ""
+ * @param {string} lang the site's language
+ * @returns {Array<{path: string, html: string, redirect?: boolean}>} redirect
+ *   marks a page that only sends visitors on
+ */
+function redirectFiles(site, pages, domain, lang) {
+  const redirects = siteRedirects.redirectsOf(site);
+  if (redirects.length === 0) {
+    return [];
+  }
+  const items = site.manifest.items;
+  const basePath = domainBasePath(domain);
+  const taken = new Set();
+  const folders = new Set();
+  const claim = (file) => {
+    taken.add(file);
+    const parts = file.split("/");
+    for (let i = parts.length - 1; i > 0; i--) {
+      folders.add(parts.slice(0, i).join("/"));
+    }
+  };
+  pages.forEach((page) => claim(page.path));
+  const published = new Set(taken);
+  // an address that differs from a page's only by case is that page on a
+  // host that ignores case, which would then send visitors in a circle
+  const addresses = new Set(
+    items.map((item) => staticPagePath(item.slug).toLowerCase()),
+  );
+  const free = (file) => {
+    const parts = file.split("/");
+    if (taken.has(file) || folders.has(file)) {
+      return false;
+    }
+    for (let i = parts.length - 1; i > 0; i--) {
+      if (taken.has(parts.slice(0, i).join("/"))) {
+        return false;
+      }
+    }
+    return !fs.existsSync(path.join(site.siteDirectory, parts[0]));
+  };
+  const files = [];
+  const rules = [];
+  const kept = [];
+  for (const entry of redirects) {
+    let target = siteRedirects.resolve(items, redirects, entry.from);
+    if (target === null) {
+      // a page has this address: kept unless its own page can't be seen here
+      const item = items.find((i) => String(i.id) === entry.item);
+      if (
+        entry.url !== undefined ||
+        (item && published.has(staticPagePath(item.slug) + "/index.html"))
+      ) {
+        kept.push(entry);
+      }
+      continue;
+    }
+    if (
+      target.slug !== undefined &&
+      !published.has(staticPagePath(target.slug) + "/index.html")
+    ) {
+      continue;
+    }
+    kept.push(entry);
+    const from = staticPagePath(entry.from);
+    if (from === "" || addresses.has(from.toLowerCase())) {
+      continue;
+    }
+    const external = target.url !== undefined;
+    const slug = external ? "" : siteRedirects.encodePath(target.slug);
+    const item = external
+      ? null
+      : items.find((i) => String(i.id) === target.item);
+    // /<from> is answered with <from>.html, /<from>/ with its index.html; an
+    // old address that ends in .html is that file
+    const names = /\.html$/i.test(from)
+      ? [from]
+      : [from + "/index.html", from + ".html"];
+    for (const name of names) {
+      if (!free(name)) {
+        continue;
+      }
+      claim(name);
+      let to = target.url;
+      if (!external) {
+        // without a known address, relative to the folder of this file
+        to =
+          domain !== ""
+            ? basePath + "/" + slug
+            : (upToSiteRoot(name) || "./") + slug;
+      }
+      files.push({
+        path: name,
+        html: redirectPage({
+          to,
+          canonical:
+            external || domain === ""
+              ? ""
+              : trimTrailingSlashes(domain) + "/" + slug,
+          title: (item && item.title) || to,
+          lang,
+          external,
+        }),
+        redirect: true,
+      });
+    }
+    // "!" because the page above is a file, which would win over the rule. A
+    // ":name" in an address is a placeholder to the host, so it gets no rule
+    const rule = (source, to) =>
+      rules.push(`${basePath}/${siteRedirects.encodePath(source)} ${to} 301!`);
+    if (external) {
+      if (!/:[a-z_]/i.test(target.url.replace(/^https?:/i, ""))) {
+        rule(from, target.url);
+      }
+      continue;
+    }
+    rule(from, basePath + "/" + slug);
+    for (const format of names.length > 1 ? PAGE_VARIANT_FORMATS : []) {
+      const variant = staticPagePath(target.slug) + "." + format;
+      if (published.has(variant) && free(from + "." + format)) {
+        rule(`${from}.${format}`, `${basePath}/${slug}.${format}`);
+      }
+    }
+  }
+  if (rules.length > 0 && free(HOST_REDIRECTS_FILE)) {
+    files.push({ path: HOST_REDIRECTS_FILE, html: rules.join("\n") + "\n" });
+  }
+  files.push({
+    path: REDIRECTS_FILE,
+    html: JSON.stringify({ redirects: kept }, null, 2) + "\n",
+  });
+  return files;
 }
 
 /**
@@ -2145,6 +2330,7 @@ module.exports = {
   WEBMCP_FILE,
   OPENAPI_FILE,
   REGION_INDEX_FILE,
+  REDIRECTS_FILE,
   MAX_PAGE_BYTES,
   capDrawnWeight,
   lightDrawnPage,
