@@ -159,7 +159,15 @@ rsync -a --delete \
   --exclude '.env' --exclude '.env.*' \
   "${SOURCE_DIR}/" "${BUILD_DIR}/"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${BUILD_DIR}"
-as_service() { runuser -u "${SERVICE_USER}" -- env HOME="${DATA_DIR}" PATH="${PATH}" "$@"; }
+# The service user gets a clean environment. The caller's can name folders only
+# the caller may read (XDG_CONFIG_HOME, npm and yarn settings), which stops the
+# build. Proxy and certificate settings are kept: a server may need them to
+# reach the package registry.
+SERVICE_ENV=(HOME="${DATA_DIR}" PATH="${PATH}" LANG=C.UTF-8)
+for name in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY NODE_EXTRA_CA_CERTS; do
+  [[ -n "${!name:-}" ]] && SERVICE_ENV+=("${name}=${!name}")
+done
+as_service() { runuser -u "${SERVICE_USER}" -- env -i "${SERVICE_ENV[@]}" "$@"; }
 say "Building the server (this takes a few minutes)"
 ( cd "${BUILD_DIR}" \
   && as_service "${YARN_BIN}" install --frozen-lockfile --ignore-scripts --non-interactive \
