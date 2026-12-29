@@ -3111,3 +3111,129 @@ test("server cards and an ard.json with an MCP server write the same bytes as ha
     fs.removeSync(dir);
   }
 });
+
+// ---------------------------------------------------------------------------
+// old page addresses (haxtheweb/issues#3580)
+// ---------------------------------------------------------------------------
+// the files, without what every render writes anew: times, and the id the
+// search page gets
+function comparable(pages) {
+  return pages.map((page) => ({
+    path: page.path,
+    html: String(page.html)
+      .replace(/\d{4}-\d\d-\d\dT[\d:.]+(?:Z|\+00:00)/g, "")
+      .replace(/"identifier":"item-[0-9a-f-]{36}"/g, ""),
+  }));
+}
+
+function withRedirects(t, redirects) {
+  const file = path.join(site.siteDirectory, "_config/settings/redirects.json");
+  fs.outputJsonSync(file, { redirects });
+  t.after(() => fs.removeSync(file));
+}
+
+test("a site with no redirects gets nothing for them", async () => {
+  const pages = await renderStaticPages(site);
+  assert.equal(pages.filter((p) => p.redirect).length, 0);
+  assert.equal(byPath(pages, "_redirects"), undefined);
+  assert.equal(byPath(pages, "_config/settings/redirects.json"), undefined);
+});
+
+test("an old address is a page that sends visitors on, and a rule for hosts that read one", async (t) => {
+  const markdown = path.join(site.siteDirectory, "pages/item-about/index.md");
+  fs.writeFileSync(markdown, "We publish things.\n");
+  t.after(() => fs.removeSync(markdown));
+  const plain = await renderStaticPages(site);
+  withRedirects(t, [
+    { from: "who/we are", item: "item-about", source: "auto" },
+    { from: "import/page.html", item: "item-team", source: "import" },
+    { from: "apply", url: "https://example.org/apply?a=1&b", source: "manual" },
+  ]);
+  const pages = await renderStaticPages(site);
+  // everything else is as it was
+  assert.deepEqual(comparable(pages.slice(0, plain.length)), comparable(plain));
+  assert.deepEqual(
+    pages.slice(plain.length).map((p) => p.path),
+    [
+      "who/we are/index.html",
+      "who/we are.html",
+      "import/page.html",
+      "apply/index.html",
+      "apply.html",
+      "_redirects",
+      "_config/settings/redirects.json",
+    ],
+  );
+  const html = byPath(pages, "who/we are/index.html").html;
+  assert.match(html, /url=\/static-site\/about"/);
+  assert.match(html, /<a href="\/static-site\/about">About &amp; us<\/a>/);
+  assert.match(
+    html,
+    /<link rel="canonical" href="https:\/\/org\.github\.io\/static-site\/about">/,
+  );
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  const away = byPath(pages, "apply.html").html;
+  assert.match(away, /url=https:\/\/example\.org\/apply\?a=1&amp;b"/);
+  assert.doesNotMatch(away, /<script|canonical/);
+  const rules = byPath(pages, "_redirects").html.trim().split("\n");
+  assert.ok(
+    rules.includes("/static-site/who/we%20are /static-site/about 301!"),
+  );
+  assert.ok(
+    rules.includes("/static-site/apply https://example.org/apply?a=1&b 301!"),
+  );
+  // an alternate file's old address too, but there is none for a .html one
+  assert.ok(
+    rules.includes("/static-site/who/we%20are.md /static-site/about.md 301!"),
+  );
+  assert.equal(rules.filter((r) => r.includes("page.html")).length, 1);
+  // nothing that lists the site's pages names an old address
+  for (const listing of ["llms.txt", "openapi.json"]) {
+    assert.doesNotMatch(byPath(pages, listing).html, /we.are/);
+  }
+});
+
+test("without a known address the way is relative to each file", async (t) => {
+  withRedirects(t, [{ from: "a/old", item: "item-team", source: "auto" }]);
+  const domain = site.manifest.metadata.site.domain;
+  t.after(() => {
+    site.manifest.metadata.site.domain = domain;
+  });
+  site.manifest.metadata.site.domain = "";
+  const pages = await renderStaticPages(site);
+  assert.match(
+    byPath(pages, "a/old/index.html").html,
+    /href="\.\.\/\.\.\/about\/team"/,
+  );
+  assert.match(byPath(pages, "a/old.html").html, /href="\.\.\/about\/team"/);
+  assert.doesNotMatch(byPath(pages, "a/old.html").html, /canonical/);
+});
+
+test("a redirect never lands on a page or site file, and never names a page visitors can't see", async (t) => {
+  const plain = await renderStaticPages(site);
+  withRedirects(t, [
+    { from: "was-draft", item: "item-draft", source: "auto" },
+    { from: "was-gone", item: "item-none", source: "auto" },
+    // in the site, but not in the output (its address is the files folder)
+    { from: "was-files", item: "item-files", source: "auto" },
+    // a page has it now, exactly or on a host that ignores case
+    { from: "about", item: "item-team", source: "auto" },
+    { from: "About", item: "item-team", source: "auto" },
+    // the page's own alternate file, and a folder the site has
+    { from: "about.md", item: "item-team", source: "manual" },
+    { from: "pages/old", item: "item-team", source: "manual" },
+  ]);
+  const pages = await renderStaticPages(site);
+  assert.equal(new Set(pages.map((p) => p.path)).size, pages.length);
+  assert.deepEqual(comparable(pages.slice(0, plain.length)), comparable(plain));
+  const redirectPages = pages.filter((p) => p.redirect).map((p) => p.path);
+  for (const file of redirectPages) {
+    assert.doesNotMatch(file, /was-|^pages\/|^about\/|^About|^about\.md$/);
+  }
+  assert.deepEqual(
+    JSON.parse(
+      byPath(pages, "_config/settings/redirects.json").html,
+    ).redirects.map((r) => r.from),
+    ["about", "About", "about.md", "pages/old"],
+  );
+});
