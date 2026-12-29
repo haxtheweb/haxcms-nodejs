@@ -171,7 +171,7 @@ describe('schemas route', () => {
     await schemasRoute(makeReq(), res)
     assert.equal(res.statusCode, 200)
     assert.equal(res.body.status, 200)
-    assert.equal(res.body.data.count, 10)
+    assert.equal(res.body.data.count, 9)
     const ids = res.body.data.schemas.map((schema) => schema.id)
     assert.ok(ids.indexOf('json-outline-schema') !== -1)
     assert.ok(ids.indexOf('hax-schema') !== -1)

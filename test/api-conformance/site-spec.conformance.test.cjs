@@ -1505,11 +1505,6 @@ test("site API conformance against site-spec", async (t) => {
     "listReports",
     "getReportByName",
     "getAnalyticsCapabilities",
-    "listViews",
-    "getViewById",
-    "getViewResults",
-    "listDisplaysAlias",
-    "getDisplayResultsAlias",
     "listItemRevisions",
     "getItemRevisionById",
     "restoreItemRevision",
@@ -2304,75 +2299,6 @@ test("site API conformance against site-spec", async (t) => {
     assertSchemaConformance(runtime, "getThemeByName", 404, result);
   });
 
-  await t.test("listViews returns available view descriptors", async () => {
-    const result = await invokeOperation(runtime, "listViews");
-    assert.equal(result.status, 200, result.bodyText);
-    assert.ok(
-      result.bodyJson &&
-        result.bodyJson.data &&
-        Array.isArray(result.bodyJson.data.views),
-      "Expected listViews data.views array",
-    );
-    assert.ok(
-      result.bodyJson.data.views.length > 0,
-      "Expected at least one view",
-    );
-    runtime.dynamicContext.firstViewId = String(
-      result.bodyJson.data.views[0].id || "",
-    );
-    assert.ok(
-      runtime.dynamicContext.firstViewId !== "",
-      "Expected first view to include id",
-    );
-    assertSchemaConformance(runtime, "listViews", 200, result);
-  });
-  await t.test("getViewById returns one view descriptor", async () => {
-    const result = await invokeOperation(runtime, "getViewById", {
-      pathParams: {
-        viewId: runtime.dynamicContext.firstViewId,
-      },
-    });
-    assert.equal(result.status, 200, result.bodyText);
-    assertSchemaConformance(runtime, "getViewById", 200, result);
-  });
-
-  await t.test("getViewById returns 404 for unknown id", async () => {
-    const result = await invokeOperation(runtime, "getViewById", {
-      pathParams: {
-        viewId: `missing-view-${runtime.testStartTimestamp}`,
-      },
-    });
-    assert.equal(result.status, 404, result.bodyText);
-    assertSchemaConformance(runtime, "getViewById", 404, result);
-  });
-
-  await t.test("getViewResults resolves view output by id", async () => {
-    const result = await invokeOperation(runtime, "getViewResults", {
-      pathParams: {
-        viewId: runtime.dynamicContext.firstViewId,
-      },
-    });
-    assert.equal(result.status, 200, result.bodyText);
-    assertSchemaConformance(runtime, "getViewResults", 200, result);
-  });
-  await t.test("listDisplaysAlias returns views collection alias", async () => {
-    const result = await invokeOperation(runtime, "listDisplaysAlias");
-    assert.equal(result.status, 200, result.bodyText);
-    assertSchemaConformance(runtime, "listDisplaysAlias", 200, result);
-  });
-
-  await t.test(
-    "getDisplayResultsAlias returns view results alias",
-    async () => {
-      const result = await invokeOperation(runtime, "getDisplayResultsAlias", {
-        pathParams: {
-          viewId: runtime.dynamicContext.firstViewId,
-        },
-      });
-      assert.equal(result.status, 200, result.bodyText);
-      assertSchemaConformance(runtime, "getDisplayResultsAlias", 200, result);
-    },
-  );
   await t.test(
     "listFiles enforces bearer and site token auth matrix",
     async () => {

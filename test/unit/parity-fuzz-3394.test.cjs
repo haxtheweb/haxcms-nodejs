@@ -368,12 +368,6 @@ test("haxtheweb/issues#3394: the parity fuzz findings answer the same on both ba
         "CUSTOM_ELEMENT_NOT_FOUND",
         { name: "zz-a" },
       );
-      expectError(
-        await site("GET", "/v1/views/%20%20"),
-        404,
-        "View not found",
-        "VIEW_NOT_FOUND",
-      );
       // theme names match without regard to case, as on haxcms-php
       const upper = await site("GET", "/v1/themes/CLEAN-TWO");
       assert.equal(upper.status, 200);

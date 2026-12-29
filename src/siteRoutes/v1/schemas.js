@@ -236,7 +236,6 @@ function buildHaxPropertiesSchema(webcomponentTag, haxProperties) {
 }
 
 function buildSchemaDescriptors(
-  apiBasePath = '/x/api',
   webcomponentName = '',
   webcomponentHaxProperties = null,
 ) {
@@ -386,27 +385,6 @@ function buildSchemaDescriptors(
       },
     },
     {
-      id: 'view-display-schema',
-      title: 'View/Display Schema',
-      version: '1.0.0',
-      kind: 'viewSchema',
-      mediaType: 'application/json',
-      appliesTo: ['view'],
-      links: {
-        views: `${apiBasePath}/v1/views`,
-      },
-      schema: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          title: { type: 'string' },
-          description: { type: 'string' },
-          query: { type: 'object' },
-          display: { type: 'object' },
-        },
-      },
-    },
-    {
       id: 'xapi-statement-schema',
       title: 'xAPI Statement',
       version: '1.0.3',
@@ -437,7 +415,7 @@ function buildSchemaDescriptors(
       version: '1.0.0',
       kind: 'queryContract',
       mediaType: 'application/json',
-      appliesTo: ['items', 'content', 'files', 'search', 'reports', 'views'],
+      appliesTo: ['items', 'content', 'files', 'search', 'reports'],
       schema: {
         type: 'object',
         properties: {
@@ -484,7 +462,6 @@ async function schemas(req, res) {
     );
   }
   let schemasList = buildSchemaDescriptors(
-    apiBasePath,
     filterWebcomponentName,
     webcomponentHaxProperties,
   );
