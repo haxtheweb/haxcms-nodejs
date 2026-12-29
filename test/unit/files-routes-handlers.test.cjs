@@ -1414,6 +1414,35 @@ describe("files routes — deleteFile", () => {
     assert.equal(freshRecord(site, record.uuid), null);
     assert.deepEqual(site.manifest.items[0].metadata.files, ["unrelated-uuid"]);
   });
+
+  // haxtheweb/issues#3593 T7: the commit used to come before the record was
+  // taken out of files/files.json, which left files.json changed and
+  // uncommitted until the next unrelated commit picked it up
+  test("the delete is committed after the file's record is gone, so the commit holds both", async (t) => {
+    const site = await makeTempSite(t);
+    const record = await indexSiteFile(site, "doomed.jpg", "jpg-bytes");
+    const atCommit = [];
+    site.gitCommit = async (message) => {
+      atCommit.push({
+        message,
+        fileOnDisk: fs.pathExistsSync(
+          path.join(site.siteDirectory, "files", "doomed.jpg"),
+        ),
+        recordKept: freshRecord(site, record.uuid) !== null,
+      });
+    };
+    mockSite(t, site);
+    const res = stubRes();
+    await deleteFile(makeReq({ params: { fileUuid: record.uuid } }), res);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(atCommit, [
+      {
+        message: "File deleted: files/doomed.jpg",
+        fileOnDisk: false,
+        recordKept: false,
+      },
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------

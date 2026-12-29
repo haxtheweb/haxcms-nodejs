@@ -96,7 +96,7 @@ describe("getLicenseData", () => {
     assert.equal(select["by"], "Creative Commons: Attribution");
     assert.equal(
       select["by-nc-nd"],
-      "Creative Commons: Attribution Non-commercial No derivatives",
+      "Creative Commons: Attribution-NonCommercial-NoDerivatives",
     );
     assert.equal(select["cc0"], "Public domain: CC0 1.0 Universal");
     assert.equal(select["pdm"], "Public domain: Public Domain Mark 1.0");

@@ -102,10 +102,7 @@ test("JSONOutlineSchema constructor establishes the documented defaults", () => 
 test("getLicenseDetails returns the matching license descriptor for the default by-sa", () => {
   const schema = new JSONOutlineSchema();
   const details = schema.getLicenseDetails();
-  assert.strictEqual(
-    details.name,
-    "Creative Commons: Attribution Share a like",
-  );
+  assert.strictEqual(details.name, "Creative Commons: Attribution-ShareAlike");
   assert.strictEqual(
     details.link,
     "https://creativecommons.org/licenses/by-sa/4.0/",

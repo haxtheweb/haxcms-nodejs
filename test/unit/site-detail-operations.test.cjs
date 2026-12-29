@@ -271,6 +271,24 @@ test("author operations are refused where the platform turns author settings off
   }
 });
 
+test("a new title or description rebuilds the generated files, which name the site by them (haxtheweb/issues#3593 T6)", async () => {
+  for (const change of [
+    { operation: "setTitle", title: "New title" },
+    { operation: "setDescription", description: "New description" },
+  ]) {
+    const site = fakeSite();
+    await applySiteDetailOperation(site, change);
+    assert.equal(site.calls.managed, 1, change.operation);
+  }
+  // a value the generated files don't carry leaves them alone
+  const site = fakeSite();
+  await applySiteDetailOperation(site, {
+    operation: "setIcon",
+    icon: "av:mic",
+  });
+  assert.equal(site.calls.managed || 0, 0);
+});
+
 test("setLogo keeps a site file or web address, refuses paths out of the site, rebuilds the generated files", async () => {
   const site = fakeSite();
   const r = await applySiteDetailOperation(site, {

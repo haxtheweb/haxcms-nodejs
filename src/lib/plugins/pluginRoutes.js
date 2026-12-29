@@ -641,6 +641,26 @@ function mountPluginRoutes(app, deps) {
       return refuse(res, 500, "server error");
     }
   };
+  // A change to a site's plugins writes under its _config folder. It is
+  // committed here, with the change that made it, so the site's history says
+  // when a plugin was turned on and the files are not left to ride along in
+  // the next unrelated commit (haxtheweb/issues#3593 T7). A system-wide
+  // change has no site; a commit that fails never fails the change.
+  const commitSiteConfig = async (site, what, plugin) => {
+    if (!site || typeof site.gitCommit !== "function") {
+      return;
+    }
+    // a plugin id is lowercase letters, digits and dashes; anything else is
+    // left out of the message
+    const id = /^[a-z0-9][a-z0-9-]*$/.test(String(plugin))
+      ? String(plugin)
+      : "";
+    try {
+      await site.gitCommit(id ? `${what}: ${id}` : what);
+    } catch {
+      // the change is saved; its commit is best effort
+    }
+  };
   const toggle = (scope, action) => async (req, res) => {
     try {
       const site =
@@ -679,6 +699,11 @@ function mountPluginRoutes(app, deps) {
         }
         return res.status(r.status).json({ status: r.status, data });
       }
+      await commitSiteConfig(
+        site,
+        action === "enable" ? "Plugin turned on" : "Plugin turned off",
+        req.params.plugin,
+      );
       return res.json({ status: 200, data: r.body });
     } catch {
       return refuse(res, 500, "server error");
@@ -713,6 +738,13 @@ function mountPluginRoutes(app, deps) {
           status: r.status,
           data: { message: (r.body && r.body.error) || "refused" },
         });
+      }
+      if (write) {
+        await commitSiteConfig(
+          site,
+          "Plugin settings saved",
+          req.params.plugin,
+        );
       }
       return res.json({ status: 200, data: r.body });
     } catch {

@@ -16,8 +16,10 @@ const lineage = require("./lineage.js");
  * - only the named field (and metadata.site.updated) changes
  * - removing the banner image removes its alt text; the alt text alone can
  *   be empty (a decorative banner)
- * - the logo and license appear in the generated files, so changing either
- *   rebuilds them, as the SEO settings save does
+ * - the title, description, logo and license appear in the generated files
+ *   (manifest.json names the site by its title), so changing any of them
+ *   rebuilds those files, as the SEO settings save does
+ *   (haxtheweb/issues#3593 T6)
  */
 const SITE_DETAIL_OPERATIONS = {
   setTitle: { setting: "title" },
@@ -36,7 +38,12 @@ const SITE_DETAIL_OPERATIONS = {
 };
 
 // operations whose value appears in the generated files
-const REBUILDS_MANAGED_FILES = new Set(["setLogo", "setLicense"]);
+const REBUILDS_MANAGED_FILES = new Set([
+  "setTitle",
+  "setDescription",
+  "setLogo",
+  "setLicense",
+]);
 
 function hasBanner(site) {
   return !!site.manifest.metadata.theme.variables.image;
