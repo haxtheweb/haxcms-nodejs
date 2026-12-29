@@ -90,7 +90,8 @@ say "System: ${DISTRO}, Node.js ${NODE_MAJOR}, port ${PORT}"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 # git: HAXcms keeps each site in a git repository
-apt-get install -y ca-certificates curl git xz-utils rsync
+# libatomic1: nodejs.org's Node.js needs it, and a minimal Ubuntu does not have it
+apt-get install -y ca-certificates curl git xz-utils rsync libatomic1
 
 # --- Node.js ------------------------------------------------------------------
 installed_major() {
