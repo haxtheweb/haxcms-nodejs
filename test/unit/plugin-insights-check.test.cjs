@@ -307,3 +307,20 @@ test("ctx.fetch: a plugin may ask for more time, two minutes at most", async () 
   assert.equal(fetchTimeout(55000), 55000);
   assert.equal(fetchTimeout(9e9), 120000);
 });
+
+test("ctx.fetch: says it is HAXcms unless the plugin names itself", async () => {
+  const { fetchHeaders } = await import(
+    "../../src/lib/plugins/HaxcmsPluginHost.mjs"
+  );
+  const ours = "HAXcms/1.0 (+https://haxtheweb.org)";
+  assert.deepEqual(fetchHeaders(undefined), { "user-agent": ours });
+  const given = { accept: "text/xml" };
+  assert.deepEqual(fetchHeaders(given), {
+    accept: "text/xml",
+    "user-agent": ours,
+  });
+  assert.deepEqual(given, { accept: "text/xml" });
+  assert.deepEqual(fetchHeaders({ "User-Agent": "mine" }), {
+    "User-Agent": "mine",
+  });
+});
