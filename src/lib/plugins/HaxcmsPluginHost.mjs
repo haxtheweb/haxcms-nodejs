@@ -59,6 +59,17 @@ const MAX_FETCH_MS = 120000;
 export const fetchTimeout = (ms) =>
   Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_FETCH_MS) : undefined;
 
+/**
+ * What ctx.fetch sends: the plugin's headers, and HAXcms as the User-Agent when it names none. Some sites, GitHub's
+ * API among them, refuse a request without one. Same as haxcms-php's HAXCMSPluginHost::fetchHeaders.
+ */
+export const fetchHeaders = (headers) => {
+  const sent = Object.assign({}, headers);
+  if (!Object.keys(sent).some((name) => name.toLowerCase() === "user-agent"))
+    sent["user-agent"] = "HAXcms/1.0 (+https://haxtheweb.org)";
+  return sent;
+};
+
 const clone = (v) =>
   v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 // drops "<...>" tag spans (as /<[^>]+>/g does) without a regex sanitizer; the result is a path segment of
@@ -739,6 +750,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     const opts = Object.assign({}, init, {
       maxRedirects: 0,
       redirect: "manual",
+      headers: fetchHeaders(init && init.headers),
       timeoutMs: fetchTimeout(init && init.timeoutMs),
     });
     return safeFetch(url, opts);
