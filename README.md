@@ -28,8 +28,10 @@ New to the HAX ecosystem? **[Start here](https://github.com/haxtheweb/issues/blo
 
 ## Run commands
 
+Needs Node.js 22.12 or newer (26 is the latest LTS) and yarn (`npm install -g yarn`). This repo tracks `yarn.lock`; `npm install` rewrites it.
+
 ```bash
-npm install
+yarn install
 npm start
 ```
 
