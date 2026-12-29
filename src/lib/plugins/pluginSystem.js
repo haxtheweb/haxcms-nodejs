@@ -57,6 +57,15 @@ function readJson(file, fallback) {
   }
 }
 
+/** What this deployment does not have though its target provides it (spec/14). */
+function deploymentLacks() {
+  // required lazily: HAXCMS.js requires the modules that require this one
+  const { HAXCMS } = require("../HAXCMS.js");
+  return require("../reauthentication.js").isAvailable(HAXCMS)
+    ? []
+    : ["reauthentication"];
+}
+
 /** Where this backend runs (spec/14). haxcms-desktop and haxcms-browser set HAXCMS_TARGET; anything else is a server. */
 function target() {
   const t = String(process.env.HAXCMS_TARGET || "server");
@@ -525,6 +534,9 @@ async function rootHost(site, root) {
       settings: pluginSettings(dirs, site, config),
       // which plugins site owners are offered; the engine refuses a site enable of one it leaves out (spec/03)
       sitePlugins: readSitePlugins(config),
+      // what this deployment does not have though its target does (spec/14): no fresh sign-in check on HAXiam or
+      // where the server runs without sign-in, so a plugin that needs one cannot be turned on here
+      lacks: deploymentLacks(),
     });
     if (site) {
       siteListWarnings(h, site, on.own);
@@ -1289,7 +1301,11 @@ async function enable(site, id, opts = {}) {
   const already = p.status === "active" || p.status === "inactive";
   const r = already
     ? { status: 200 }
-    : await h.enable(id, { options: choicesFrom(opts.options) });
+    : await h.enable(id, {
+        options: choicesFrom(opts.options),
+        // the fresh sign-in check the caller proved, when the plugin asks for one (spec/03)
+        reauth: typeof opts.reauth === "string" ? opts.reauth : null,
+      });
   if (r.status !== 200) {
     return r;
   }
@@ -1318,6 +1334,23 @@ async function enable(site, id, opts = {}) {
     status: 200,
     body: options && entry ? { ...entry, options } : entry,
   };
+}
+
+/**
+ * The scope of the fresh sign-in check that turning this plugin on asks for (spec/03, haxtheweb/issues#3505):
+ * `<id>.enable` when its manifest says `reauthentication.enable`, otherwise null. The route checks the caller's nonce
+ * for it and passes it to enable() as opts.reauth; a caller with none (a Kit, an import) leaves the plugin off.
+ */
+async function enableReauthScope(site, id, opts = {}) {
+  if (!ID.test(String(id))) {
+    return null;
+  }
+  const h = site ? await host(site, opts) : await systemHost(opts);
+  const p = h && h.get(id);
+  const declared = p && p.manifest ? p.manifest.reauthentication : null;
+  return declared && typeof declared === "object" && declared.enable
+    ? `${id}.enable`
+    : null;
 }
 
 /** Disable a plugin for the system or for one site. Refusals come from the engine (required, dependents). */
@@ -1553,6 +1586,7 @@ module.exports = {
   managedFile,
   registry,
   enable,
+  enableReauthScope,
   disable,
   target,
   pluginDirsFor,

@@ -613,6 +613,66 @@ describe("POST session/reauthenticate", () => {
   });
 });
 
+describe("a plugin route or enable that asks for the check", () => {
+  const { presentedReauth } = require("../../src/lib/plugins/pluginRoutes.js");
+
+  test("asks nothing when no scope is named", (t) => {
+    setup(t);
+    for (const scope of [undefined, null, ""]) {
+      assert.deepEqual(presentedReauth(signedIn(ACTIVE_USER), scope), {
+        scope: null,
+        refused: null,
+      });
+    }
+  });
+
+  test("is refused with 403 REAUTH_REQUIRED and the scope when no good nonce comes with it", (t) => {
+    setup(t);
+    const answer = presentedReauth(signedIn(ACTIVE_USER), "custom-code.save");
+    assert.equal(answer.scope, null);
+    assert.deepEqual(answer.refused, {
+      status: 403,
+      data: {
+        message: "A fresh sign-in check is required",
+        code: "REAUTH_REQUIRED",
+        scope: "custom-code.save",
+      },
+    });
+  });
+
+  test("passes the proved scope on once, and refuses the same nonce again", (t) => {
+    setup(t);
+    const made = reauthentication.issue(
+      HAXCMS,
+      ACTIVE_USER,
+      "custom-code.save",
+    );
+    const req = signedIn(ACTIVE_USER);
+    req.headers["x-haxcms-reauthentication"] = made.nonce;
+    assert.deepEqual(presentedReauth(req, "custom-code.save"), {
+      scope: "custom-code.save",
+      refused: null,
+    });
+    assert.equal(presentedReauth(req, "custom-code.save").scope, null);
+  });
+
+  test("a nonce for turning a plugin on does not open its routes", (t) => {
+    setup(t);
+    const made = reauthentication.issue(
+      HAXCMS,
+      ACTIVE_USER,
+      "custom-code.enable",
+    );
+    const req = signedIn(ACTIVE_USER);
+    req.headers["x-haxcms-reauthentication"] = made.nonce;
+    assert.equal(presentedReauth(req, "custom-code.save").scope, null);
+    assert.equal(
+      presentedReauth(req, "custom-code.enable").scope,
+      "custom-code.enable",
+    );
+  });
+});
+
 describe("session/login request tokens", () => {
   test("belong to the user whose password was checked, not to an older credential on the request", async (t) => {
     setup(t);

@@ -24,6 +24,7 @@ const pluginSystem = require("./pluginSystem.js");
 const { insightsCheck } = require("./insightsCheck.js");
 const { packageFileFor, packageHeaders } = require("./pluginFiles.js");
 const { localizeContributions } = require("./pluginLocales.js");
+const reauthentication = require("../reauthentication.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -364,6 +365,24 @@ const PLUGIN_PAGE_CSP =
  *   basePath                -> the HAXcms base path ("/")
  *   sitesDirectory          -> "sites"
  */
+/**
+ * The fresh sign-in check a plugin operation or enable asks for (spec/05, haxtheweb/issues#3505).
+ * @param {object} req the request
+ * @param {string|null|undefined} scope the scope it needs, when it needs one
+ * @returns {{scope: string|null, refused: object|null}} scope: the one the caller proved, to hand to the engine;
+ *   refused: the 403 body when a check is needed and the request carries no good nonce for it
+ */
+function presentedReauth(req, scope) {
+  if (typeof scope !== "string" || scope === "") {
+    return { scope: null, refused: null };
+  }
+  // required lazily: HAXCMS.js requires the modules that require this one
+  const { HAXCMS } = require("../HAXCMS.js");
+  return reauthentication.check(HAXCMS, req, scope)
+    ? { scope, refused: null }
+    : { scope: null, refused: reauthentication.requiredResponse(scope) };
+}
+
 function mountPluginRoutes(app, deps) {
   const credentialsOf = (auth) =>
     auth.jwt && (auth.userToken || auth.siteToken)
@@ -426,6 +445,14 @@ function mountPluginRoutes(app, deps) {
       if (access && typeof access === "object") {
         return res.status(401).json(access);
       }
+      // Security (SEC-REAUTH): an operation that names a fresh sign-in check
+      // (x-hax-reauth, spec/05) runs only for a caller who presents an unused
+      // nonce for that scope, made for them. It is checked and used up here,
+      // before any plugin code; the engine refuses the call again without it.
+      const reauth = presentedReauth(req, p.ops[match.operationId].reauth);
+      if (reauth.refused) {
+        return res.status(403).json(reauth.refused);
+      }
       const r = await h.call(
         match.operationId,
         {
@@ -438,6 +465,7 @@ function mountPluginRoutes(app, deps) {
         {
           credentials: access === "none" ? "none" : credentialsOf(auth),
           client: req.ip || null,
+          reauth: reauth.scope,
         },
       );
       // what the operation logged goes to the log sinks
@@ -673,6 +701,22 @@ function mountPluginRoutes(app, deps) {
       if (!allowed) {
         return refuse(res, 401, "access denied");
       }
+      // Security (SEC-REAUTH): a plugin may ask for a fresh sign-in check
+      // before it is turned on (spec/03). Turning one off never asks.
+      const reauth =
+        action === "enable"
+          ? presentedReauth(
+              req,
+              await pluginSystem.enableReauthScope(
+                site,
+                String(req.params.plugin),
+                { user: userOf(auth), sitesDirectory: deps.sitesDirectory },
+              ),
+            )
+          : { scope: null, refused: null };
+      if (reauth.refused) {
+        return res.status(403).json(reauth.refused);
+      }
       // an enable may carry the plugin's enable choices, and a system enable everySite (spec/03)
       const body =
         req.body && typeof req.body === "object" && !Array.isArray(req.body)
@@ -686,13 +730,21 @@ function mountPluginRoutes(app, deps) {
           ? {
               options: body.options,
               everySite: scope === "system" && body.everySite === true,
+              reauth: reauth.scope,
             }
           : {}),
       });
       if (r.status !== 200) {
         const body = r.body || {};
         const data = { message: body.error || "refused" };
-        for (const k of ["dependencies", "dependents", "status", "previous"]) {
+        for (const k of [
+          "dependencies",
+          "dependents",
+          "status",
+          "previous",
+          "code",
+          "scope",
+        ]) {
           if (body[k] !== undefined) {
             data[k] = body[k];
           }
@@ -1028,6 +1080,7 @@ module.exports = {
   SITE_PLATFORM_ROUTES,
   SYSTEM_PLATFORM_ROUTES,
   operationAccess,
+  presentedReauth,
   pluginRequestHeaders,
   matchOperation,
   pluginPage,
