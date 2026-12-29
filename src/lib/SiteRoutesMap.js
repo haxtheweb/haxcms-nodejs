@@ -87,7 +87,6 @@ const discoveryOpenApiRoute = require("../siteRoutes/discovery/openapi.js");
 const v1ExportRoutes = require("../siteRoutes/v1/exports.js");
 const v1RevisionRoutes = require("../siteRoutes/v1/revisions.js");
 const v1TrashRoutes = require("../siteRoutes/v1/trash.js");
-const v1ViewsRoutes = require("../siteRoutes/v1/views.js");
 const v1BlocksRoutes = require("../siteRoutes/v1/blocks.js");
 const v1ThemesRoutes = require("../siteRoutes/v1/themes.js");
 const v1SiteRoutes = require("../siteRoutes/v1/site.js");
@@ -117,7 +116,6 @@ const V1_ENTITY_ROUTE_DEFINITIONS = [
   { route: "themes", file: "themes", detailParam: "themeName" },
   { route: "reports", file: "reports", detailParam: "report" },
   { route: "analytics", file: "analytics", detailParam: "" },
-  { route: "views", file: "views", detailParam: "viewId" },
 ];
 
 const SiteRoutesMap = {
@@ -490,23 +488,5 @@ addRouteHandler(
   "get",
   "v1/blocks/:webcomponentName/usage",
   v1BlocksRoutes.blockUsage,
-);
-addRouteHandler(
-  SiteRoutesMap,
-  "get",
-  "v1/views/:viewId/results",
-  v1ViewsRoutes.viewResults,
-);
-addRouteHandler(
-  SiteRoutesMap,
-  "get",
-  "v1/displays",
-  v1ViewsRoutes.listDisplays,
-);
-addRouteHandler(
-  SiteRoutesMap,
-  "get",
-  "v1/displays/:viewId/results",
-  v1ViewsRoutes.displayResults,
 );
 module.exports = { SiteRoutesMap };
