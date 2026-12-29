@@ -557,6 +557,75 @@ class JSONOutlineSchema {
     return items;
   }
   /**
+   * Pages in the order a reader meets them: top-level pages by order, each
+   * followed by its sub-pages by order, all the way down. The order pages
+   * are stored in is not this order (a sub-page whose order is lower than
+   * its parent's is stored ahead of it), so anything that needs "the page
+   * before" or "the first page" asks here (haxtheweb/issues#3593). Kept
+   * identical in haxcms-php (JSONOutlineSchema::readingOrder), checked on
+   * both sides with test/fixtures/reading-order-vectors.json.
+   *
+   * A page whose parent is missing, or is itself, counts as top-level. Pages
+   * with the same order keep the place they are stored in. Every page comes
+   * out exactly once: pages only reachable through a loop of parents follow
+   * the rest, in stored order.
+   */
+  static readingOrder(items) {
+    const list = (
+      Array.isArray(items) ? items : Object.values(items || {})
+    ).filter((item) => item && typeof item === "object");
+    const idOf = (value) => String(value);
+    const known = new Set(list.map((item) => idOf(item.id)));
+    const roots = [];
+    const children = new Map();
+    for (const item of list) {
+      const parent = item.parent;
+      if (
+        parent === null ||
+        parent === undefined ||
+        parent === "" ||
+        idOf(parent) === idOf(item.id) ||
+        !known.has(idOf(parent))
+      ) {
+        roots.push(item);
+        continue;
+      }
+      if (!children.has(idOf(parent))) {
+        children.set(idOf(parent), []);
+      }
+      children.get(idOf(parent)).push(item);
+    }
+    const sorted = [];
+    const placed = new Set();
+    // a stack, not recursion: depth is whatever the outline holds
+    const stack = roots.slice().sort(compareByOrder).reverse();
+    while (stack.length > 0) {
+      const item = stack.pop();
+      if (placed.has(item)) {
+        continue;
+      }
+      placed.add(item);
+      sorted.push(item);
+      const below = children.get(idOf(item.id));
+      if (below) {
+        const ordered = below.slice().sort(compareByOrder);
+        for (let i = ordered.length - 1; i >= 0; i--) {
+          stack.push(ordered[i]);
+        }
+      }
+    }
+    for (const item of list) {
+      if (!placed.has(item)) {
+        placed.add(item);
+        sorted.push(item);
+      }
+    }
+    return sorted;
+  }
+  readingOrder() {
+    return JSONOutlineSchema.readingOrder(this.items);
+  }
+  /**
    * Sort a JOS
    */
   orderRecurse(currentItems, sorted = [], idList = []) {

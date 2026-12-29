@@ -4433,28 +4433,32 @@ class HAXCMSSite {
     }
     let prevResource = "";
     let nextResource = "";
-    // if we have a place in the array bc it's a page, then we can get next / prev
-    if (page.id && this.manifest.getItemKeyById(page.id) !== false) {
-      let currentId = this.manifest.getItemKeyById(page.id);
-      if (
-        currentId > 0 &&
-        this.manifest.items[currentId - 1] &&
-        this.manifest.items[currentId - 1].slug
-      ) {
+    // The page before and the page after, the way a reader meets them: the
+    // outline's reading order, counting only pages a visitor can open. The
+    // order pages are stored in is not that order (haxtheweb/issues#3593).
+    // Same in haxcms-php.
+    // lazy require: siteRouteUtils requires this module
+    const { isItemPublished } = require("../siteRoutes/v1/siteRouteUtils.js");
+    const readingPages = JSONOutlineSchema.readingOrder(
+      this.manifest.items,
+    ).filter((item) => isItemPublished(item));
+    const readingIndex = page.id
+      ? readingPages.findIndex((item) => String(item.id) === String(page.id))
+      : -1;
+    if (readingIndex !== -1) {
+      const before = readingPages[readingIndex - 1];
+      const after = readingPages[readingIndex + 1];
+      if (before && before.slug) {
         prevResource =
           '  <link rel="prev" href="' +
-          escapeHtml(String(this.manifest.items[currentId - 1].slug)) +
+          escapeHtml(String(before.slug)) +
           '" />' +
           "\n";
       }
-      if (
-        currentId < this.manifest.items.length - 1 &&
-        this.manifest.items[currentId + 1] &&
-        this.manifest.items[currentId + 1].slug
-      ) {
+      if (after && after.slug) {
         nextResource =
           '  <link rel="next" href="' +
-          escapeHtml(String(this.manifest.items[currentId + 1].slug)) +
+          escapeHtml(String(after.slug)) +
           '" />' +
           "\n";
       }
@@ -4498,8 +4502,10 @@ class HAXCMSSite {
     const safeHexCode = escapeHtml(hexCode);
     // the front page describes the site; every other page is an article
     const ogType =
-      // getItemKeyById returns the key as a string ("0")
-      !page.id || String(this.manifest.getItemKeyById(page.id)) === "0"
+      // the front page is the first page a visitor can open, in reading order
+      !page.id ||
+      (readingPages.length > 0 &&
+        String(readingPages[0].id) === String(page.id))
         ? "website"
         : "article";
     const joinUrl = (baseValue = "", segmentValue = "") => {
