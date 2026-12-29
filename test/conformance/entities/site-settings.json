@@ -71,6 +71,7 @@
           "canonical": null,
           "pathauto": null,
           "publishPagesOn": null,
+          "recordRedirects": null,
           "sw": null,
           "forceUpgrade": null,
           "pageCache": null
@@ -146,6 +147,7 @@
           "canonical": null,
           "pathauto": null,
           "publishPagesOn": null,
+          "recordRedirects": null,
           "sw": null,
           "forceUpgrade": null,
           "pageCache": null

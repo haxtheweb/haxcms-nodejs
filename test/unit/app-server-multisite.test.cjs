@@ -1474,3 +1474,100 @@ test("a page saved at a new address answers its old one with a redirect", async 
   const back = await request("GET", base + was, { maxRedirects: 0 });
   assert.equal(back.status, 200);
 });
+
+test("the redirects route lists, adds, deletes and clears, for someone who can edit the site", async () => {
+  const site = await HAXCMS.loadSite(SITE_NAME);
+  const file = path.join(site.siteDirectory, "_config/settings/redirects.json");
+  fs.removeSync(file);
+  const page = site.manifest.items[0];
+  const api = runtime.baseUrl + "/_sites/" + SITE_NAME + "/x/api/v1";
+  const headers = {
+    authorization: "Bearer " + runtime.jwt,
+    "x-haxcms-site-token": runtime.siteToken,
+  };
+  const call = async (method, address, data, sent = headers) => {
+    const res = await request(method, api + address, {
+      headers: sent,
+      ...(data === undefined ? {} : { data }),
+    });
+    return { status: res.status, data: JSON.parse(res.bodyText).data };
+  };
+  // signed out, and without the site's token
+  for (const sent of [{}, { authorization: headers.authorization }]) {
+    for (const [method, address] of [
+      ["GET", "/redirects"],
+      ["POST", "/redirects"],
+      ["DELETE", "/redirects?source=auto"],
+    ]) {
+      const res = await call(
+        method,
+        address,
+        { from: "a", item: page.id },
+        sent,
+      );
+      assert.ok([401, 403].includes(res.status), method + " " + res.status);
+    }
+  }
+  assert.equal(fs.existsSync(file), false);
+
+  assert.deepEqual((await call("GET", "/redirects")).data, {
+    redirects: [],
+    recording: true,
+  });
+  const added = await call("POST", "/redirects", {
+    from: "/start/",
+    item: page.id,
+  });
+  assert.equal(added.status, 200);
+  assert.deepEqual(added.data.redirects, [
+    { from: "start", item: page.id, source: "manual" },
+  ]);
+  const visited = await request(
+    "GET",
+    runtime.baseUrl + "/_sites/" + SITE_NAME + "/start",
+    { maxRedirects: 0 },
+  );
+  assert.equal(visited.status, 301);
+  for (const [sent, status, reason] of [
+    [{ from: "start", item: page.id }, 409, "redirect-exists"],
+    [{ from: page.slug, item: page.id }, 409, "page-has-address"],
+    [{ from: "b", item: "nobody" }, 400, "unknown-page"],
+    [{ from: "b", url: "javascript:alert(1)" }, 400, "invalid-redirects"],
+    [
+      { from: "b", url: "https://example.org/" + "a".repeat(2100) },
+      400,
+      "invalid-document",
+    ],
+    [{}, 400, "invalid-redirects"],
+  ]) {
+    const res = await call("POST", "/redirects", sent);
+    assert.equal(res.status, status, reason);
+    assert.equal(res.data.reason, reason);
+  }
+
+  // the switch is a site setting
+  const off = await call("PATCH", "/site/settings", {
+    settings: { recordRedirects: false },
+  });
+  assert.equal(off.data.settings.recordRedirects, false);
+  assert.equal((await call("GET", "/redirects")).data.recording, false);
+  await call("PATCH", "/site/settings", {
+    settings: { recordRedirects: true },
+  });
+
+  const moving = await HAXCMS.loadSite(SITE_NAME);
+  moving.manifest.items[0].slug = "somewhere/else";
+  await moving.manifest.save(false);
+  assert.equal((await call("GET", "/redirects")).data.redirects.length, 2);
+  for (const bad of ["", "?source=manual", "?from=start&source=auto"]) {
+    assert.equal((await call("DELETE", "/redirects" + bad)).status, 400, bad);
+  }
+  const cleared = await call("DELETE", "/redirects?source=auto");
+  assert.deepEqual(
+    cleared.data.redirects.map((r) => r.from),
+    ["start"],
+  );
+  assert.equal((await call("DELETE", "/redirects?from=nothing")).status, 404);
+  const gone = await call("DELETE", "/redirects?from=start");
+  assert.deepEqual(gone.data.redirects, []);
+});

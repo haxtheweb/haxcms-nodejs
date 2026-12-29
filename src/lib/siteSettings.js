@@ -146,6 +146,13 @@ const FIELDS = {
     rule: "flag",
     form: "seoManifest",
   },
+  // absent means on (siteRedirects.js)
+  recordRedirects: {
+    at: SETTINGS,
+    key: "recordRedirects",
+    rule: "flag",
+    form: "seoManifest",
+  },
   sw: { at: SETTINGS, key: "sw", rule: "flag", form: "siteManifest" },
   forceUpgrade: {
     at: SETTINGS,

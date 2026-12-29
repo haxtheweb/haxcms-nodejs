@@ -23,9 +23,8 @@ const doc = JSON.parse(
 
 const pages = (value) => new Map(Object.entries(value));
 
-// a list with this many automatic redirects and this many set by hand, then
-// this many pages that move
-async function recordAtCap(site, step) {
+// a list with this many redirects set by hand and this many automatic ones
+function filledList(step) {
   const pad = "a".repeat(step.length || 0);
   const list = [];
   for (let i = 1; i <= step.manual; i++) {
@@ -34,6 +33,12 @@ async function recordAtCap(site, step) {
   for (let i = 1; i <= step.automatic; i++) {
     list.push({ from: `old-${i}${pad}`, item: `item-${i}`, source: "auto" });
   }
+  return list;
+}
+
+// that list, then this many pages that move
+async function recordAtCap(site, step) {
+  const list = filledList(step);
   const before = {};
   const after = {};
   for (let i = 1; i <= step.moved; i++) {
@@ -131,6 +136,48 @@ describe("conformance: redirects", () => {
                 break;
               case "recordAtCap":
                 answer = await recordAtCap(site, step);
+                break;
+              case "add":
+                answer = {
+                  redirects: redirects.add(
+                    step.redirects,
+                    step.items,
+                    step.entry,
+                    step.domain,
+                  ),
+                };
+                break;
+              case "addAtCap": {
+                const list = redirects.add(
+                  filledList(step),
+                  [{ id: "item-0", slug: "here" }],
+                  { from: "one-more", item: "item-0" },
+                );
+                answer = {
+                  count: list.length,
+                  automatic: list.filter((r) => r.source === "auto").length,
+                  last: list[list.length - 1].from,
+                };
+                break;
+              }
+              case "remove":
+                answer = {
+                  redirects: redirects.remove(step.redirects, step.from),
+                };
+                break;
+              case "clearAutomatic":
+                answer = {
+                  redirects: redirects.clearAutomatic(step.redirects),
+                };
+                break;
+              case "recording":
+                answer = {
+                  recording: redirects.isRecording({
+                    manifest: {
+                      metadata: { site: { settings: step.settings } },
+                    },
+                  }),
+                };
                 break;
               default:
                 throw new Error(`unknown op ${step.op}`);

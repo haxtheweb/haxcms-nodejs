@@ -18,7 +18,10 @@
 // - a move is recorded after site.json is written, and a failure to record it
 //   is logged, never the save's failure;
 // - a private site records no moves: its addresses are not for visitors, and
-//   this file is public. What it holds already stays;
+//   this file is public. A site whose recordRedirects setting is off records
+//   none either. What the file holds already stays;
+// - a redirect added by hand never takes a page's address, replaces another
+//   redirect, or leads back to itself through this site's own addresses;
 // - a redirect to a page that is unpublished or gone answers exactly as no
 //   redirect does, so it never says that the page exists.
 
@@ -41,11 +44,11 @@ const HTTP_URL =
   /^https?:\/\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\u0000-\u0020\u007f"<>\\]*)?$/i;
 
 class RedirectsError extends Error {
-  constructor(code, message) {
+  constructor(code, message, status = 400) {
     super(message || code);
     this.name = "RedirectsError";
     this.code = code;
-    this.status = 400;
+    this.status = status;
   }
 }
 
@@ -205,13 +208,19 @@ function resolve(items, redirects, path) {
   return slug === null ? null : { item: entry.item, slug };
 }
 
+const bytes = (r) =>
+  Buffer.byteLength(r.from + (r.url === undefined ? r.item : r.url)) +
+  ENTRY_BYTES;
+
+const sizeOf = (redirects) => redirects.reduce((sum, r) => sum + bytes(r), 0);
+
+const fits = (redirects) =>
+  redirects.length <= MAX_ENTRIES && sizeOf(redirects) <= MAX_BYTES;
+
 // the oldest automatic redirects make room
 function withinLimits(redirects) {
-  const bytes = (r) =>
-    Buffer.byteLength(r.from + (r.url === undefined ? r.item : r.url)) +
-    ENTRY_BYTES;
   let count = redirects.length;
-  let size = redirects.reduce((sum, r) => sum + bytes(r), 0);
+  let size = sizeOf(redirects);
   return redirects.filter((r) => {
     if ((count > MAX_ENTRIES || size > MAX_BYTES) && r.source === "auto") {
       count--;
@@ -263,6 +272,145 @@ function isPrivate(site) {
   return value === true || value === "true";
 }
 
+/** Whether the site wants moves recorded. On unless its setting says off. */
+function isRecording(site) {
+  const value = site.manifest?.metadata?.site?.settings?.recordRedirects;
+  return value !== false && value !== "false";
+}
+
+// the path of an address on the site's own domain, or null
+function ownPath(url, domain) {
+  const bare = (value) => String(value || "").replace(/^https?:\/\//i, "");
+  let base = bare(domain);
+  while (base.endsWith("/")) {
+    base = base.slice(0, -1);
+  }
+  const rest = bare(url);
+  if (base === "" || !rest.toLowerCase().startsWith(base.toLowerCase() + "/")) {
+    return null;
+  }
+  return pathFromRequest(rest.slice(base.length).split(/[?#]/)[0]);
+}
+
+function leadsBack(items, redirects, domain, from, url) {
+  const seen = new Set([from]);
+  let path = ownPath(url, domain);
+  while (path !== null && !items.some((item) => slugOf(item) === path)) {
+    if (seen.has(path)) {
+      return true;
+    }
+    seen.add(path);
+    const next = redirects.find((r) => r.from === path);
+    path = next && next.url !== undefined ? ownPath(next.url, domain) : null;
+  }
+  return false;
+}
+
+/**
+ * The list with one redirect added by hand.
+ * @param {Array} redirects from redirectsOf
+ * @param {Array} items the site's pages
+ * @param {{from: string, item?: string, url?: string}} input
+ * @param {string} domain the site's address, or ""
+ * @returns {Array} a new list
+ * @throws {RedirectsError} with the reason as its code
+ */
+function add(redirects, items, input, domain = "") {
+  const from = normalizePath(input && input.from);
+  const entry = { from, source: "manual" };
+  for (const key of ["item", "url"]) {
+    if (isObject(input) && input[key] !== undefined) {
+      entry[key] = input[key];
+    }
+  }
+  const problem = entryProblem(entry);
+  if (problem) {
+    throw new RedirectsError("invalid-redirects", `The redirect ${problem}`);
+  }
+  if (
+    entry.item !== undefined &&
+    !items.some((i) => String(i.id) === entry.item)
+  ) {
+    throw new RedirectsError(
+      "unknown-page",
+      "The redirect leads to a page that is not in this site",
+    );
+  }
+  if (items.some((item) => slugOf(item) === from)) {
+    throw new RedirectsError(
+      "page-has-address",
+      "A page has this address now",
+      409,
+    );
+  }
+  if (redirects.some((r) => r.from === from)) {
+    throw new RedirectsError(
+      "redirect-exists",
+      "This address has a redirect already",
+      409,
+    );
+  }
+  if (
+    entry.url !== undefined &&
+    leadsBack(items, redirects, domain, from, entry.url)
+  ) {
+    throw new RedirectsError(
+      "redirect-loop",
+      "The redirect would lead back to itself",
+    );
+  }
+  // the target before the source, as every entry is written
+  const list = withinLimits([
+    ...redirects,
+    entry.item !== undefined
+      ? { from, item: entry.item, source: "manual" }
+      : { from, url: entry.url, source: "manual" },
+  ]);
+  if (!fits(list)) {
+    throw new RedirectsError(
+      "too-many-redirects",
+      "The site has as many redirects as it can hold",
+      409,
+    );
+  }
+  return list;
+}
+
+/** The list without the redirect at an address. */
+function remove(redirects, from) {
+  const path = normalizePath(from);
+  return redirects.filter((r) => r.from !== path);
+}
+
+/** The list without the automatic redirects. */
+function clearAutomatic(redirects) {
+  return redirects.filter((r) => r.source !== "auto");
+}
+
+/**
+ * Change a site's list with the site's lock held.
+ * @param {Object} site
+ * @param {(redirects: Array) => Array} edit from the list stored now to
+ *   the one to store; what it throws leaves the file as it is
+ * @returns {Promise<{redirects: Array, changed: boolean}>}
+ */
+async function change(site, edit) {
+  let redirects = [];
+  let changed = false;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const was = redirectsOf(site);
+  if (same(edit(was), was)) {
+    return { redirects: was, changed };
+  }
+  await storageFor(site).update(KEY, (doc) => {
+    const stored = entriesOf(doc);
+    redirects = edit(stored);
+    changed = !same(redirects, stored);
+    return { redirects };
+  });
+  return { redirects, changed };
+}
+
 /**
  * Keep the old addresses of pages a save moved. Never throws: the pages are
  * saved already, and a redirect that could not be kept must not fail that.
@@ -272,7 +420,7 @@ function isPrivate(site) {
  */
 async function remember(site, before, after) {
   try {
-    if (isPrivate(site)) {
+    if (isPrivate(site) || !isRecording(site)) {
       return;
     }
     const was = redirectsOf(site);
@@ -362,6 +510,11 @@ module.exports = {
   redirectsOf,
   resolve,
   recordMoves,
+  add,
+  remove,
+  clearAutomatic,
+  change,
+  isRecording,
   remember,
   locationFor,
   encodePath,

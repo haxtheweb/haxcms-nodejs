@@ -172,3 +172,24 @@ test("an outline read again for the same site reports its moves too", async (t) 
   await again.save(false);
   assert.equal(siteRedirects.redirectsOf(site).length, 1);
 });
+
+test("a site with recording off records no move, and keeps what it has", async (t) => {
+  const site = await siteWith(t, [page("a", "one")]);
+  site.manifest.items[0].slug = "uno";
+  await site.manifest.save(false);
+  site.manifest.metadata.site = { settings: { recordRedirects: false } };
+  site.manifest.items[0].slug = "eins";
+  await site.manifest.save(false);
+  assert.deepEqual(
+    siteRedirects.redirectsOf(site).map((r) => r.from),
+    ["one"],
+  );
+  // on again: only moves from now on
+  site.manifest.metadata.site.settings.recordRedirects = true;
+  site.manifest.items[0].slug = "un";
+  await site.manifest.save(false);
+  assert.deepEqual(
+    siteRedirects.redirectsOf(site).map((r) => r.from),
+    ["one", "eins"],
+  );
+});
