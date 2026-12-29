@@ -1719,6 +1719,47 @@ test("getSiteMetadata writes an absolute canonical and og:url or none", async ()
   site.manifest.metadata.site.domain = domain;
 });
 
+test("a page's own address is never read from the request (haxtheweb/issues#3593 T4)", async () => {
+  // the Host a request arrives with is whatever the caller sent: a site with
+  // no Domain set writes no canonical, og:url or structured data URL, and a
+  // site with one uses it whatever host the request named
+  const site = await HAXCMS.loadSite("unit-website");
+  const settings = site.manifest.metadata.site.settings;
+  const domain = site.manifest.metadata.site.domain;
+  const requestUrl = HAXCMS.request_url;
+  settings.canonical = true;
+  HAXCMS.request_url = new URL("https://caller-sent.example/sites/x/about");
+  try {
+    const page = { slug: "about", id: null };
+    site.manifest.metadata.site.domain = "";
+    for (const metadata of [
+      await site.getSiteMetadata(page),
+      await site.getSiteMetadata(page, null, "", "/sites/x/about"),
+    ]) {
+      assert.equal(metadata.indexOf("caller-sent.example"), -1);
+      assert.equal(metadata.indexOf('rel="canonical"'), -1);
+      assert.equal(metadata.indexOf("og:url"), -1);
+    }
+    site.manifest.metadata.site.domain = "https://unit.example";
+    const named = await site.getSiteMetadata(page);
+    assert.equal(named.indexOf("caller-sent.example"), -1);
+    assert.ok(
+      named.includes(
+        '<link rel="canonical" href="https://unit.example/about" />',
+      ),
+    );
+    // the request handler hands the page no address of its own
+    const app = fs.readFileSync(
+      path.join(__dirname, "..", "..", "src", "app.js"),
+      "utf8",
+    );
+    assert.equal(app.indexOf("getRequestAbsoluteUrl"), -1);
+  } finally {
+    HAXCMS.request_url = requestUrl;
+    site.manifest.metadata.site.domain = domain;
+  }
+});
+
 test("getSiteMetadata resolves author data from manifest metadata and string authors", async () => {
   const site = await HAXCMS.loadSite("unit-website");
   site.manifest.metadata.author = {
@@ -2257,6 +2298,45 @@ test("static shells name the site's language, which the front end translates int
     for (const file of ["index.html", "ghpages.html"]) {
       assert.equal(htmlTag(file), `<html lang="${expected}">`, file);
     }
+  }
+});
+
+test("a title changed in place reaches manifest.json (haxtheweb/issues#3593 T6)", async () => {
+  const {
+    applySiteDetailOperation,
+  } = require("../../src/lib/siteDetailOperations.js");
+  const site = await HAXCMS.loadSite("unit-website");
+  const manifestPath = path.join(site.siteDirectory, "manifest.json");
+  const before = site.manifest.title;
+  const beforeDescription = site.manifest.description;
+  await site.rebuildManagedFiles();
+  assert.equal(JSON.parse(fs.readFileSync(manifestPath, "utf8")).name, before);
+  try {
+    await applySiteDetailOperation(site, {
+      operation: "setTitle",
+      title: "Renamed in place",
+    });
+    assert.equal(
+      JSON.parse(fs.readFileSync(manifestPath, "utf8")).name,
+      "Renamed in place",
+    );
+    await applySiteDetailOperation(site, {
+      operation: "setDescription",
+      description: "Said another way",
+    });
+    assert.equal(
+      JSON.parse(fs.readFileSync(manifestPath, "utf8")).description,
+      "Said another way",
+    );
+  } finally {
+    await applySiteDetailOperation(site, {
+      operation: "setTitle",
+      title: before,
+    });
+    await applySiteDetailOperation(site, {
+      operation: "setDescription",
+      description: beforeDescription || "",
+    });
   }
 });
 

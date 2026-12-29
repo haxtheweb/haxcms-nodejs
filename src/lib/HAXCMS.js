@@ -4302,10 +4302,13 @@ class HAXCMSSite {
     if (page == null) {
       page = new JSONOutlineSchemaItem();
     }
-    // domain's need to inject their own full path for OG metadata (which is edge case)
-    // most of the time this is the actual usecase so use the active path
+    // The address the page is published at, when the caller knows it (a
+    // static build told where the site will live). With none given the
+    // site's own Domain setting is the only address used: nothing is read
+    // from the request, whose Host is whatever the caller sent
+    // (haxtheweb/issues#3593 T4). Same in haxcms-php.
     if (domain == null) {
-      domain = HAXCMS.getURI();
+      domain = "";
     }
     // support preconnecting CDNs, sets us up for dynamic CDN switching too
     let preconnect = "";

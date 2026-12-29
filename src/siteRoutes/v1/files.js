@@ -2395,11 +2395,13 @@ async function deleteFile(req, res) {
       jpegQuality,
       pluginActor(req),
     );
-    await site.gitCommit(result.commitMessage);
     // #3043: on DELETE, scrub the uuid from every page's
     // page.metadata.files (one manifest save) via the FileStorage adapter.
-    // performFileOperation() deletes the disk file + git-commits; this
-    // handles the data-layer cleanup so 'used in' references stay clean.
+    // performFileOperation() deletes the disk file; this handles the
+    // data-layer cleanup so 'used in' references stay clean. The commit
+    // comes after it, so the file's record leaving files/files.json is in
+    // the same commit as the file leaving the disk, not left as an unsaved
+    // change for the next unrelated commit (haxtheweb/issues#3593 T7).
     if (
       deleteFileUuid &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -2414,6 +2416,7 @@ async function deleteFile(req, res) {
         // best-effort cleanup; never block an otherwise-successful delete
       }
     }
+    await site.gitCommit(result.commitMessage);
     return res.status(200).json({
       status: 200,
       data: result.data,

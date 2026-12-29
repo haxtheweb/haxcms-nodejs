@@ -4828,32 +4828,6 @@ function getMultisiteSiteSubPath(requestPath = "") {
   return "/" + pathParts.slice(1).join("/");
 }
 
-function getRequestAbsoluteUrl(req, fallbackPath = "/") {
-  // Security (SEC-HEADERS), PHP parity: delegate protocol/host resolution to
-  // HAXCMS.resolveTrustedProtocol / resolveTrustedHost so this and both
-  // discovery API endpoints share one trust-proxy-aware + allowedHosts-validated
-  // implementation. An attacker cannot inject a forged Host into canonical/
-  // alternate Link headers or getSiteMetadata because X-Forwarded-* are trusted
-  // only behind a configured trusted proxy and the host is validated against
-  // config.security.allowedHosts when set.
-  const protocol = HAXCMS.resolveTrustedProtocol(req);
-  const host = HAXCMS.resolveTrustedHost(req);
-  let requestPath = fallbackPath;
-  if (req && (req.originalUrl || req.url)) {
-    requestPath = getRequestPathWithoutQuery(req.originalUrl || req.url);
-  }
-  if (!requestPath || typeof requestPath !== "string") {
-    requestPath = "/";
-  }
-  if (requestPath.substring(0, 1) !== "/") {
-    requestPath = "/" + requestPath;
-  }
-  if (host === "") {
-    return requestPath;
-  }
-  return protocol + "://" + host + requestPath;
-}
-
 function injectDevReloadScript(indexFile = "", port = 3000) {
   let output = String(indexFile || "");
   // dev-reload websocket only makes sense (and only has a server-side
@@ -4902,10 +4876,14 @@ async function renderDynamicSiteIndexResponse(
   siteRelativePath = "",
 ) {
   let indexFile = fs.readFileSync(indexFilePath, "utf8");
-  const absoluteUrl = getRequestAbsoluteUrl(req, canonicalPath || "/");
+  // The address a page names as its own (canonical, og:url, the URLs in its
+  // structured data) comes from the site's Domain setting, never from the
+  // request: the Host a request arrives with is whatever the caller sent, and
+  // a page must not repeat it as its address. A site with no Domain set
+  // writes none of those tags (haxtheweb/issues#3593 T4). Same in haxcms-php.
   const metadata = await site.getSiteMetadata(
     item || null,
-    absoluteUrl,
+    "",
     "",
     canonicalPath || "",
   );
