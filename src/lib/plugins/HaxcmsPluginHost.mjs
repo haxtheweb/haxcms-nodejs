@@ -129,6 +129,8 @@ export class HaxcmsPluginHost extends MemoryBackend {
    * @param {boolean} [o.liveExec]  ctx.exec runs the command (HAXcms); off for test adapters, which answer from fakes
    * @param {object} [o.user]    the signed-in user record, or null for a visitor (omitted: the engine's default admin)
    * @param {string} [o.target]  server (default), desktop or browser (spec/14)
+   * @param {{openableSites: Function, siteContent: Function}} [o.sites] what ctx.sites reads (pluginSites.js), for the
+   *                             system engine; without it the engine's own (test adapters: the case's sites)
    * @param {boolean} [o.hydrate] read the site's records now (default); false leaves it to the caller
    */
   constructor({
@@ -141,6 +143,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     liveNetwork = false,
     liveExec = false,
     target = "server",
+    sites = null,
     hydrate = true,
   }) {
     const name =
@@ -171,7 +174,9 @@ export class HaxcmsPluginHost extends MemoryBackend {
       liveNetwork,
       liveExec,
       target,
+      sites,
     };
+    this.sitesSource = sites;
     this.haxSite = site;
     this.root = root;
     this.configDir = configDir || join(root, "_config");
@@ -578,6 +583,18 @@ export class HaxcmsPluginHost extends MemoryBackend {
       await this.saveManifest();
     }
     return r;
+  }
+
+  // ---- other sites, read-only (ctx.sites, spec/13 section 4a) ----
+  async openableSites(name = null) {
+    return this.sitesSource
+      ? this.sitesSource.openableSites(this.user, name)
+      : super.openableSites(name);
+  }
+  async siteContent(site, item) {
+    return this.sitesSource
+      ? this.sitesSource.siteContent(site, item)
+      : super.siteContent(site, item);
   }
 
   // ---- the site's public URL: its domain, else HAXCMS_PUBLIC_URL + the sites path ----

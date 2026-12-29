@@ -101,4 +101,4 @@ function listSiteRecords(haxcms) {
   return records;
 }
 
-module.exports = { readSiteRecord, listSiteRecords };
+module.exports = { readSiteRecord, listSiteRecords, remixedFrom };
