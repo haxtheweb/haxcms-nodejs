@@ -32,6 +32,7 @@ const { localizeEntry, localizeSettings } = require("./pluginLocales.js");
 const records = require("./pluginRecords.js");
 const sitePluginList = require("./sitePluginList.js");
 const pluginFiles = require("./pluginFiles.js");
+const pluginSites = require("./pluginSites.js");
 const coreLog = require("../coreLog.js");
 const { AsyncLocalStorage } = require("async_hooks");
 // the core operation this async context is inside (operation() below): its site and its engine view
@@ -478,6 +479,18 @@ function siteListWarnings(h, site, own) {
   }
 }
 
+/** What ctx.sites reads in the system engine (spec/13 section 4a): this HAXcms's sites, as the user can open them. */
+function systemSites() {
+  return {
+    openableSites(user, name) {
+      // required lazily: HAXCMS.js requires the modules that require this one
+      const { HAXCMS } = require("../HAXCMS.js");
+      return pluginSites.openableSites(HAXCMS, user, name);
+    },
+    siteContent: pluginSites.siteContent,
+  };
+}
+
 /** The engine itself for a site or (site null) the system, cached. Requests never work on this directly. */
 async function rootHost(site, root) {
   const haxRoot = haxRootOf(root);
@@ -494,6 +507,7 @@ async function rootHost(site, root) {
       liveNetwork: true,
       liveExec: true,
       target: target(),
+      sites: site ? null : systemSites(),
       hydrate: false,
     });
     h.providedModules = state.provided;
