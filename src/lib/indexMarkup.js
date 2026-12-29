@@ -31,8 +31,18 @@ function neutralizeUntrustedScriptNonces(html = "") {
   );
 }
 
+// A script block (JSON-LD, the service worker loader) is left exactly as it
+// was built: inside it `\"` is an escape the JSON or JavaScript needs, and
+// taking it out leaves a title such as `The "Old Reliable"` as broken
+// structured data (haxtheweb/issues#3593). Only the markup around the
+// scripts has a stray `\"` put back to `"`.
+const MANAGED_HEAD_SCRIPT_BLOCK = /(<script\b[\s\S]*?<\/script\b[^>]*>)/gi;
+
 function sanitizeManagedHeadMarkup(markup = "") {
-  return String(markup || "").replace(/\\"/g, '"');
+  return String(markup || "")
+    .split(MANAGED_HEAD_SCRIPT_BLOCK)
+    .map((part, index) => (index % 2 === 1 ? part : part.replace(/\\"/g, '"')))
+    .join("");
 }
 
 function replaceManagedHeadMarkup(

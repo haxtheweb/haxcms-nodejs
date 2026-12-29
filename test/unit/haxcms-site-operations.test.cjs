@@ -1568,6 +1568,113 @@ test("getSiteMetadata renders prev/next links for a middle page", async () => {
   assert.ok(lastMetadata.indexOf('<link rel="prev"') !== -1);
 });
 
+test("getSiteMetadata takes prev, next and the front page from the outline, not the stored order (#3593)", async () => {
+  const JSONOutlineSchemaItem = require("../../src/lib/JSONOutlineSchemaItem.js");
+  const site = await HAXCMS.loadSite("unit-blog");
+  const original = site.manifest.items;
+  const page = (id, parent, order, extra = {}) =>
+    Object.assign(new JSONOutlineSchemaItem(), {
+      id,
+      parent,
+      order,
+      indent: parent ? 1 : 0,
+      title: id,
+      slug: parent ? parent + "/" + id : id,
+      location: "pages/" + id + "/index.html",
+      metadata: { ...extra },
+    });
+  try {
+    // stored the way a Kit stores them: a sub-page first, top-level pages
+    // and sub-pages mixed
+    site.manifest.items = [
+      page("kid-a", "journal", 0),
+      page("home", null, 0),
+      page("kid-b", "journal", 1),
+      page("talk", null, 1),
+      page("draft", null, 2, { published: false }),
+      page("journal", null, 3),
+      page("about", null, 4),
+    ];
+    const meta = async (id) =>
+      site.getSiteMetadata(
+        site.manifest.items.find((item) => item.id === id),
+        "https://unit.example",
+      );
+    const links = (html) => ({
+      prev: (/<link rel="prev" href="([^"]*)"/.exec(html) || [])[1],
+      next: (/<link rel="next" href="([^"]*)"/.exec(html) || [])[1],
+      type: (/property="og:type" content="([^"]*)"/.exec(html) || [])[1],
+    });
+    assert.deepEqual(links(await meta("home")), {
+      prev: undefined,
+      next: "talk",
+      type: "website",
+    });
+    // the unpublished page between them is skipped
+    assert.deepEqual(links(await meta("talk")), {
+      prev: "home",
+      next: "journal",
+      type: "article",
+    });
+    assert.deepEqual(links(await meta("journal")), {
+      prev: "talk",
+      next: "journal/kid-a",
+      type: "article",
+    });
+    // the page stored first is a sub-page, not the front page
+    assert.deepEqual(links(await meta("kid-a")), {
+      prev: "journal",
+      next: "journal/kid-b",
+      type: "article",
+    });
+    assert.deepEqual(links(await meta("kid-b")), {
+      prev: "journal/kid-a",
+      next: "about",
+      type: "article",
+    });
+    assert.deepEqual(links(await meta("about")), {
+      prev: "journal/kid-b",
+      next: undefined,
+      type: "article",
+    });
+    // a page visitors can't open names no neighbours
+    const draft = links(await meta("draft"));
+    assert.equal(draft.prev, undefined);
+    assert.equal(draft.next, undefined);
+  } finally {
+    site.manifest.items = original;
+  }
+});
+
+test("getSiteMetadata keeps JSON-LD valid when titles hold quotes (#3593)", async () => {
+  const { replaceManagedHeadMarkup } = require("../../src/lib/indexMarkup.js");
+  const site = await HAXCMS.loadSite("unit-blog");
+  const originalTitle = site.manifest.title;
+  const first = site.manifest.items[0];
+  const originalPageTitle = first.title;
+  try {
+    site.manifest.title = 'Rerun "quoted" & done';
+    first.title = 'The "Old Reliable" roast';
+    const metadata = await site.getSiteMetadata(first, "https://unit.example");
+    const html = replaceManagedHeadMarkup(
+      '<head><meta charset="utf-8"><title>x</title>\n<style>a{}</style></head>',
+      metadata,
+      "",
+    );
+    const found =
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
+    assert.ok(found, "JSON-LD is on the page");
+    const graph = JSON.parse(found[1])["@graph"];
+    assert.ok(
+      graph.some((node) => node.name === 'Rerun "quoted" & done'),
+      "the site title is in the structured data as typed",
+    );
+  } finally {
+    site.manifest.title = originalTitle;
+    first.title = originalPageTitle;
+  }
+});
+
 test("getSiteMetadata flags private sites with robots none and skips the canonical link when disabled", async () => {
   const site = await HAXCMS.loadSite("unit-website");
   site.manifest.metadata.site.settings.private = true;
