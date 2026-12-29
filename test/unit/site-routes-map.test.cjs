@@ -165,13 +165,12 @@ describe("SiteRoutesMap v1 entity CRUD wiring", () => {
     assert.equal(typeof SiteRoutesMap.get["v1/analytics"], "function");
   });
 
-  test("v1/views: list + detail + results sub-route registered under viewId param", () => {
-    assert.equal(typeof SiteRoutesMap.get["v1/views"], "function");
-    assert.equal(typeof SiteRoutesMap.get["v1/views/:viewId"], "function");
-    assert.equal(
-      typeof SiteRoutesMap.get["v1/views/:viewId/results"],
-      "function",
-    );
+  // saved views belong to the views plugin (haxtheweb/issues#2958)
+  test("core has no v1/views or v1/displays routes", () => {
+    const left = Object.values(SiteRoutesMap)
+      .flatMap((routes) => Object.keys(routes))
+      .filter((route) => /^v1\/(views|displays)(\/|$)/.test(route));
+    assert.deepEqual(left, []);
   });
 
   test("additional explicitly-wired routes are registered as functions", () => {
@@ -199,11 +198,6 @@ describe("SiteRoutesMap v1 entity CRUD wiring", () => {
     );
     assert.equal(
       typeof SiteRoutesMap.get["v1/items/:idOrSlug/export/:format"],
-      "function",
-    );
-    assert.equal(typeof SiteRoutesMap.get["v1/displays"], "function");
-    assert.equal(
-      typeof SiteRoutesMap.get["v1/displays/:viewId/results"],
       "function",
     );
   });

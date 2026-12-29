@@ -1,54 +1,56 @@
-const fs = require('fs');
-const path = require('path');
-const { HAXCMS } = require('../../lib/HAXCMS.js');
+const fs = require("fs");
+const path = require("path");
+const { HAXCMS } = require("../../lib/HAXCMS.js");
 const {
   getApiBasePath,
   getQueryValue,
   sendFormattedResponse,
   resolveSiteForRequest,
-} = require('./siteRouteUtils.js');
+} = require("./siteRouteUtils.js");
 function parseImportPath(value) {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return value;
   }
-  if (value && typeof value === 'object') {
-    if (typeof value.path === 'string' && value.path !== '') {
+  if (value && typeof value === "object") {
+    if (typeof value.path === "string" && value.path !== "") {
       return value.path;
     }
-    if (typeof value.import === 'string' && value.import !== '') {
+    if (typeof value.import === "string" && value.import !== "") {
       return value.import;
     }
   }
-  return '';
+  return "";
 }
 
-function parsePackageName(importPath = '') {
-  const cleanImport = String(importPath || '').trim();
-  if (cleanImport === '') {
-    return '';
+function parsePackageName(importPath = "") {
+  const cleanImport = String(importPath || "").trim();
+  if (cleanImport === "") {
+    return "";
   }
-  const parts = cleanImport.split('/').filter((part) => part !== '');
+  const parts = cleanImport.split("/").filter((part) => part !== "");
   if (parts.length === 0) {
-    return '';
+    return "";
   }
-  if (parts[0].indexOf('@') === 0 && parts.length > 1) {
+  if (parts[0].indexOf("@") === 0 && parts.length > 1) {
     return `${parts[0]}/${parts[1]}`;
   }
   return parts[0];
 }
 
-function normalizeTagName(value = '') {
-  return String(value || '').trim().toLowerCase();
+function normalizeTagName(value = "") {
+  return String(value || "")
+    .trim()
+    .toLowerCase();
 }
 
-function getWebcomponentImportPath(site, webcomponentName = '') {
+function getWebcomponentImportPath(site, webcomponentName = "") {
   const targetTag = normalizeTagName(webcomponentName);
-  if (targetTag === '') {
-    return '';
+  if (targetTag === "") {
+    return "";
   }
   const wcMap = HAXCMS.getWCRegistryJson(site);
-  if (!wcMap || typeof wcMap !== 'object') {
-    return '';
+  if (!wcMap || typeof wcMap !== "object") {
+    return "";
   }
   if (Object.prototype.hasOwnProperty.call(wcMap, targetTag)) {
     return parseImportPath(wcMap[targetTag]);
@@ -58,19 +60,25 @@ function getWebcomponentImportPath(site, webcomponentName = '') {
       return parseImportPath(wcMap[key]);
     }
   }
-  return '';
+  return "";
 }
 
 function getHaxPropertiesSearchRoots(site) {
   const rootCandidates = [];
   if (site && site.siteDirectory) {
-    rootCandidates.push(path.join(site.siteDirectory, 'build/es6/node_modules'));
-    rootCandidates.push(path.join(site.siteDirectory, 'node_modules'));
+    rootCandidates.push(
+      path.join(site.siteDirectory, "build/es6/node_modules"),
+    );
+    rootCandidates.push(path.join(site.siteDirectory, "node_modules"));
   }
-  rootCandidates.push(path.join(__dirname, '../../public/build/es6/node_modules'));
-  rootCandidates.push(path.join(__dirname, '../../../node_modules'));
-  rootCandidates.push(path.join(process.cwd(), 'src/public/build/es6/node_modules'));
-  rootCandidates.push(path.join(process.cwd(), 'node_modules'));
+  rootCandidates.push(
+    path.join(__dirname, "../../public/build/es6/node_modules"),
+  );
+  rootCandidates.push(path.join(__dirname, "../../../node_modules"));
+  rootCandidates.push(
+    path.join(process.cwd(), "src/public/build/es6/node_modules"),
+  );
+  rootCandidates.push(path.join(process.cwd(), "node_modules"));
   const roots = [];
   for (let i = 0; i < rootCandidates.length; i++) {
     const candidate = rootCandidates[i];
@@ -82,8 +90,7 @@ function getHaxPropertiesSearchRoots(site) {
         if (fs.lstatSync(candidate).isDirectory()) {
           roots.push(candidate);
         }
-      }
-      catch {
+      } catch {
         // intentionally ignored
       }
     }
@@ -91,9 +98,9 @@ function getHaxPropertiesSearchRoots(site) {
   return roots;
 }
 
-function getPathWithoutExtension(filePath = '') {
+function getPathWithoutExtension(filePath = "") {
   const extension = path.extname(filePath);
-  if (extension === '') {
+  if (extension === "") {
     return filePath;
   }
   return filePath.substring(0, filePath.length - extension.length);
@@ -108,17 +115,28 @@ function buildHaxPropertiesCandidatePaths(
   const packageName = parsePackageName(importPath);
   const importFilePath = path.join(searchRoot, importPath);
   const importDirectory = path.dirname(importFilePath);
-  const importBaseName = path.basename(importFilePath, path.extname(importFilePath));
+  const importBaseName = path.basename(
+    importFilePath,
+    path.extname(importFilePath),
+  );
   const importFilePathNoExt = getPathWithoutExtension(importFilePath);
-  const packageRoot = packageName ? path.join(searchRoot, packageName) : '';
+  const packageRoot = packageName ? path.join(searchRoot, packageName) : "";
   const tag = normalizeTagName(webcomponentName);
   candidates.push(`${importFilePathNoExt}.haxProperties.json`);
-  candidates.push(path.join(importDirectory, `${importBaseName}.haxProperties.json`));
-  candidates.push(path.join(importDirectory, 'lib', `${importBaseName}.haxProperties.json`));
-  if (packageRoot !== '') {
-    candidates.push(path.join(packageRoot, 'lib', `${importBaseName}.haxProperties.json`));
-    if (tag !== '') {
-      candidates.push(path.join(packageRoot, 'lib', `${tag}.haxProperties.json`));
+  candidates.push(
+    path.join(importDirectory, `${importBaseName}.haxProperties.json`),
+  );
+  candidates.push(
+    path.join(importDirectory, "lib", `${importBaseName}.haxProperties.json`),
+  );
+  if (packageRoot !== "") {
+    candidates.push(
+      path.join(packageRoot, "lib", `${importBaseName}.haxProperties.json`),
+    );
+    if (tag !== "") {
+      candidates.push(
+        path.join(packageRoot, "lib", `${tag}.haxProperties.json`),
+      );
       candidates.push(path.join(packageRoot, `${tag}.haxProperties.json`));
     }
   }
@@ -132,18 +150,17 @@ function buildHaxPropertiesCandidatePaths(
   return uniqueCandidates;
 }
 
-function readJsonFile(filePath = '') {
+function readJsonFile(filePath = "") {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  }
-  catch {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
     return null;
   }
 }
 
-function loadWebcomponentHaxProperties(site, webcomponentName = '') {
+function loadWebcomponentHaxProperties(site, webcomponentName = "") {
   const importPath = getWebcomponentImportPath(site, webcomponentName);
-  if (importPath === '') {
+  if (importPath === "") {
     return null;
   }
   const roots = getHaxPropertiesSearchRoots(site);
@@ -165,11 +182,10 @@ function loadWebcomponentHaxProperties(site, webcomponentName = '') {
           continue;
         }
         parsed = readJsonFile(candidatePath);
-      }
-      catch {
+      } catch {
         parsed = null;
       }
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         return parsed;
       }
     }
@@ -178,28 +194,41 @@ function loadWebcomponentHaxProperties(site, webcomponentName = '') {
 }
 
 function buildHaxSchemaFromProperties(webcomponentTag, haxProperties) {
-  if (!haxProperties || typeof haxProperties !== 'object' || Array.isArray(haxProperties)) {
+  if (
+    !haxProperties ||
+    typeof haxProperties !== "object" ||
+    Array.isArray(haxProperties)
+  ) {
     return {
       tag: webcomponentTag,
-      type: 'object',
+      type: "object",
       properties: {
-        api: { type: 'string' },
-        canScale: { type: 'boolean' },
-        canPosition: { type: 'boolean' },
-        canEditSource: { type: 'boolean' },
+        api: { type: "string" },
+        canScale: { type: "boolean" },
+        canPosition: { type: "boolean" },
+        canEditSource: { type: "boolean" },
       },
     };
   }
-  const api = Object.prototype.hasOwnProperty.call(haxProperties, 'api')
+  const api = Object.prototype.hasOwnProperty.call(haxProperties, "api")
     ? haxProperties.api
-    : '1';
-  const canScale = Object.prototype.hasOwnProperty.call(haxProperties, 'canScale')
+    : "1";
+  const canScale = Object.prototype.hasOwnProperty.call(
+    haxProperties,
+    "canScale",
+  )
     ? Boolean(haxProperties.canScale)
     : true;
-  const canPosition = Object.prototype.hasOwnProperty.call(haxProperties, 'canPosition')
+  const canPosition = Object.prototype.hasOwnProperty.call(
+    haxProperties,
+    "canPosition",
+  )
     ? Boolean(haxProperties.canPosition)
     : true;
-  const canEditSource = Object.prototype.hasOwnProperty.call(haxProperties, 'canEditSource')
+  const canEditSource = Object.prototype.hasOwnProperty.call(
+    haxProperties,
+    "canEditSource",
+  )
     ? Boolean(haxProperties.canEditSource)
     : true;
   return {
@@ -212,18 +241,22 @@ function buildHaxSchemaFromProperties(webcomponentTag, haxProperties) {
 }
 
 function buildHaxPropertiesSchema(webcomponentTag, haxProperties) {
-  if (!haxProperties || typeof haxProperties !== 'object' || Array.isArray(haxProperties)) {
+  if (
+    !haxProperties ||
+    typeof haxProperties !== "object" ||
+    Array.isArray(haxProperties)
+  ) {
     return {
       tag: webcomponentTag,
-      type: 'object',
+      type: "object",
       properties: {
-        gizmo: { type: 'object' },
+        gizmo: { type: "object" },
         settings: {
-          type: 'object',
+          type: "object",
           properties: {
-            configure: { type: 'array' },
-            advanced: { type: 'array' },
-            developer: { type: 'array' },
+            configure: { type: "array" },
+            advanced: { type: "array" },
+            developer: { type: "array" },
           },
         },
       },
@@ -236,11 +269,10 @@ function buildHaxPropertiesSchema(webcomponentTag, haxProperties) {
 }
 
 function buildSchemaDescriptors(
-  apiBasePath = '/x/api',
-  webcomponentName = '',
+  webcomponentName = "",
   webcomponentHaxProperties = null,
 ) {
-  const webcomponentTag = String(webcomponentName || '').trim() || '*';
+  const webcomponentTag = String(webcomponentName || "").trim() || "*";
   const haxPropertiesSchema = buildHaxPropertiesSchema(
     webcomponentTag,
     webcomponentHaxProperties,
@@ -251,209 +283,188 @@ function buildSchemaDescriptors(
   );
   return [
     {
-      id: 'json-outline-schema',
-      title: 'JSON Outline Schema',
-      version: '1.0.0',
-      kind: 'jsonOutlineSchema',
-      mediaType: 'application/json',
-      appliesTo: ['site', 'item', 'content'],
+      id: "json-outline-schema",
+      title: "JSON Outline Schema",
+      version: "1.0.0",
+      kind: "jsonOutlineSchema",
+      mediaType: "application/json",
+      appliesTo: ["site", "item", "content"],
       links: {
-        spec: 'https://github.com/haxtheweb/json-outline-schema',
+        spec: "https://github.com/haxtheweb/json-outline-schema",
       },
       schema: {
-        type: 'object',
-        required: ['id', 'title', 'items'],
+        type: "object",
+        required: ["id", "title", "items"],
         properties: {
-          id: { type: 'string' },
-          title: { type: 'string' },
-          description: { type: 'string' },
-          metadata: { type: 'object' },
-          items: { type: 'array', items: { type: 'object' } },
+          id: { type: "string" },
+          title: { type: "string" },
+          description: { type: "string" },
+          metadata: { type: "object" },
+          items: { type: "array", items: { type: "object" } },
         },
       },
     },
     {
-      id: 'json-outline-schema-item',
-      title: 'JSON Outline Schema Item',
-      version: '1.0.0',
-      kind: 'jsonOutlineSchemaItem',
-      mediaType: 'application/json',
-      appliesTo: ['item', 'content'],
+      id: "json-outline-schema-item",
+      title: "JSON Outline Schema Item",
+      version: "1.0.0",
+      kind: "jsonOutlineSchemaItem",
+      mediaType: "application/json",
+      appliesTo: ["item", "content"],
       links: {
-        spec: 'https://github.com/haxtheweb/json-outline-schema',
+        spec: "https://github.com/haxtheweb/json-outline-schema",
       },
       schema: {
-        type: 'object',
-        required: ['id', 'title', 'slug', 'location'],
+        type: "object",
+        required: ["id", "title", "slug", "location"],
         properties: {
-          id: { type: 'string' },
-          title: { type: 'string' },
-          slug: { type: 'string' },
-          location: { type: 'string' },
-          parent: { type: ['string', 'null'] },
-          indent: { type: 'number' },
-          order: { type: 'number' },
-          description: { type: 'string' },
-          metadata: { type: 'object' },
+          id: { type: "string" },
+          title: { type: "string" },
+          slug: { type: "string" },
+          location: { type: "string" },
+          parent: { type: ["string", "null"] },
+          indent: { type: "number" },
+          order: { type: "number" },
+          description: { type: "string" },
+          metadata: { type: "object" },
         },
       },
     },
     {
-      id: 'oer-schema',
-      title: 'OER Schema',
-      version: '0.3.4',
-      kind: 'oerSchema',
-      mediaType: 'application/json',
-      appliesTo: ['site', 'item', 'content'],
+      id: "oer-schema",
+      title: "OER Schema",
+      version: "0.3.4",
+      kind: "oerSchema",
+      mediaType: "application/json",
+      appliesTo: ["site", "item", "content"],
       links: {
-        spec: 'https://github.com/open-curriculum/oerschema',
+        spec: "https://github.com/open-curriculum/oerschema",
       },
       schema: {
-        type: 'object',
+        type: "object",
         properties: {
-          '@context': { type: ['string', 'object'] },
-          '@type': { type: 'string' },
-          name: { type: 'string' },
-          description: { type: 'string' },
-          uri: { type: 'string' },
-          sameAs: { type: 'string' },
-          forCourse: { type: ['string', 'object'] },
-          hasLearningObjective: { type: ['array', 'object'] },
+          "@context": { type: ["string", "object"] },
+          "@type": { type: "string" },
+          name: { type: "string" },
+          description: { type: "string" },
+          uri: { type: "string" },
+          sameAs: { type: "string" },
+          forCourse: { type: ["string", "object"] },
+          hasLearningObjective: { type: ["array", "object"] },
         },
         additionalProperties: true,
       },
     },
     {
-      id: 'hax-properties',
-      title: 'HAX Properties',
-      version: '1.0.0',
-      kind: 'haxProperties',
-      mediaType: 'application/json',
-      appliesTo: ['block', 'customElement'],
+      id: "hax-properties",
+      title: "HAX Properties",
+      version: "1.0.0",
+      kind: "haxProperties",
+      mediaType: "application/json",
+      appliesTo: ["block", "customElement"],
       links: {
-        spec: 'https://github.com/haxtheweb/hax-schema',
+        spec: "https://github.com/haxtheweb/hax-schema",
       },
       schema: haxPropertiesSchema,
     },
     {
-      id: 'hax-element-schema',
-      title: 'HAX Element Schema',
-      version: '1.0.0',
-      kind: 'haxElementSchema',
-      mediaType: 'application/json',
-      appliesTo: ['block', 'customElement'],
+      id: "hax-element-schema",
+      title: "HAX Element Schema",
+      version: "1.0.0",
+      kind: "haxElementSchema",
+      mediaType: "application/json",
+      appliesTo: ["block", "customElement"],
       links: {
-        spec: 'https://github.com/haxtheweb/hax-element-schema',
+        spec: "https://github.com/haxtheweb/hax-element-schema",
       },
       schema: {
         tag: webcomponentTag,
-        type: 'object',
+        type: "object",
         properties: {
-          tag: { type: 'string' },
-          properties: { type: 'array' },
-          slots: { type: 'array' },
+          tag: { type: "string" },
+          properties: { type: "array" },
+          slots: { type: "array" },
         },
       },
     },
     {
-      id: 'hax-schema',
-      title: 'HAX Schema',
-      version: '1.0.0',
-      kind: 'haxSchema',
-      mediaType: 'application/json',
-      appliesTo: ['block', 'customElement'],
+      id: "hax-schema",
+      title: "HAX Schema",
+      version: "1.0.0",
+      kind: "haxSchema",
+      mediaType: "application/json",
+      appliesTo: ["block", "customElement"],
       links: {
-        spec: 'https://github.com/haxtheweb/hax-schema',
+        spec: "https://github.com/haxtheweb/hax-schema",
       },
       schema: haxSchema,
     },
     {
-      id: 'app-store-schema',
-      title: 'HAX App Store Schema',
-      version: '1.0.0',
-      kind: 'appStoreSchema',
-      mediaType: 'application/json',
-      appliesTo: ['customElement', 'block'],
+      id: "app-store-schema",
+      title: "HAX App Store Schema",
+      version: "1.0.0",
+      kind: "appStoreSchema",
+      mediaType: "application/json",
+      appliesTo: ["customElement", "block"],
       links: {
-        spec: 'https://github.com/haxtheweb/appstore-spec',
+        spec: "https://github.com/haxtheweb/appstore-spec",
       },
       schema: {
-        type: 'object',
+        type: "object",
         properties: {
-          details: { type: 'object' },
-          connection: { type: 'object' },
+          details: { type: "object" },
+          connection: { type: "object" },
         },
       },
     },
     {
-      id: 'view-display-schema',
-      title: 'View/Display Schema',
-      version: '1.0.0',
-      kind: 'viewSchema',
-      mediaType: 'application/json',
-      appliesTo: ['view'],
+      id: "xapi-statement-schema",
+      title: "xAPI Statement",
+      version: "1.0.3",
+      kind: "xapi",
+      mediaType: "application/xapi+json",
+      appliesTo: ["analytics"],
       links: {
-        views: `${apiBasePath}/v1/views`,
+        spec: "https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Data.md#statement",
       },
       schema: {
-        type: 'object',
+        type: "object",
+        required: ["actor", "verb", "object"],
         properties: {
-          id: { type: 'string' },
-          title: { type: 'string' },
-          description: { type: 'string' },
-          query: { type: 'object' },
-          display: { type: 'object' },
-        },
-      },
-    },
-    {
-      id: 'xapi-statement-schema',
-      title: 'xAPI Statement',
-      version: '1.0.3',
-      kind: 'xapi',
-      mediaType: 'application/xapi+json',
-      appliesTo: ['analytics'],
-      links: {
-        spec: 'https://github.com/adlnet/xAPI-Spec/blob/master/xAPI-Data.md#statement',
-      },
-      schema: {
-        type: 'object',
-        required: ['actor', 'verb', 'object'],
-        properties: {
-          id: { type: 'string' },
-          actor: { type: 'object' },
-          verb: { type: 'object' },
-          object: { type: 'object' },
-          result: { type: 'object' },
-          context: { type: 'object' },
-          timestamp: { type: 'string' },
+          id: { type: "string" },
+          actor: { type: "object" },
+          verb: { type: "object" },
+          object: { type: "object" },
+          result: { type: "object" },
+          context: { type: "object" },
+          timestamp: { type: "string" },
         },
         additionalProperties: true,
       },
     },
     {
-      id: 'query-contract-schema',
-      title: 'Site API Query Contract',
-      version: '1.0.0',
-      kind: 'queryContract',
-      mediaType: 'application/json',
-      appliesTo: ['items', 'content', 'files', 'search', 'reports', 'views'],
+      id: "query-contract-schema",
+      title: "Site API Query Contract",
+      version: "1.0.0",
+      kind: "queryContract",
+      mediaType: "application/json",
+      appliesTo: ["items", "content", "files", "search", "reports"],
       schema: {
-        type: 'object',
+        type: "object",
         properties: {
-          'filter.*': { type: 'object' },
-          'page.limit': { type: 'number' },
-          'page.offset': { type: 'number' },
-          sort: { type: 'string' },
-          fields: { type: 'string' },
-          include: { type: 'string' },
+          "filter.*": { type: "object" },
+          "page.limit": { type: "number" },
+          "page.offset": { type: "number" },
+          sort: { type: "string" },
+          fields: { type: "string" },
+          include: { type: "string" },
           format: {
-            type: 'string',
-            enum: ['json', 'md', 'yaml', 'xml', 'html', 'xapi'],
+            type: "string",
+            enum: ["json", "md", "yaml", "xml", "html", "xapi"],
           },
           mode: {
-            type: 'string',
-            enum: ['bundle', 'concat'],
+            type: "string",
+            enum: ["bundle", "concat"],
           },
         },
       },
@@ -467,30 +478,29 @@ async function schemas(req, res) {
     return res.status(404).json({
       status: 404,
       data: {
-        message: 'Unable to resolve site context for /x/api/v1/schemas',
+        message: "Unable to resolve site context for /x/api/v1/schemas",
       },
     });
   }
   const apiBasePath = getApiBasePath(req);
-  const filterKind = String(getQueryValue(req, 'filter.kind', '') || '').trim();
+  const filterKind = String(getQueryValue(req, "filter.kind", "") || "").trim();
   const filterWebcomponentName = String(
-    getQueryValue(req, 'filter.webcomponentName', '') || '',
+    getQueryValue(req, "filter.webcomponentName", "") || "",
   ).trim();
   let webcomponentHaxProperties = null;
-  if (filterWebcomponentName !== '') {
+  if (filterWebcomponentName !== "") {
     webcomponentHaxProperties = loadWebcomponentHaxProperties(
       site,
       filterWebcomponentName,
     );
   }
   let schemasList = buildSchemaDescriptors(
-    apiBasePath,
     filterWebcomponentName,
     webcomponentHaxProperties,
   );
-  if (filterKind !== '') {
+  if (filterKind !== "") {
     schemasList = schemasList.filter(
-      (schema) => String(schema.kind || '') === filterKind,
+      (schema) => String(schema.kind || "") === filterKind,
     );
   }
   return sendFormattedResponse(
@@ -505,8 +515,8 @@ async function schemas(req, res) {
       },
     },
     {
-      allowedFormats: ['json'],
-      defaultFormat: 'json',
+      allowedFormats: ["json"],
+      defaultFormat: "json",
     },
   );
 }
