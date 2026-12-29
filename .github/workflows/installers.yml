@@ -3,7 +3,8 @@ name: installers
 # Runs the Ubuntu installer in a clean container of each supported release,
 # with each supported Node.js line, then starts the installed server the way
 # its systemd unit does and checks that it answers. Containers have no
-# systemd, so the unit itself is checked for what it must hold.
+# systemd, so the "service" job runs the installer on a real virtual machine
+# of each release and lets systemd start, restart and enable the service.
 on:
   pull_request:
     paths:
@@ -77,3 +78,66 @@ jobs:
           [ -z "$(find /opt/haxcms-nodejs -newer /etc/systemd/system/haxcms-nodejs.service -print -quit)" ]
       - name: Running it again keeps the settings and still installs
         run: bash "scripts/install/ubuntu$UBUNTU.sh" --node "$NODE" --no-start
+
+  service:
+    name: "systemd service, Ubuntu ${{ matrix.ubuntu }}"
+    runs-on: "ubuntu-${{ matrix.ubuntu }}"
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the check for "the service answers"
+        run: |
+          cat > /tmp/answers.sh <<'CHECK'
+          #!/bin/bash
+          # answers.sh <port>: waits up to a minute for GET / to answer 200
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$1/" || true)"
+            [ "$code" = "200" ] && { echo "GET / on port $1 answered 200"; exit 0; }
+            sleep 2
+          done
+          echo "GET / on port $1 answered $code"
+          exit 1
+          CHECK
+      - name: Run the installer the way the README says
+        run: sudo bash scripts/install/haxcms-nodejs-install.sh
+      - name: systemd started the service, as its own user, and it answers
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash /tmp/answers.sh 3000
+          systemctl is-active haxcms-nodejs
+          [ "$(ps -o user= -p "$(systemctl show -p MainPID --value haxcms-nodejs)" | tr -d ' ')" = "haxcms" ]
+      - name: It starts again at boot
+        run: systemctl is-enabled haxcms-nodejs
+      - name: The first sign-in password is where the installer says
+        run: sudo test -s /var/lib/haxcms-nodejs/.haxcmsconfig/.initial-admin-password
+      - name: systemd brings it back after a crash
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(systemctl show -p MainPID --value haxcms-nodejs)"
+          sudo kill -9 "$before"
+          sleep 5
+          bash /tmp/answers.sh 3000
+          [ "$(systemctl show -p MainPID --value haxcms-nodejs)" != "$before" ]
+      - name: A changed port is kept when the installer runs again
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sed -i 's/^PORT=.*/PORT=3100/' /etc/haxcms-nodejs.env
+          sudo bash "scripts/install/ubuntu$UBUNTU.sh"
+          bash /tmp/answers.sh 3100
+      - name: Service log
+        if: failure()
+        run: |
+          systemctl status haxcms-nodejs --no-pager || true
+          sudo journalctl -u haxcms-nodejs --no-pager -n 100 | grep -vi password || true
