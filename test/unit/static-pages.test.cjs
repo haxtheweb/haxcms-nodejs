@@ -3237,3 +3237,43 @@ test("a redirect never lands on a page or site file, and never names a page visi
     ["about", "About", "about.md", "pages/old"],
   );
 });
+
+// what a visitor's browser does on a host with only the files: follow the
+// refresh in the page at the old address, by either name a host gives it
+for (const [place, domain, base] of [
+  ["a vanity domain", "https://vanity.example.edu", "/"],
+  ["a sub-folder", "https://org.github.io/static-site", "/static-site/"],
+  ["a domain that isn't known", "", "/"],
+  ["a sub-folder that isn't known", "", "/any/where/"],
+]) {
+  test(`on ${place}, an old address leads to a page that is there`, async (t) => {
+    withRedirects(t, [
+      { from: "who/we-were", item: "item-about", source: "auto" },
+      { from: "2019/team.html", item: "item-team", source: "import" },
+    ]);
+    const saved = site.manifest.metadata.site.domain;
+    site.manifest.metadata.site.domain = domain;
+    t.after(() => {
+      site.manifest.metadata.site.domain = saved;
+    });
+    const files = new Map(
+      (await renderStaticPages(site)).map((p) => [base + p.path, p.html]),
+    );
+    for (const [address, file, page] of [
+      ["who/we-were/", "who/we-were/index.html", "about"],
+      ["who/we-were", "who/we-were.html", "about"],
+      ["2019/team.html", "2019/team.html", "about/team"],
+    ]) {
+      const html = files.get(base + file);
+      const [, to] = /http-equiv="refresh" content="0; url=([^"]+)"/.exec(html);
+      const target = new URL(to, "https://a.test" + base + address).pathname;
+      assert.equal(target, base + page, address);
+      assert.ok(files.has(target + "/index.html"), target);
+      assert.ok(html.includes(`<a href="${to}">`), "without a refresh too");
+    }
+    if (domain !== "") {
+      const rules = files.get(base + "_redirects").split("\n");
+      assert.ok(rules.includes(`${base}who/we-were ${base}about 301!`));
+    }
+  });
+}

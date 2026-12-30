@@ -20,6 +20,7 @@ const os = require("os");
 const path = require("path");
 const axios = require("axios");
 const { installDayFeed } = require("../_helpers/day-feed-plugin.cjs");
+const { pathProxy } = require("../_helpers/path-proxy.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const APP_ENTRY_PATH = path.join(REPO_ROOT, "src", "app.js");
@@ -680,6 +681,12 @@ test("an old page address answers with a redirect, on a site served on its own",
   assert.equal(res.headers.get("cache-control"), "no-cache");
   assert.equal(res.headers.get("location"), "./who/we-are?a=1");
   assert.equal((await fetch(baseUrl + "/about")).status, 200);
+  // the same site as a folder of a larger website
+  const folder = await pathProxy(baseUrl + "/", "/departments/art/");
+  t.after(() => folder.close());
+  const inFolder = await fetch(folder.url + "about?a=1");
+  assert.equal(inFolder.url, folder.url + "who/we-are?a=1");
+  assert.equal(inFolder.status, 200);
 });
 
 test("a half-written site.json keeps serving the last good copy, then recovers", async (t) => {
