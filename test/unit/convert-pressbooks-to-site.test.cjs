@@ -273,6 +273,8 @@ test("a discovered book converts to ordered items with nested chapters and metad
   // front matter: top level, order 0, rendered content
   assert.equal(items[0].title, "Introduction");
   assert.equal(items[0].slug, "introduction");
+  assert.deepEqual(items[0].oldAddresses, ["front-matter/introduction"]);
+  assert.deepEqual(items[2].oldAddresses, ["chapter/chapter-one"]);
   assert.equal(items[0].order, 0);
   assert.equal(items[0].indent, 0);
   assert.equal(items[0].parent, null);
@@ -284,6 +286,7 @@ test("a discovered book converts to ordered items with nested chapters and metad
   // part: top level, order 1, raw content preferred when rendered is absent
   assert.equal(items[1].title, "Part One");
   assert.equal(items[1].slug, "part-one");
+  assert.deepEqual(items[1].oldAddresses, ["part/part-one"]);
   assert.equal(items[1].order, 1);
   assert.equal(items[1].contents, "<p>Part one raw overview</p>");
   assert.equal(items[1].metadata.sourceType, "part");

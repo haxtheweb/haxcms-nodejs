@@ -600,6 +600,10 @@ describe("convertVitepressToSite — #2923", () => {
       topics.metadata.vitepress.workTitle,
       "DMD 100: Digital Multimedia Design Foundations",
     );
+    assert.deepEqual(topics.oldAddresses, [
+      "lessons/lesson-1/topics.html",
+      "lessons/lesson-1/topics",
+    ]);
     assert.equal(
       topics.metadata.source,
       "https://dmd-program.github.io/dmd-100-book/lessons/lesson-1/topics",

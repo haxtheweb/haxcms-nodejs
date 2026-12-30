@@ -455,6 +455,7 @@ describe("convertQuartoToSite - #2189", () => {
     assert.equal(setup.metadata.quarto.path, "setup.qmd");
     assert.equal(setup.metadata.quarto.author, "Ada Example");
     assert.equal(setup.metadata.quarto.workTitle, "Hands-On Widgets");
+    assert.deepEqual(setup.oldAddresses, ["setup.html", "setup"]);
     assert.equal(
       setup.metadata.source,
       "https://example.org/widgets/setup.html",

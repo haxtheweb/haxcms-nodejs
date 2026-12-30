@@ -17,6 +17,9 @@
 // - a page always wins over a redirect at its address;
 // - a move is recorded after site.json is written, and a failure to record it
 //   is logged, never the save's failure;
+// - an imported page's old addresses are kept once, when the site is made, on a
+//   private site too: they were public where the page came from. The import
+//   names paths only, never where they lead;
 // - a private site records no moves: its addresses are not for visitors, and
 //   this file is public. What it holds already stays;
 // - a redirect to a page that is unpublished or gone answers exactly as no
@@ -223,6 +226,98 @@ function withinLimits(redirects) {
 }
 
 /**
+ * What pages brought in from another website leave: a redirect at each address
+ * they had there. Every page's first address goes ahead of any second one.
+ * @param {Array} items the new site's pages
+ * @param {Array<{item: string, addresses: string[]}>} pages the addresses each
+ *   had, from the root of the website it came from
+ * @returns {Array} a list that can be stored
+ */
+function imported(items, pages) {
+  const slugs = new Set(items.map(slugOf));
+  const published = new Set(
+    items.filter(isPublished).map((item) => String(item.id)),
+  );
+  const seen = new Set();
+  const left = pages
+    .filter(({ item, addresses }) => {
+      return (
+        isText(item) &&
+        item.length <= 128 &&
+        published.has(item) &&
+        Array.isArray(addresses)
+      );
+    })
+    .map(({ item, addresses }) => ({
+      item,
+      paths: addresses
+        .map(normalizePath)
+        .filter((path) => path !== null && !slugs.has(path)),
+    }));
+  const list = [];
+  let size = 0;
+  const rounds = left.reduce((most, p) => Math.max(most, p.paths.length), 0);
+  for (let round = 0; round < rounds; round++) {
+    for (const { item, paths } of left) {
+      const from = paths[round];
+      if (from === undefined || seen.has(from)) {
+        continue;
+      }
+      size += Buffer.byteLength(from + item) + ENTRY_BYTES;
+      if (list.length === MAX_ENTRIES || size > MAX_BYTES) {
+        return list;
+      }
+      seen.add(from);
+      list.push({ from, item, source: "import" });
+    }
+  }
+  return list;
+}
+
+/**
+ * A HAX site that is imported brings the old addresses its pages have.
+ * @param {Array} items its pages, as an import answers them
+ * @param {Object|null} doc its redirects file
+ */
+function carry(items, doc) {
+  const pages = new Map();
+  for (const item of items) {
+    if (isObject(item)) {
+      // only what its redirects say
+      delete item.oldAddresses;
+      pages.set(String(item.id), item);
+    }
+  }
+  for (const entry of entriesOf(doc)) {
+    const page = entry.item === undefined ? null : pages.get(entry.item);
+    if (page) {
+      page.oldAddresses = [...(page.oldAddresses ?? []), entry.from];
+    }
+  }
+}
+
+/**
+ * Keep the addresses imported pages had. Never throws: the site is made, and
+ * redirects that could not be kept must not fail that.
+ * @param {Object} site a site that was just made
+ * @param {Array} pages as imported
+ */
+async function rememberImported(site, pages) {
+  try {
+    const list = imported(site.manifest.items, pages);
+    if (list.length > 0) {
+      await save(site, list);
+    }
+  } catch (e) {
+    coreLog.writeFailed(
+      "keeping the old addresses of imported pages in",
+      join(String(site.siteDirectory), "_config/settings/redirects.json"),
+      e,
+    );
+  }
+}
+
+/**
  * The list after pages moved: each page that was published and has another
  * address now leaves a redirect at its old one.
  * @param {Array} redirects from redirectsOf
@@ -361,6 +456,9 @@ module.exports = {
   save,
   redirectsOf,
   resolve,
+  imported,
+  carry,
+  rememberImported,
   recordMoves,
   remember,
   locationFor,

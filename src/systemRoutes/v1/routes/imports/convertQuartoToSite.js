@@ -1,3 +1,4 @@
+const { builtPageAddresses, keepOldAddresses } = require("./oldAddresses.js");
 const MarkdownIt = require("markdown-it");
 const markdownItFootnote = require("markdown-it-footnote");
 const { loadYamlSafely } = require("../../../../lib/safeYaml.js");
@@ -938,6 +939,7 @@ async function importSite(source) {
     if (sourceUrl) {
       item.metadata.source = sourceUrl;
     }
+    keepOldAddresses(item, builtPageAddresses(node.relative));
     items.push(item);
     node.item = item;
     if (node.path) {

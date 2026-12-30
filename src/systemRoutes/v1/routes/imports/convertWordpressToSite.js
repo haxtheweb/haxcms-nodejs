@@ -1,3 +1,4 @@
+const { keepOldAddresses, pathOnSite } = require("./oldAddresses.js");
 const { parse } = require("node-html-parser");
 const JSONOutlineSchemaItem = require("../../../../lib/JSONOutlineSchemaItem.js");
 const { HAXCMS } = require("../../../../lib/HAXCMS.js");
@@ -714,6 +715,9 @@ async function wordpressPagesAdapter(context) {
           },
         },
       };
+      keepOldAddresses(item, [
+        pathOnSite(page.link ? page.link : "", context.base),
+      ]);
       items.push(item);
       wpToJosMap[wpId] = item;
       await walkTree(wpId, item.id, depth + 1);

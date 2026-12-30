@@ -20,6 +20,7 @@ const fetchJsonOk = (doc) =>
   doc !== null && typeof doc === "object" && !Array.isArray(doc);
 
 const BOILERPLATE_CUSTOM_ES6 = "// custom comment script here";
+const siteRedirects = require("../../../../lib/siteRedirects.js");
 const { safeFetch } = require("../../../../lib/safeFetch.js");
 // files are staged locally so createSite can ingest them as file entities
 const {
@@ -291,6 +292,13 @@ async function convertHaxcmsToSite(req, res) {
     }
     config = { themeSettings: { [element]: doc } };
   }
+
+  // old addresses the site published redirects for (haxtheweb/issues#3580); a
+  // live HAXcms server doesn't serve the file, so there are none from there
+  siteRedirects.carry(
+    site.items,
+    await fetchJson(`${base}/_config/settings/redirects.json`),
+  );
 
   const metadata =
     site.metadata && typeof site.metadata === "object" ? site.metadata : {};

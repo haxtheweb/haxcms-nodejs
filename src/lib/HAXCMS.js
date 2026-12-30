@@ -892,6 +892,11 @@ class HAXCMSSite {
                   : null,
                 // a Kit's pages can start with their description
                 description: build.items[i]["description"],
+                // where visitors found an imported page before
+                oldAddresses:
+                  build.structure === "import"
+                    ? build.items[i]["oldAddresses"]
+                    : undefined,
               });
             }
           }
@@ -2217,6 +2222,7 @@ class HAXCMSSite {
    */
   async addPagesFromSchema(pageSchema) {
     const bulk = { createdFolders: [] };
+    const brought = [];
     let added = 0;
     try {
       for (let i = 0; i < pageSchema.length; i++) {
@@ -2233,6 +2239,12 @@ class HAXCMSSite {
             pageSchema[i]["metadata"],
             bulk,
           );
+          if (addedPage && pageSchema[i]["oldAddresses"]) {
+            brought.push({
+              item: String(addedPage.id),
+              addresses: pageSchema[i]["oldAddresses"],
+            });
+          }
           // a starting page's description, as plain text (the same rule as
           // the setDescription page operation); haxcms-php does the same
           const description = pageSchema[i]["description"];
@@ -2278,6 +2290,10 @@ class HAXCMSSite {
     }
     if (added > 0) {
       await this.finishBulkAddPages(bulk);
+    }
+    // the old addresses keep working (haxtheweb/issues#3580)
+    if (brought.length > 0) {
+      await siteRedirects.rememberImported(this, brought);
     }
   }
   /**

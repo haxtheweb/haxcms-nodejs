@@ -1,3 +1,4 @@
+const { builtPageAddresses, keepOldAddresses } = require("./oldAddresses.js");
 const { parse } = require("node-html-parser");
 const MarkdownIt = require("markdown-it");
 const JSONOutlineSchema = require("../../../../lib/JSONOutlineSchema.js");
@@ -175,6 +176,10 @@ async function listToJOS(site, md, sourceLink, name, downloads, fileMap) {
         item.indent = 0;
         item.slug = a.getAttribute("href");
         item.location = `content/${a.getAttribute("href")}`;
+        keepOldAddresses(
+          item,
+          builtPageAddresses(a.getAttribute("href"), true),
+        );
         let mdContent = await safeFetch(
           sourceLink.replace("SUMMARY.md", a.getAttribute("href")),
         ).then((d) => (d.ok ? d.text() : ""));
@@ -238,6 +243,10 @@ async function recurseToJOS(
         item.indent = depth;
         item.slug = a.getAttribute("href");
         item.location = `content/${a.getAttribute("href")}`;
+        keepOldAddresses(
+          item,
+          builtPageAddresses(a.getAttribute("href"), true),
+        );
         let mdContent = await safeFetch(
           sourceLink.replace("SUMMARY.md", a.getAttribute("href")),
         ).then((d) => (d.ok ? d.text() : ""));

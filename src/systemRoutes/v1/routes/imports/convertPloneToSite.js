@@ -1,3 +1,4 @@
+const { keepOldAddresses } = require("./oldAddresses.js");
 const { HAXCMS } = require("../../../../lib/HAXCMS.js");
 const JSONOutlineSchemaItem = require("../../../../lib/JSONOutlineSchemaItem.js");
 const { safeFetch } = require("../../../../lib/safeFetch.js");
@@ -671,6 +672,7 @@ function recordsToJOSItems(records, configuredParent) {
       item.description = record.description;
       item.contents = record.contents;
       item.metadata = record.metadata;
+      keepOldAddresses(item, [record.relativePath]);
       items.push(item);
       walk(record.relativePath, item.id, depth + 1);
     }

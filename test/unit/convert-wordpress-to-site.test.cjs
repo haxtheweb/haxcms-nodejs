@@ -293,6 +293,11 @@ test("pages build a menu-ordered tree with trashed pages filtered and tokens str
   // menu-items order gutenberg before home
   assert.equal(items[0].title, "Gutenberg Page");
   assert.equal(items[0].slug, "gutenberg");
+  // where visitors found it before (haxtheweb/issues#3580); the home page needs none
+  assert.deepEqual(
+    items.map((i) => i.oldAddresses),
+    [["gutenberg"], undefined, ["about"]],
+  );
   assert.equal(items[0].order, 0);
   assert.equal(items[0].indent, 0);
   assert.equal(items[0].parent, null);

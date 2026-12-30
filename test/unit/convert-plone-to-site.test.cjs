@@ -307,6 +307,7 @@ test("search results convert into a nested item tree with binary file staging", 
   const folder = items[0];
   assert.equal(folder.title, "My Folder");
   assert.equal(folder.slug, "folder");
+  assert.deepEqual(folder.oldAddresses, ["folder"]);
   assert.equal(folder.order, 0);
   assert.equal(folder.indent, 0);
   assert.equal(folder.parent, null);

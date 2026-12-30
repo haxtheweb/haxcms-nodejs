@@ -186,6 +186,7 @@ test("converts a nested SUMMARY.md into items with correct title/parent/indent/o
   assert.equal(chapter1.indent, 0);
   assert.equal(chapter1.slug, "chapter1.md");
   assert.equal(chapter1.location, "content/chapter1.md");
+  assert.deepEqual(chapter1.oldAddresses, ["chapter1", "chapter1.html"]);
   // chapter1 markdown references /assets/image.png (leading slash); the rewrite
   // must catch the leading-slash form and point it at files/assets/image.png so
   // the on-disk file location matches the page reference. Check the src="..." form

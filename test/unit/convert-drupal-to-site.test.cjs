@@ -908,6 +908,7 @@ test("menu link forest builds the outline with files, media, and additional page
   assert.equal(home.parent, null);
   assert.equal(home.metadata.sourceType, "drupal-node");
   assert.equal(home.metadata.source, "https://drupal.example.com/node/8");
+  assert.deepEqual(home.oldAddresses, ["home", "node/8"]);
   assert.equal(home.metadata.published, true);
   assert.equal(home.metadata.drupal.nid, 8);
   assert.equal(home.metadata.drupal.uuid, "page-8-uuid");
