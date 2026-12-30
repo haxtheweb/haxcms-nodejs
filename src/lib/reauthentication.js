@@ -1,7 +1,8 @@
 // A fresh sign-in check for sensitive actions (haxtheweb/issues#3505).
 //
-// Someone already signed in proves again that it is them (today: their
-// password) and gets a nonce for ONE named action, a scope such as
+// Someone already signed in proves again that it is them (their password, a
+// passkey once they have one, or having just signed in with a one-time link)
+// and gets a nonce for ONE named action, a scope such as
 // `custom-code.save`. The protected route asks for that nonce in the
 // X-HAXCMS-Reauthentication header and refuses without it.
 //
@@ -21,6 +22,9 @@
 //     shortcuts other routes accept are not accepted here: nobody typed a
 //     password there, so there is nothing to check again.
 //   - Wrong passwords count against the same limit as sign-in.
+//   - Once an account has a passkey, its password is not proof any more.
+//   - A session that started with a one-time sign-in link needs no other
+//     proof for its first 15 minutes. That is the way back in.
 //   - HAXiam deployments have no such check: identity is handled upstream.
 //
 // Parity: haxcms-php keeps the same rules in HAXCMSReauthentication.
@@ -35,6 +39,11 @@ const { writeFileAtomic } = require("./ConfigStorage.js");
 const { isHaxiamDeployment } = require("./magicLinks.js");
 
 const NONCE_TTL_SECONDS = 60;
+// a passkey prompt waits for a person, so its challenge lasts longer
+const CHALLENGE_TTL_SECONDS = 300;
+const CHALLENGE_PREFIX = "webauthn.";
+// how long after a one-time sign-in link that session needs no other proof
+const RECOVERY_SECONDS = 15 * 60;
 const HEADER = "x-haxcms-reauthentication";
 const PURPOSE = "haxcms-reauthentication-v1";
 const MAX_PASSWORD_BYTES = 1024;
@@ -50,7 +59,9 @@ const LOCK_STALE_MS = 10000;
 function isScope(scope) {
   return (
     typeof scope === "string" &&
-    scope.length <= MAX_SCOPE_LENGTH &&
+    // a challenge names the scope it is for after its own prefix
+    scope.length <=
+      MAX_SCOPE_LENGTH + (scope.startsWith(CHALLENGE_PREFIX) ? 32 : 0) &&
     SCOPE_PATTERN.test(scope)
   );
 }
@@ -142,6 +153,17 @@ function macFor(haxcms, id, issuedAt, scope, user) {
     .digest("base64url");
 }
 
+/** Scopes a client may name; challenges are only ever made here. */
+function isClientScope(scope) {
+  return isScope(scope) && !scope.startsWith(CHALLENGE_PREFIX);
+}
+
+function ttlFor(scope) {
+  return scope.startsWith(CHALLENGE_PREFIX)
+    ? CHALLENGE_TTL_SECONDS
+    : NONCE_TTL_SECONDS;
+}
+
 function nowInSeconds(now) {
   return Math.floor((typeof now === "number" ? now : Date.now()) / 1000);
 }
@@ -166,34 +188,32 @@ function issue(haxcms, user, scope, now) {
       ".",
     ),
     scope: scope,
-    expiresAt: (issuedAt + NONCE_TTL_SECONDS) * 1000,
-    expiresInSeconds: NONCE_TTL_SECONDS,
+    expiresAt: (issuedAt + ttlFor(scope)) * 1000,
+    expiresInSeconds: ttlFor(scope),
   };
 }
 
-function loadUsed(haxcms) {
+function loadStore(haxcms) {
   const storePath = getStorePath(haxcms);
   if (!fs.existsSync(storePath)) {
-    return {};
+    return { used: {}, recovery: {} };
   }
   // an unreadable store throws: the caller refuses the nonce, which fails closed
   const parsed = JSON.parse(fs.readFileSync(storePath, { encoding: "utf8" }));
-  if (
-    !parsed ||
-    typeof parsed !== "object" ||
-    !parsed.used ||
-    typeof parsed.used !== "object" ||
-    Array.isArray(parsed.used)
-  ) {
+  const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!isMap(parsed) || !isMap(parsed.used)) {
     throw new Error("The reauthentication store is unreadable");
   }
-  return parsed.used;
+  return {
+    used: parsed.used,
+    recovery: isMap(parsed.recovery) ? parsed.recovery : {},
+  };
 }
 
-function saveUsed(haxcms, used) {
+function saveStore(haxcms, store) {
   writeFileAtomic(
     getStorePath(haxcms),
-    JSON.stringify({ used: used }, null, 2),
+    JSON.stringify({ used: store.used, recovery: store.recovery }, null, 2),
     0o600,
     0o700,
   );
@@ -291,7 +311,7 @@ function consume(haxcms, user, scope, nonce, now) {
   const issuedAt = Number(parts[2]);
   const seconds = nowInSeconds(now);
   const age = seconds - issuedAt;
-  if (age < 0 || age >= NONCE_TTL_SECONDS) {
+  if (age < 0 || age >= ttlFor(scope)) {
     return false;
   }
   if (
@@ -304,7 +324,8 @@ function consume(haxcms, user, scope, nonce, now) {
   }
   try {
     return withStoreLock(haxcms, function () {
-      const used = loadUsed(haxcms);
+      const store = loadStore(haxcms);
+      const used = store.used;
       // a Map, so an id is only ever a key and never a property name
       const kept = new Map();
       Object.entries(used).forEach(function (entry) {
@@ -319,8 +340,11 @@ function consume(haxcms, user, scope, nonce, now) {
       if (kept.has(id)) {
         return false;
       }
-      kept.set(id, issuedAt + NONCE_TTL_SECONDS);
-      saveUsed(haxcms, Object.fromEntries(kept));
+      kept.set(id, issuedAt + ttlFor(scope));
+      saveStore(haxcms, {
+        used: Object.fromEntries(kept),
+        recovery: store.recovery,
+      });
       return true;
     });
   } catch {
@@ -342,7 +366,8 @@ function presented(req) {
  */
 function check(haxcms, req, scope, now) {
   const user = bearerUser(haxcms, req);
-  if (user === "") {
+  // a passkey challenge is not a nonce: it is never accepted in the header
+  if (user === "" || !isClientScope(scope)) {
     return false;
   }
   return consume(haxcms, user, scope, presented(req), now);
@@ -360,7 +385,82 @@ function requiredResponse(scope) {
   };
 }
 
+// only a hash of the session is kept, as the refresh store keeps its ids
+function sessionKey(family) {
+  return crypto.createHash("sha256").update(String(family)).digest("hex");
+}
+
+/**
+ * Security (SEC-REAUTH): remember that this session started with a one-time
+ * sign-in link. For a while it needs no other proof, which is how someone
+ * gets back in without their password or away from their passkey: whoever can
+ * make or receive a link already controls the server or the account's inbox.
+ * @param {string} refreshToken the token the link's sign-in was given
+ * @param {number} [until] seconds; carries what is left over to a new session
+ */
+function startRecovery(haxcms, refreshToken, now, until) {
+  const decoded = haxcms.decodeRefreshToken(refreshToken);
+  if (!isAvailable(haxcms) || !decoded || !decoded.family || !decoded.user) {
+    return;
+  }
+  const seconds = nowInSeconds(now);
+  try {
+    withStoreLock(haxcms, function () {
+      const store = loadStore(haxcms);
+      const recovery = new Map();
+      Object.entries(store.recovery).forEach(function (entry) {
+        if (Number.isSafeInteger(entry[1]) && entry[1] > seconds) {
+          recovery.set(entry[0], entry[1]);
+        }
+      });
+      recovery.set(
+        sessionKey(decoded.family),
+        typeof until === "number" ? until : seconds + RECOVERY_SECONDS,
+      );
+      saveStore(haxcms, {
+        used: store.used,
+        recovery: Object.fromEntries(recovery),
+      });
+    });
+  } catch {
+    // signed in all the same; it just has to give the usual proof
+  }
+}
+
+/**
+ * Until when (seconds) this request's own live session needs no other proof
+ * because it started with a one-time link, or 0.
+ */
+function recoveryUntil(haxcms, req, user, now) {
+  const token =
+    req && req.cookies && typeof req.cookies.haxcms_refresh_token === "string"
+      ? req.cookies.haxcms_refresh_token
+      : "";
+  const decoded = token === "" ? false : haxcms.decodeRefreshToken(token);
+  if (!decoded || !decoded.family || decoded.user !== user) {
+    return 0;
+  }
+  try {
+    const until = new Map(Object.entries(loadStore(haxcms).recovery)).get(
+      sessionKey(decoded.family),
+    );
+    return Number.isSafeInteger(until) &&
+      until > nowInSeconds(now) &&
+      haxcms.checkRefreshSession(decoded).ok === true
+      ? until
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
 module.exports = {
+  CHALLENGE_TTL_SECONDS,
+  RECOVERY_SECONDS,
+  recoveryUntil,
+  isClientScope,
+  startRecovery,
+  withStoreLock,
   NONCE_TTL_SECONDS: NONCE_TTL_SECONDS,
   MAX_PASSWORD_BYTES: MAX_PASSWORD_BYTES,
   HEADER: HEADER,

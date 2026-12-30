@@ -422,7 +422,10 @@ describe("GET session/assurance", () => {
     assert.deepEqual(res.body.data, {
       methods: ["password"],
       passkeyCount: 0,
+      // these requests name no host, so there is no address for a passkey
       passkeysAvailable: false,
+      passwordChangeable: false,
+      passwordMinLength: 12,
       expiresInSeconds: 60,
     });
   });
