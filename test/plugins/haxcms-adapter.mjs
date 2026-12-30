@@ -17,6 +17,9 @@ if (!process.env.HAXCMS_ROOT)
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 let n = 0;
 
+// options of a case this adapter can set up (haxcms-plugins harness/run-cases.mjs)
+export const supports = ["hasUrl"];
+
 export async function createBackend(opts = {}) {
   // site: null is the system engine (spec/13 section 8b): no site, a store root of its own
   if (opts.site === null) {
@@ -48,6 +51,8 @@ export async function createBackend(opts = {}) {
     ...(opts.target ? { target: opts.target } : {}),
   });
   host.knowsVisitors = opts.knowsVisitors === true;
+  // cases read the stand-in address unless one says the site has none
+  host.hasUrl = opts.hasUrl !== false;
   // the reference's frozen clock, so time-based cases mean the same thing (a case's run.now overrides it)
   host.now = Date.parse("2026-01-01T00:00:00Z");
   return host;

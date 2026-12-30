@@ -374,6 +374,22 @@ async function createNode(req, res) {
       );
     } else {
       // generate a new item based on the site
+      // a copy of a page visitors can't open, or can't find in the menu,
+      // starts out the same way unless the request says otherwise. Same rule
+      // in haxcms-php (haxtheweb/issues#3596)
+      const copyOf = nodeParams["node"]["duplicate"]
+        ? site.loadNode(nodeParams["node"]["duplicate"])
+        : null;
+      if (copyOf) {
+        const asked = { ...nodeParams["metadata"] };
+        const kept = { published: false, hideInMenu: true };
+        for (const [flag, value] of Object.entries(kept)) {
+          if (!(flag in asked) && copyOf.metadata?.[flag] === value) {
+            asked[flag] = value;
+            nodeParams["metadata"] = asked;
+          }
+        }
+      }
       item = site.itemFromParams(nodeParams);
       // the outline is never deeper than MAX_MENU_DEPTH levels; a page under
       // a parent already at the last level is refused before anything is

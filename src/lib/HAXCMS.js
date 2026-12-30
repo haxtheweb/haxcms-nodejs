@@ -5090,7 +5090,7 @@ ${safeSocialShareImage ? `  <meta name="twitter:image" property="twitter:image" 
         webSiteNode.keywords = webSiteKeywords.join(", ");
       }
       let searchTargetUrl = sanitizeUrl(
-        joinUrl(siteUrlForStructuredData, "x/search") +
+        joinUrl(siteUrlForStructuredData, "x/displays/search") +
           "?search={search_term_string}",
       );
       if (searchTargetUrl != "") {

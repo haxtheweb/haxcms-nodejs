@@ -107,6 +107,7 @@ const {
   buildConnectionSettings,
 } = require("./systemRoutes/v1/routes/connectionSettings.js");
 const { isDashboardRoutePath } = require("./lib/dashboardRoutes.js");
+const { isInternalRoute } = require("./lib/internalRoutes.js");
 const { legacySlugMatches } = require("./lib/slugRules.js");
 const siteWriteLock = require("./lib/siteWriteLock.js");
 const {
@@ -1830,7 +1831,7 @@ const appReady = systemStructureContext().then((site) => {
           canonicalPath: null,
           notFound: false,
         };
-        if (requestPath.indexOf("/x/") !== 0) {
+        if (requestPath.indexOf("/x/api") !== 0) {
           variantResponse = await tryServePageVariantRequest(
             req,
             res,
@@ -2174,7 +2175,7 @@ const appReady = systemStructureContext().then((site) => {
               res.sendFile(pluginFile, { root: siteContext.siteDirectory });
               return;
             }
-            if (siteContext && siteSubPath.indexOf("/x/") !== 0) {
+            if (siteContext && siteSubPath.indexOf("/x/api") !== 0) {
               variantResponse = await tryServePageVariantRequest(
                 req,
                 res,
@@ -4673,6 +4674,17 @@ async function tryServePageVariantRequest(
       item: null,
       canonicalPath: null,
       notFound: false,
+    };
+  }
+  // search, tags and the other addresses the front end draws itself: the shell
+  // with no page, answered 200 and kept out of search results
+  if (isInternalRoute(requestPath)) {
+    return {
+      served: false,
+      item: null,
+      canonicalPath: null,
+      notFound: false,
+      unpublished: true,
     };
   }
   const explicitInfo = getExplicitVariantInfo(requestPath);

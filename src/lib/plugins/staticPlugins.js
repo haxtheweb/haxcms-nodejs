@@ -24,7 +24,8 @@
 //   static page by a standard notice that it needs the live site (a link to
 //   the live page when the caller knows the live site's address); the copy
 //   still publishes, and staticPluginReport names the pages first so the
-//   publish step can warn;
+//   publish step can warn. A build from the site's folder alone, which cannot
+//   know that such a plugin is on, does the same for one that is installed;
 // - with plugins off, no engine or no active plugin, nothing changes.
 
 const fs = require("fs");
@@ -32,6 +33,7 @@ const path = require("path");
 const crypto = require("crypto");
 const pluginSystem = require("./pluginSystem.js");
 const { localizedTitle } = require("./pluginLocales.js");
+const sitePluginList = require("./sitePluginList.js");
 const NOTICE = require("../shared/live-only-notice.json");
 
 const MANAGED_DIR = "files/haxcms-managed/plugins";
@@ -157,13 +159,20 @@ async function staticPluginPlan(site, pages = null) {
     const tracks = h.frontEnd("https://localhost/").xapi || {};
     const carried = [];
     const liveOnly = [];
+    const ownListOnly = sitePluginList.readsSiteLists();
     for (const p of h.plugins) {
       // enabled for the site: running, or on and waiting (inactive), as the
       // live page's registry still names its elements
-      if (p.status !== "active" && p.status !== "inactive") {
+      const entry = entries[p.id] || {};
+      const on = p.status === "active" || p.status === "inactive";
+      // a build from the site's folder alone: the site's own list says what is
+      // on, and it only ever names staticCapable plugins, so nothing here can
+      // tell that the others are. Their blocks get the notice, never a hole
+      const unlisted =
+        p.status === "available" && entry.staticCapable !== true && ownListOnly;
+      if (!on && !unlisted) {
         continue;
       }
-      const entry = entries[p.id] || {};
       const blocks = h
         .elements(p)
         .filter(
