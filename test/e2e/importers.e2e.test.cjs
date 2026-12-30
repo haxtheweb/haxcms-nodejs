@@ -45,6 +45,7 @@ const IMPORTERS = [
     // "wordpress" alone is core's own importer, which reads a live site
     platform: "importer-wordpress",
   },
+  { id: "importer-moodle", from: "fixture", file: "water-and-rock.mbz" },
 ];
 
 let runtime = null;

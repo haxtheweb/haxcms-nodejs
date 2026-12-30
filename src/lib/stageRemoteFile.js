@@ -121,48 +121,58 @@ function stageFileBuffer(buf, stagingRoot, idx, relPath) {
   }
 }
 
+// What core allows when it copies an importer's files out of an upload: the
+// plugin has read the archive by then, and a large course backup is tens of
+// thousands of small files.
+const ARCHIVE_IMPORT_ENTRIES = 50000;
+
 /**
- * Copy one entry of an uploaded zip into the bulk-import staging root, a part
- * at a time, for an importer plugin's files: [{ path, entry }]
- * (haxtheweb/issues#3493). The plugin spec's own reader does the work, so the
- * guards are the ones ctx.archive keeps: a per-entry cap, a zip-bomb ratio,
- * and the bytes written checked against the entry's stated size.
- * Resolves to { path } or { problem }.
+ * Copy entries of an uploaded archive into the bulk-import staging root, a
+ * part at a time, for an importer plugin's files: [{ path, entry }]
+ * (haxtheweb/issues#3493). All of them in one call, so a gzipped tar is read
+ * once (haxtheweb/issues#3585). The plugin spec's own reader does the work, so
+ * the guards are the ones ctx.archive keeps: a per-entry cap, a zip-bomb
+ * ratio, and the bytes written checked against the entry's stated size.
+ * `wanted` is [{ entry, name }]; resolves to { path } or { problem } for each,
+ * in order.
  */
-async function stageArchiveEntry(
-  archivePath,
-  entryName,
-  stagingRoot,
-  idx,
-  relPath,
-) {
-  const ext = path.extname(relPath || "");
-  const stagedPath = path.join(
-    stagingRoot,
-    "haximp-" + Date.now() + "-" + idx + "-" + crypto.randomUUID() + ext,
-  );
+async function stageArchiveEntries(archivePath, wanted, stagingRoot) {
+  const copy = wanted.map(({ entry, name }, idx) => ({
+    entry: String(entry),
+    dest: path.join(
+      stagingRoot,
+      "haximp-" +
+        Date.now() +
+        "-" +
+        idx +
+        "-" +
+        crypto.randomUUID() +
+        path.extname(name || ""),
+    ),
+  }));
+  let done;
   try {
-    // Security (SEC-UPLOAD): the staged file is created exclusive at 0600 before anything is written to it
-    fs.writeFileSync(stagedPath, "", { mode: 0o600, flag: "wx" });
-    const { extractZipEntry } = await import(
+    // Security (SEC-UPLOAD): each staged file is created exclusive at 0600 before anything is written to it
+    copy.forEach(({ dest }) =>
+      fs.writeFileSync(dest, "", { mode: 0o600, flag: "wx" }),
+    );
+    const { extractArchiveEntries } = await import(
       "./plugins/spec/harness/memory-backend.mjs"
     );
-    await extractZipEntry({ path: archivePath }, String(entryName), stagedPath);
-    return { path: stagedPath };
+    done = await extractArchiveEntries({ path: archivePath }, copy, {
+      maxEntries: ARCHIVE_IMPORT_ENTRIES,
+    });
   } catch (e) {
-    try {
-      fs.rmSync(stagedPath, { force: true });
-    } catch {
-      // nothing was staged
-    }
-    // Security (SEC-ROUTE): only the reader's own message (an entry name and a limit), never a path
-    return {
-      problem:
-        e && e.message
-          ? String(e.message).replace(stagingRoot, "")
-          : "copy failed",
-    };
+    done = copy.map(() => ({ problem: (e && e.message) || "copy failed" }));
   }
+  return copy.map(({ dest }, i) => {
+    if (done[i].problem === undefined) {
+      return { path: dest };
+    }
+    fs.rmSync(dest, { force: true });
+    // Security (SEC-ROUTE): only the reader's own message (an entry name and a limit), never a path
+    return { problem: String(done[i].problem).replace(stagingRoot, "") };
+  });
 }
 
 module.exports = {
@@ -170,5 +180,5 @@ module.exports = {
   getBulkImportStagingRoot,
   stageRemoteFile,
   stageFileBuffer,
-  stageArchiveEntry,
+  stageArchiveEntries,
 };

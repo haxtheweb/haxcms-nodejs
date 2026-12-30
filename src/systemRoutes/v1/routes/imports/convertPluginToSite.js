@@ -29,7 +29,7 @@ const pluginSystem = require("../../../../lib/plugins/pluginSystem.js");
 const {
   getBulkImportStagingRoot,
   stageFileBuffer,
-  stageArchiveEntry,
+  stageArchiveEntries,
 } = require("../../../../lib/stageRemoteFile.js");
 const {
   getConversionUploadMaxBytes,
@@ -150,6 +150,7 @@ async function filesFor(list, archivePath) {
   }
   const root = getBulkImportStagingRoot();
   let idx = 0;
+  const wanted = [];
   for (const entry of list) {
     if (!entry || typeof entry.path !== "string" || entry.path === "") {
       continue;
@@ -170,19 +171,30 @@ async function filesFor(list, archivePath) {
         warnings.push({ file: name, reason: "File could not be staged" });
       }
     } else if (typeof entry.entry === "string" && entry.entry !== "") {
-      const staged = archivePath
-        ? await stageArchiveEntry(archivePath, entry.entry, root, idx++, name)
-        : { problem: "no uploaded archive to copy it from" };
-      if (staged && staged.path) {
-        files[name] = staged.path;
+      if (archivePath) {
+        wanted.push({ entry: entry.entry, name });
       } else {
         warnings.push({
           file: name,
-          reason: `File could not be copied from the upload: ${(staged && staged.problem) || "unknown"}`,
+          reason:
+            "File could not be copied from the upload: no uploaded archive to copy it from",
         });
       }
     }
   }
+  const staged = wanted.length
+    ? await stageArchiveEntries(archivePath, wanted, root)
+    : [];
+  staged.forEach((copied, i) => {
+    if (copied.path) {
+      files[wanted[i].name] = copied.path;
+    } else {
+      warnings.push({
+        file: wanted[i].name,
+        reason: `File could not be copied from the upload: ${copied.problem}`,
+      });
+    }
+  });
   return { files, warnings };
 }
 
