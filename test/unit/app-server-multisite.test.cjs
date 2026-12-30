@@ -139,6 +139,8 @@ globalThis.HAXCMS_RUNTIME_CREDENTIALS = {
 };
 
 installDayFeed(runtimeRoot);
+const { pathProxy } = require("../_helpers/path-proxy.cjs");
+const siteRedirects = require("../../src/lib/siteRedirects.js");
 const appModule = require(APP_ENTRY_PATH);
 const { HAXCMS } = require(path.join(REPO_ROOT, "src", "lib", "HAXCMS.js"));
 
@@ -1474,6 +1476,59 @@ test("a page saved at a new address answers its old one with a redirect", async 
   const back = await request("GET", base + was, { maxRedirects: 0 });
   assert.equal(back.status, 200);
 });
+
+// every way a visitor reaches a site of a multi-site install, self-hosted and
+// HAXiam: the answer must lead to the page in the place they came through
+for (const profile of ["self-hosted-multi-site", "haxiam-managed"]) {
+  test(`an old address leads to the page wherever the site is reached (${profile})`, async (t) => {
+    t.mock.method(HAXCMS, "getDeploymentProfile", () => profile);
+    await HAXCMS.createSite("moved-" + profile);
+    const site = await HAXCMS.loadSite("moved-" + profile);
+    const page = site.manifest.items[0];
+    page.slug = "first/address";
+    await site.manifest.save(false);
+    page.slug = "second/address";
+    await site.manifest.save(false);
+    site.manifest.metadata.site.domain = "https://vanity.example.edu";
+    await site.manifest.save(false);
+    await siteRedirects.save(site, [
+      ...siteRedirects.redirectsOf(site),
+      { from: "2019/page.html", item: page.id, source: "import" },
+      { from: "apply", url: "https://example.org/apply", source: "manual" },
+    ]);
+    const direct = `${runtime.baseUrl}/_sites/${site.manifest.metadata.site.name}/`;
+    const vanity = await pathProxy(direct, "/");
+    const folder = await pathProxy(direct, "/courses/moved/");
+    t.after(() => Promise.all([vanity.close(), folder.close()]));
+    for (const base of [direct, vanity.url, folder.url]) {
+      const leads = async (from, expected) => {
+        const res = await request("GET", base + from, { maxRedirects: 0 });
+        assert.equal(res.status, 301, base + from);
+        assert.equal(res.headers["cache-control"], "no-cache");
+        assert.equal(
+          new URL(res.headers.location, base + from).href,
+          expected,
+          base + from,
+        );
+      };
+      await leads("first/address", base + "second/address");
+      await leads("first/address/?a=1&b=2", base + "second/address?a=1&b=2");
+      await leads("2019/page.html", base + "second/address");
+      await leads("apply", "https://example.org/apply");
+      assert.equal((await request("GET", base + "second/address")).status, 200);
+      const lost = await request("GET", base + "never", { maxRedirects: 0 });
+      assert.equal(lost.status, 404);
+      const list = "_config/settings/redirects.json";
+      assert.equal((await request("GET", base + list)).status, 404);
+    }
+    // the first site knows nothing of it
+    const other = `${runtime.baseUrl}/_sites/${SITE_NAME}/first/address`;
+    assert.equal(
+      (await request("GET", other, { maxRedirects: 0 })).status,
+      404,
+    );
+  });
+}
 
 test("the redirects route lists, adds, deletes and clears, for someone who can edit the site", async () => {
   const site = await HAXCMS.loadSite(SITE_NAME);
