@@ -428,6 +428,23 @@ test("page-content inline scripts never receive the CSP nonce", async () => {
   assert.ok(builderRegion.indexOf("literal-dollars: $& $1 $` $'") !== -1);
 });
 
+test("the addresses the front end draws itself answer 200 without a page; other x/ addresses are missing", async () => {
+  const baseUrl = await baseUrlPromise;
+  for (const route of [
+    "x/displays/search?search=a",
+    "x/displays/tags",
+    "x/print/",
+  ]) {
+    const result = await request("GET", baseUrl + "/" + route, {});
+    assert.equal(result.status, 200, route);
+    assert.ok(result.bodyText.indexOf("haxcms-page-miss") === -1, route);
+    assert.match(result.bodyText, /name="robots" content="noindex/);
+  }
+  const nope = await request("GET", baseUrl + "/" + "x/nope", {});
+  assert.equal(nope.status, 404);
+  assert.ok(nope.bodyText.indexOf("haxcms-page-miss") !== -1);
+});
+
 test("a missing single-site page renders the page-miss shell at 404", async () => {
   const baseUrl = await baseUrlPromise;
   const result = await request("GET", baseUrl + "/definitely-not-here", {

@@ -156,6 +156,46 @@ test("the report names what travels and which pages need the live site", async (
   assert.deepEqual(report.liveOnly[0].pages, ["boom"]);
 });
 
+test("a build from the site's folder alone gives a notice for what its own list can't name", async () => {
+  // the list only names staticCapable plugins, so a quiz that is on looks the same as one that is off
+  const plugin = {
+    id: "quiz",
+    status: "available",
+    dir: testRoot,
+    manifest: { title: "Quiz" },
+  };
+  const pages = [
+    { item: { slug: "test" }, content: "<quiz-form></quiz-form>" },
+  ];
+  const { host } = pluginSystem;
+  const { getDeploymentProfile } = HAXCMS;
+  pluginSystem.host = async () => ({
+    plugins: [plugin],
+    registry: () => [{ id: "quiz", staticCapable: false }],
+    frontEnd: () => ({}),
+    elements: () => [{ tag: "quiz-form", role: "block", path: "x.js" }],
+  });
+  try {
+    HAXCMS.getDeploymentProfile = () => "single-site";
+    const alone = await staticPlugins.staticPluginPlan(site, pages);
+    assert.deepEqual(
+      alone.liveOnly.map((p) => [p.id, p.pages]),
+      [["quiz", ["test"]]],
+    );
+    assert.match(
+      staticPlugins.withLiveOnlyNotices(pages[0].content, alone),
+      /haxcms-live-only/,
+    );
+    // a server knows what is off, and leaves it alone
+    HAXCMS.getDeploymentProfile = () => "self-hosted-multi-site";
+    const server = await staticPlugins.staticPluginPlan(site, pages);
+    assert.deepEqual(server.liveOnly, []);
+  } finally {
+    pluginSystem.host = host;
+    HAXCMS.getDeploymentProfile = getDeploymentProfile;
+  }
+});
+
 test("a static copy carries the staticCapable plugin's text files and a relative registry", async () => {
   const pages = await renderStaticPages(site, {
     liveUrl: "https://haxcms.example.edu/sites/demo",

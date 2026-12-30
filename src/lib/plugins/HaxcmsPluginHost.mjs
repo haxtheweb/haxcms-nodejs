@@ -609,8 +609,8 @@ export class HaxcmsPluginHost extends MemoryBackend {
   }
 
   // ---- the site's public URL: its domain, else HAXCMS_PUBLIC_URL + the sites path ----
-  // TODO(draft): HAXcms has no single "public base URL" setting today; the reference engine's example.invalid
-  // fallback stays for test adapters that set neither.
+  // With neither set the address is the reference engine's stand-in, which leads nowhere: hasUrl says so, and a
+  // plugin then publishes no address (haxtheweb/issues#3596).
   siteInfo() {
     const info = super.siteInfo();
     if (!info) return null;
@@ -621,6 +621,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
       const sites = process.env.HAXCMS_SITES_PATH || "sites";
       info.url = `${base.replace(/\/+$/, "")}/${sites}/${this.site.name}/`;
     }
+    if (typeof this.hasUrl !== "boolean") info.hasUrl = !!(domain || base);
     return info;
   }
 
