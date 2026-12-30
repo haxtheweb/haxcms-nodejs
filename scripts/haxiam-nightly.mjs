@@ -26,7 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 
 const env = process.env;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -158,6 +158,7 @@ function request(port, method, route, headers, body) {
             status: res.statusCode,
             text,
             setCookie: res.headers["set-cookie"] || [],
+            location: res.headers.location || "",
           });
         });
       },
@@ -194,7 +195,13 @@ async function call(tenant, method, route, opts = {}) {
   } catch {
     json = null;
   }
-  return { status: res.status, text, json, setCookie: res.setCookie };
+  return {
+    status: res.status,
+    text,
+    json,
+    setCookie: res.setCookie,
+    location: res.location,
+  };
 }
 
 async function login(tenant, user, password) {
@@ -375,6 +382,56 @@ async function runChecks(alice, bob) {
     denied(r.status),
     "an anonymous caller cannot list alice's sites",
     `HTTP ${r.status}`,
+  );
+
+  // haxtheweb/issues#3580
+  group("old page addresses");
+  const was = afterBob && afterBob.items[0] ? afterBob.items[0].slug : "";
+  r = await call(alice, "PATCH", sitePath, {
+    auth: at || a,
+    siteToken: at ? at.siteToken : "",
+    body: { operation: "setSlug", slug: "moved/here" },
+  });
+  ok(
+    r.status === 200 &&
+      siteJson(alice, "alicesite").items[0].slug === "moved/here",
+    "alice moves a page of her site",
+    `HTTP ${r.status} ${r.text.slice(0, 200)}`,
+  );
+  const old = `/_sites/alicesite/${was}`;
+  r = await call(alice, "GET", old);
+  ok(
+    r.status === 301 &&
+      new URL(r.location, `http://alice${old}`).pathname ===
+        "/_sites/alicesite/moved/here",
+    "a visitor to the old address is sent to the page",
+    `HTTP ${r.status} ${r.location}`,
+  );
+  const redirects = "/_sites/alicesite/x/api/v1/redirects";
+  r = await call(alice, "GET", redirects, {
+    auth: bt,
+    siteToken: bt.siteToken || "",
+  });
+  ok(denied(r.status), "bob cannot list alice's redirects", `HTTP ${r.status}`);
+  r = await call(alice, "POST", redirects, {
+    auth: bt,
+    siteToken: bt.siteToken || "",
+    body: { from: "planted", url: "https://example.org/" },
+  });
+  ok(
+    denied(r.status) &&
+      (await call(alice, "GET", "/_sites/alicesite/planted")).status === 404,
+    "bob cannot add a redirect to alice's site",
+    `HTTP ${r.status}`,
+  );
+  r = await call(alice, "GET", redirects, {
+    auth: at || a,
+    siteToken: at ? at.siteToken : "",
+  });
+  ok(
+    r.status === 200 && r.text.includes(was) && !r.text.includes("planted"),
+    "alice lists her own (control)",
+    `HTTP ${r.status} ${r.text.slice(0, 200)}`,
   );
 }
 
