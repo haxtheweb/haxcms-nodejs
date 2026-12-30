@@ -1,4 +1,5 @@
 const sessionRoutes = require("../systemRoutes/v1/session.js");
+const accountRoutes = require("../systemRoutes/v1/routes/account.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
 const archivedSitesRoutes = require("../systemRoutes/v1/routes/archivedSites.js");
 const notificationsRoutes = require("../systemRoutes/v1/routes/notifications.js");
@@ -185,8 +186,50 @@ addRouteHandler(
 addRouteHandler(
   SystemRoutesMap,
   "post",
+  "session/reauthenticate/options",
+  sessionRoutes.reauthenticateOptions,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
   "session/reauthenticate",
   sessionRoutes.reauthenticate,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "user/password",
+  accountRoutes.changePassword,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "user/passkeys",
+  accountRoutes.listPasskeys,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "user/passkeys/options",
+  accountRoutes.passkeyOptions,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "user/passkeys",
+  accountRoutes.addPasskey,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "patch",
+  "user/passkeys/:passkeyId",
+  accountRoutes.renamePasskey,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "delete",
+  "user/passkeys/:passkeyId",
+  accountRoutes.removePasskey,
 );
 addRouteHandler(SystemRoutesMap, "get", "session", sessionRoutes.session);
 addRouteHandler(SystemRoutesMap, "post", "session", sessionRoutes.session);

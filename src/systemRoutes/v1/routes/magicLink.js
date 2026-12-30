@@ -1,5 +1,6 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const magicLinks = require("../../../lib/magicLinks.js");
+const reauthentication = require("../../../lib/reauthentication.js");
 const {
   getAttemptKey,
   getTrackerEntry,
@@ -219,11 +220,11 @@ async function magicLinkConsume(req, res, next) {
     return sendFailure(req, res, 401, GENERIC_FAILURE);
   }
   clearTrackerEntry(attemptKey);
-  HAXCMS.setRefreshTokenCookie(
-    res,
-    HAXCMS.getRefreshToken(result.user),
-    24 * 60 * 60 * 1000,
-  );
+  const refreshToken = HAXCMS.getRefreshToken(result.user);
+  HAXCMS.setRefreshTokenCookie(res, refreshToken, 24 * 60 * 60 * 1000);
+  // Security (SEC-REAUTH): this session may set a new password or change its
+  // passkeys for a while without the old ones (haxtheweb/issues#3505)
+  reauthentication.startRecovery(HAXCMS, refreshToken, now);
   if (wantsJson(req)) {
     // same response shape as session/login: JWT plus the request tokens an
     // in-page client needs (userToken always, siteToken with a site context)

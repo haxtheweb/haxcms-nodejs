@@ -47,6 +47,10 @@ async function assurance(req, res, next) {
   return reauthenticationRoute.assurance(req, res, next);
 }
 
+async function reauthenticateOptions(req, res, next) {
+  return reauthenticationRoute.reauthenticateOptions(req, res, next);
+}
+
 async function reauthenticate(req, res, next) {
   return reauthenticationRoute.reauthenticate(req, res, next);
 }
@@ -57,6 +61,7 @@ module.exports = {
   magicLinkConsume,
   assurance,
   reauthenticate,
+  reauthenticateOptions,
   logout,
   refreshAccessToken,
   session,
