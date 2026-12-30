@@ -70,7 +70,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const missing = unknownToMake(fs.readFileSync(file, "utf8"), plugins);
   if (missing.length > 0) {
     globalThis.console.error(
-      `::error::Make doesn't know ${missing.join(", ")}. Add each to CORE or LISTED_ONLY in haxtheweb/haxcms-browser src/runtime/plugins.cjs first (it skips a plugin haxcms-nodejs doesn't have yet), then run this again.`,
+      `::error::Make doesn't know ${missing.join(", ")}. Add each to CORE (with its code in src/runtime/core-modules.cjs) or LISTED_ONLY in haxtheweb/haxcms-browser src/runtime/plugins.cjs first (it skips a plugin haxcms-nodejs doesn't have yet), then run this again.`,
     );
     process.exit(1);
   }

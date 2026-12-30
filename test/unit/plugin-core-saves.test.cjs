@@ -14,13 +14,10 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 
-// The cases and their fixture plugin come from haxtheweb/haxcms-plugins. The
-// spec copy is used once it carries them; until then, the same files kept in
-// test/fixtures/plugin-core-saves.
-const carried = path.join(__dirname, "../../src/lib/plugins/spec/conformance");
-const conformance = fs.existsSync(path.join(carried, "core-saves.json"))
-  ? carried
-  : path.join(__dirname, "../fixtures/plugin-core-saves");
+const conformance = path.join(
+  __dirname,
+  "../../src/lib/plugins/spec/conformance",
+);
 const { setup, cases } = fs.readJsonSync(
   path.join(conformance, "core-saves.json"),
 );
