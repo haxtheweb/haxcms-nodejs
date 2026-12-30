@@ -650,4 +650,38 @@ describe("an upload that is no archive (haxtheweb/issues#3585)", () => {
       "https://www.garden.example/wp-content/uploads/2024/05/gate.jpg",
     );
   });
+
+  test("a Moodle backup, a gzipped tar, is read from the saved upload and its files are copied out of it", async () => {
+    const mbz = fs.readFileSync(
+      path.join(
+        spec,
+        "optional-plugins/importer-moodle/tests/fixtures/water-and-rock.mbz",
+      ),
+    );
+    const on = await pluginSystem.enable(null, "importer-moodle", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+    pluginSystem.reset();
+    const upload = () => uploadOf("backup-moodle2-course-3.mbz", mbz);
+    const count = await inspectReq("moodle", { files: upload() });
+    assert.deepEqual(count.body.data.kinds, {
+      page: 5,
+      assignment: 1,
+      discussion: 1,
+      quiz: 1,
+      link: 2,
+      files: 7,
+    });
+    const { data } = (await importReq("moodle", { files: upload() })).body;
+    assert.deepEqual(
+      data.items.slice(0, 3).map((item) => item.title),
+      ["Water & Rock", "Rivers", "Draw a river"],
+    );
+    assert.equal(Object.keys(data.files).length, 7, JSON.stringify(data));
+    const staged = data.files["data/levels.csv"];
+    assert.equal(fs.readFileSync(staged, "utf8"), "day,level\n1,2\n");
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(staged).mode & 0o777, 0o600);
+    }
+    Object.values(data.files).forEach((file) => fs.rmSync(file));
+  });
 });
