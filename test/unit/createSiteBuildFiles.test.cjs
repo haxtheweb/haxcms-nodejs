@@ -27,6 +27,7 @@ const os = require("os");
 const sharp = require("sharp");
 
 const safeFetchMod = require("../../src/lib/safeFetch.js");
+const { createOfflineHosts } = require("../../src/lib/stageRemoteFile.js");
 const { HAXCMS, HAXCMSSite } = require("../../src/lib/HAXCMS.js");
 const createSite = require("../../src/systemRoutes/v1/routes/createSite.js");
 const EntityRegistry = require("../../src/lib/EntityRegistry.js");
@@ -515,6 +516,63 @@ describe("createSite importBuildFile — #3060", () => {
     const w = warningFor(warnings, "files/x.png");
     assert.ok(w, "a warning was recorded for the invalid source path");
     assert.ok(w.reason.length > 0);
+  });
+
+  // haxtheweb/issues#3585: a website that is gone is given up on, not waited
+  // for once per image
+  test("a host that stopped answering is left alone; an answer starts its count again", async () => {
+    const gone = Object.fromEntries(
+      [1, 2, 4, 5, 6, 7, 8].map((n) => [
+        `https://gone.example/${n}.png`,
+        new Error("timed out"),
+      ]),
+    );
+    stubNetwork(gone); // 3.png is unmapped, so it answers 404
+    const offline = createOfflineHosts();
+    const warnings = [];
+    for (let n = 1; n <= 8; n++) {
+      const url = `https://gone.example/${n}.png`;
+      assert.equal(
+        await importBuildFile(
+          site,
+          `files/${n}.png`,
+          url,
+          n,
+          warnings,
+          offline,
+        ),
+        true,
+      );
+    }
+    const other = "https://there.example/o.png";
+    await importBuildFile(site, "files/o.png", other, 9, warnings, offline);
+    assert.equal(fetched.length, 7, "six of the first host, one of the second");
+    for (let n = 1; n <= 6; n++) {
+      assert.equal(
+        warningFor(warnings, `files/${n}.png`).reason,
+        "Remote file could not be downloaded",
+      );
+    }
+    for (const n of [7, 8]) {
+      assert.equal(
+        warningFor(warnings, `files/${n}.png`).reason,
+        "Not downloaded: its website stopped answering",
+      );
+    }
+  });
+
+  test("a refusal of our own is not counted as no answer; a name that does not resolve is", () => {
+    const offline = createOfflineHosts();
+    const fail = (url, code) =>
+      offline.noAnswer(url, Object.assign(new Error(code), { code }));
+    for (let i = 0; i < 5; i++) {
+      fail("http://10.0.0.1/a.png", "SSRF_PRIVATE");
+    }
+    assert.equal(offline.gaveUpOn("http://10.0.0.1/b.png"), false);
+    for (const code of ["SSRF_DNS", "SSRF_TIMEOUT", "ECONNREFUSED"]) {
+      fail("http://gone.example/a.png", code);
+    }
+    assert.equal(offline.gaveUpOn("http://GONE.example/b.png"), true);
   });
 
   test("a URL that cannot be fetched records a warning and still returns true", async () => {
