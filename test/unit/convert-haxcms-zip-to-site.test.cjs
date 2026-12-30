@@ -129,6 +129,40 @@ for (const prefix of ["", "my-90s-page/"]) {
   );
 }
 
+test("the redirects the site had come as its pages' old addresses", async () => {
+  const site = JSON.parse(JSON.stringify(SITE_JSON));
+  // a page says nothing about this itself: only the site's redirects do
+  site.items[0].oldAddresses = ["made-up"];
+  const res = await run(
+    await makeZip("my-90s-page/", site, (zip, prefix) =>
+      zip.file(
+        prefix + "_config/settings/redirects.json",
+        JSON.stringify({
+          redirects: [
+            { from: "2019/welcome", item: "item-1", source: "auto" },
+            { from: "../out", item: "item-1", source: "auto" },
+            { from: "chat", url: "https://example.org/", source: "manual" },
+            { from: "gone", item: "item-9", source: "auto" },
+            { from: "hello", item: "item-1", source: "import" },
+          ],
+        }),
+      ),
+    ),
+  );
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.data.items[0].oldAddresses, [
+    "2019/welcome",
+    "hello",
+  ]);
+  const broken = await run(
+    await makeZip("", site, (zip) =>
+      zip.file("_config/settings/redirects.json", "{"),
+    ),
+  );
+  assert.equal(broken.statusCode, 200);
+  assert.equal(broken.body.data.items[0].oldAddresses, undefined);
+});
+
 test("the site's custom build comes back staged in siteFiles", async () => {
   const res = await run(
     await makeZip("", null, (zip) => {

@@ -202,7 +202,7 @@ test("a theme element that is not a machine name brings no form and steers no fe
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.equal(res.body.data.config, null);
     assert.ok(
-      !fetched.some((u) => u.includes("_config/")),
+      !fetched.some((u) => u.includes("_config/themes/")),
       "no _config fetch for " + element,
     );
     assert.ok(

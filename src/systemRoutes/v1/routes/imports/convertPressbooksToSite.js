@@ -1,3 +1,4 @@
+const { keepOldAddresses, pathOnSite } = require("./oldAddresses.js");
 const { parse } = require("node-html-parser");
 const JSONOutlineSchemaItem = require("../../../../lib/JSONOutlineSchemaItem.js");
 const { HAXCMS } = require("../../../../lib/HAXCMS.js");
@@ -401,6 +402,7 @@ async function buildTopLevelSectionItems(
     item.parent = parentId;
     item.contents = getPressbooksItemContent(fullData, section, base);
     item.metadata = getPressbooksMetadata(section, fullData, endpointType);
+    keepPressbooksAddress(item, base);
     items.push(item);
   }
   return items;
@@ -423,6 +425,7 @@ async function buildPartAndChapterItems(base, parts, parentId, orderRef) {
     partItem.parent = parentId;
     partItem.contents = getPressbooksItemContent(partData, part, base);
     partItem.metadata = getPressbooksMetadata(part, partData, "part");
+    keepPressbooksAddress(partItem, base);
     items.push(partItem);
 
     if (part && Array.isArray(part.chapters)) {
@@ -455,6 +458,7 @@ async function buildPartAndChapterItems(base, parts, parentId, orderRef) {
           chapterData,
           "chapter",
         );
+        keepPressbooksAddress(chapterItem, base);
         items.push(chapterItem);
       }
     }
@@ -523,6 +527,11 @@ function getPressbooksItemContent(fullData, fallbackItem, base) {
     return "<p></p>";
   }
   return absolutizeRootUrls(content, base);
+}
+
+// links to the book keep working (haxtheweb/issues#3580)
+function keepPressbooksAddress(item, base) {
+  keepOldAddresses(item, [pathOnSite(item.metadata.source || "", base)]);
 }
 
 function getPressbooksMetadata(item, fullData, sourceType) {

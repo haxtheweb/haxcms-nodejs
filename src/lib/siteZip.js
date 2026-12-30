@@ -1,5 +1,6 @@
 "use strict";
 
+const siteRedirects = require("./siteRedirects.js");
 const fs = require("fs-extra");
 const path = require("path");
 const JSZip = require("jszip");
@@ -355,6 +356,16 @@ async function readSiteZip(buffer, stagingRoot) {
     unlinkStaged(siteFiles);
     throw e;
   }
+  const redirects = zip.file(`${root}_config/settings/redirects.json`);
+  let redirectsDoc = null;
+  try {
+    redirectsDoc = redirects
+      ? JSON.parse(await redirects.async("string"))
+      : null;
+  } catch {
+    // not JSON: the site brings no old addresses
+  }
+  siteRedirects.carry(siteJson.items, redirectsDoc);
   const carried = await readSiteConfig(zip, root, siteJson, stagingRoot);
   const formPath = themeFormPaths(siteJson)[0];
   if (formPath && siteFiles[formPath]) {

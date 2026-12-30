@@ -1,3 +1,4 @@
+const { builtPageAddresses, keepOldAddresses } = require("./oldAddresses.js");
 const MarkdownIt = require("markdown-it");
 const markdownItContainer = require("markdown-it-container");
 const markdownItFootnote = require("markdown-it-footnote");
@@ -837,6 +838,7 @@ async function importSite(source) {
     if (sourceUrl) {
       item.metadata.source = sourceUrl;
     }
+    keepOldAddresses(item, builtPageAddresses(node.link));
     items.push(item);
     node.item = item;
     if (node.path) {

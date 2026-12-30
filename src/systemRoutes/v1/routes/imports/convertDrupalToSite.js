@@ -1,3 +1,4 @@
+const { keepOldAddresses } = require("./oldAddresses.js");
 const { HAXCMS } = require("../../../../lib/HAXCMS.js");
 const JSONOutlineSchemaItem = require("../../../../lib/JSONOutlineSchemaItem.js");
 const { parse } = require("node-html-parser");
@@ -370,6 +371,14 @@ function getNodeSegment(record) {
     segment = nid > 0 ? `node-${nid}` : "node";
   }
   return segment;
+}
+
+// a node answers at its alias and at node/N (haxtheweb/issues#3580)
+function getNodeAddresses(record) {
+  const path = record && record.attributes ? record.attributes.path : null;
+  const alias = path && typeof path.alias === "string" ? path.alias : "";
+  const nid = getDrupalNodeNid(record);
+  return [alias.replace(/^\/+/, ""), nid > 0 ? `node/${nid}` : ""];
 }
 
 function uniqueSegment(segment, siblingMap, nid) {
@@ -1447,6 +1456,7 @@ function walkOutlineLevel(nids, parentItem, slugPrefix, indent, ctx) {
     item.metadata = formatDrupalNodeMetadata(record, "drupal-node", ctx.base, {
       inOutline: true,
     });
+    keepOldAddresses(item, getNodeAddresses(record));
     ctx.items.push(item);
     ctx.consumed[nid] = true;
     order += 1;
@@ -1701,6 +1711,7 @@ async function importDrupalSite(repoUrl, settings = {}) {
           inOutline: false,
         },
       );
+      keepOldAddresses(item, getNodeAddresses(record));
       items.push(item);
       consumed[nid] = true;
     });
