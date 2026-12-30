@@ -684,4 +684,46 @@ describe("an upload that is no archive (haxtheweb/issues#3585)", () => {
     }
     Object.values(data.files).forEach((file) => fs.rmSync(file));
   });
+
+  test("a Notion export, a zip of zips, is read as one and its files are copied out of the inner zips", async () => {
+    const zip = fs.readFileSync(
+      path.join(
+        spec,
+        "optional-plugins/importer-notion-export/tests/fixtures/garden.zip",
+      ),
+    );
+    const on = await pluginSystem.enable(null, "importer-notion-export", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+    pluginSystem.reset();
+    const upload = () => uploadOf("Export-0f0f0f0f.zip", zip);
+    const count = await inspectReq("notion-export", { files: upload() });
+    assert.deepEqual(count.body.data.kinds, { pages: 6, files: 4 });
+    const { data } = (await importReq("notion-export", { files: upload() }))
+      .body;
+    assert.deepEqual(
+      data.items.map((item) => item.slug),
+      [
+        "garden-handbook",
+        "watering",
+        "blocks-bits",
+        "plants",
+        "plants/bean",
+        "plants/sage",
+      ],
+    );
+    assert.deepEqual(Object.keys(data.files).sort(), [
+      "50-25-plan.pdf",
+      "can.png",
+      "cover-photo.png",
+      "rain.mp3",
+    ]);
+    assert.equal(
+      fs.readFileSync(data.files["rain.mp3"], "utf8"),
+      "ID3 made up",
+    );
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(data.files["can.png"]).mode & 0o777, 0o600);
+    }
+    Object.values(data.files).forEach((file) => fs.rmSync(file));
+  });
 });

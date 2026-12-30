@@ -133,12 +133,14 @@ const ARCHIVE_IMPORT_ENTRIES = 50000;
  * once (haxtheweb/issues#3585). The plugin spec's own reader does the work, so
  * the guards are the ones ctx.archive keeps: a per-entry cap, a zip-bomb
  * ratio, and the bytes written checked against the entry's stated size.
- * `wanted` is [{ entry, name }]; resolves to { path } or { problem } for each,
+ * `wanted` is [{ entry, name, inside? }], inside naming the archive in the
+ * archive that holds the entry; resolves to { path } or { problem } for each,
  * in order.
  */
 async function stageArchiveEntries(archivePath, wanted, stagingRoot) {
-  const copy = wanted.map(({ entry, name }, idx) => ({
+  const copy = wanted.map(({ entry, name, inside }, idx) => ({
     entry: String(entry),
+    inside: typeof inside === "string" ? inside : undefined,
     dest: path.join(
       stagingRoot,
       "haximp-" +
