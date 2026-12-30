@@ -1,0 +1,408 @@
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const { writeFileAtomic } = require("./ConfigStorage.js");
+const { systemConfigStorage } = require("./systemConfigStore.js");
+const { isHaxiamDeployment } = require("./magicLinks.js");
+const reauthentication = require("./reauthentication.js");
+const messages = require("./mailMessages.json");
+
+// Mail delivery (haxtheweb/issues#3579): one SMTP server for the install,
+// set in system settings, and one way to send through it.
+// Parity with haxcms-php system/backend/php/lib/HAXCMSMail.php.
+//
+// Security (SEC-MAIL): the rules this file keeps.
+//   - Nothing is sent until someone has set it up, and nothing is set up on
+//     HAXiam, where a deployment decides this for everyone.
+//   - The SMTP password is kept in private system config, never sent back by
+//     any route, and only ever given to the server it was entered for:
+//     changing the server, port or user name forgets it.
+//   - A user name and password never travel over a connection that is not
+//     encrypted, except to this same machine.
+//   - From is the install's own address. A line break in an address, name or
+//     subject is refused, so no header can be added.
+//   - Every link starts with the address saved here, never the request's Host.
+//   - Sending is limited per recipient and for the whole install, and the log
+//     that counts it holds no address, only a keyed hash.
+
+const MAIL_KEY = "mail";
+const SECURITY = ["starttls", "tls", "none"];
+const TIMEOUT_MS = 15000;
+const WINDOW_SECONDS = 15 * 60;
+const PER_RECIPIENT = 3;
+const PER_INSTALL = 60;
+const EMAIL =
+  /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+// any control character, so also a line break
+const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+function isEmail(value) {
+  return typeof value === "string" && value.length <= 254 && EMAIL.test(value);
+}
+
+/** Where mail can be set up at all. */
+function isOffered(haxcms) {
+  return !!haxcms && !isHaxiamDeployment(haxcms);
+}
+
+function readSettings(haxcms) {
+  const empty = {
+    host: "",
+    port: 587,
+    security: "starttls",
+    username: "",
+    password: "",
+    fromAddress: "",
+    fromName: "",
+    replyTo: "",
+    address: "",
+  };
+  let saved = null;
+  try {
+    saved = systemConfigStorage(haxcms, "secret-config").read(MAIL_KEY);
+  } catch {
+    saved = null;
+  }
+  return saved && typeof saved === "object" && !Array.isArray(saved)
+    ? Object.assign(empty, saved)
+    : empty;
+}
+
+function isSetUp(settings) {
+  return (
+    settings.host !== "" &&
+    settings.fromAddress !== "" &&
+    settings.address !== ""
+  );
+}
+
+/** Whether mail can be sent right now. */
+function isAvailable(haxcms) {
+  return isOffered(haxcms) && isSetUp(readSettings(haxcms));
+}
+
+/** The settings as a person sees them: everything but the password. */
+function describe(haxcms) {
+  const settings = readSettings(haxcms);
+  const hasPassword = settings.password !== "";
+  delete settings.password;
+  return Object.assign(settings, {
+    hasPassword: hasPassword,
+    ready: isOffered(haxcms) && isSetUp(settings),
+  });
+}
+
+function isThisMachine(host) {
+  return ["localhost", "127.0.0.1"].includes(host.toLowerCase());
+}
+
+/** The install's address as links start with it, or "" when it is not one. */
+function cleanAddress(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return "";
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
+    return "";
+  }
+  return url.origin + url.pathname.replace(/\/+$/, "") + "/";
+}
+
+/**
+ * Check what someone wants to save against what is saved.
+ * @returns {{settings: object}|{field: string}} the field that is wrong
+ */
+function checkSettings(input, current) {
+  const given = input && typeof input === "object" ? input : {};
+  const text = (name, max) => {
+    const value = name in given ? given[name] : current[name];
+    return typeof value === "string" &&
+      value.length <= max &&
+      !CONTROL.test(value)
+      ? value.trim()
+      : null;
+  };
+  const next = {
+    host: text("host", 253),
+    port: "port" in given ? Number(given.port) : current.port,
+    security: text("security", 16),
+    username: text("username", 254),
+    fromAddress: text("fromAddress", 254),
+    fromName: text("fromName", 120),
+    replyTo: text("replyTo", 254),
+    address: text("address", 500),
+  };
+  if (next.host === null || !HOST.test(next.host)) {
+    return { field: "host" };
+  }
+  if (!Number.isInteger(next.port) || next.port < 1 || next.port > 65535) {
+    return { field: "port" };
+  }
+  if (!SECURITY.includes(next.security)) {
+    return { field: "security" };
+  }
+  if (next.username === null) {
+    return { field: "username" };
+  }
+  if (!isEmail(next.fromAddress)) {
+    return { field: "fromAddress" };
+  }
+  if (next.fromName === null) {
+    return { field: "fromName" };
+  }
+  if (next.replyTo !== "" && !isEmail(next.replyTo)) {
+    return { field: "replyTo" };
+  }
+  next.address = cleanAddress(next.address || "");
+  if (next.address === "") {
+    return { field: "address" };
+  }
+  // the saved password only ever goes to the server it was entered for
+  const sameServer =
+    next.host === current.host &&
+    next.port === current.port &&
+    next.username === current.username;
+  const typed = typeof given.password === "string" ? given.password : "";
+  if (typed.length > 1024 || typed.includes("\u0000")) {
+    return { field: "password" };
+  }
+  next.password = typed !== "" ? typed : sameServer ? current.password : "";
+  if (next.username === "") {
+    next.password = "";
+  } else if (next.password === "") {
+    return { field: "password" };
+  }
+  if (
+    next.security === "none" &&
+    next.username !== "" &&
+    !isThisMachine(next.host)
+  ) {
+    return { field: "security" };
+  }
+  return { settings: next };
+}
+
+async function saveSettings(haxcms, settings) {
+  await systemConfigStorage(haxcms, "secret-config").write(MAIL_KEY, settings);
+}
+
+/** Stop sending mail and forget the server. */
+async function clearSettings(haxcms) {
+  await systemConfigStorage(haxcms, "secret-config").write(MAIL_KEY, {});
+}
+
+function getLogPath(haxcms) {
+  return path.join(
+    path.dirname(reauthentication.getStorePath(haxcms)),
+    "mailLog.json",
+  );
+}
+
+/**
+ * Count one message of a kind to a recipient, or say no.
+ * Security (SEC-MAIL, SEC-RATELIMIT): a log that can't be read or written
+ * says no.
+ */
+function takeTurn(haxcms, kind, to, now) {
+  const seconds = Math.floor(
+    (typeof now === "number" ? now : Date.now()) / 1000,
+  );
+  const who = crypto
+    .createHmac("sha256", haxcms.privateKey + haxcms.salt)
+    .update("haxcms-mail-log\n" + kind + "\n" + String(to).toLowerCase())
+    .digest("base64url");
+  try {
+    return reauthentication.withStoreLock(haxcms, function () {
+      const logPath = getLogPath(haxcms);
+      let sent = [];
+      if (fs.existsSync(logPath)) {
+        sent = JSON.parse(fs.readFileSync(logPath, "utf8")).sent;
+        if (!Array.isArray(sent)) {
+          return false;
+        }
+      }
+      sent = sent.filter(
+        (s) => s && Number.isInteger(s.at) && s.at > seconds - WINDOW_SECONDS,
+      );
+      if (
+        sent.length >= PER_INSTALL ||
+        sent.filter((s) => s.who === who).length >= PER_RECIPIENT
+      ) {
+        return false;
+      }
+      sent.push({ at: seconds, who: who });
+      writeFileAtomic(logPath, JSON.stringify({ sent: sent }), 0o600, 0o700);
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** One of the messages in mailMessages.json, filled in. */
+function compose(kind, values) {
+  const fill = (text) =>
+    text.replace(/\{(\w+)\}/g, (all, name) =>
+      Object.prototype.hasOwnProperty.call(values, name)
+        ? String(values[name])
+        : all,
+    );
+  const lines = messages[kind].lines;
+  return {
+    subject: fill(messages[kind].subject),
+    text: lines.map(fill).join("\n\n") + "\n",
+    html:
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' +
+      escapeHtml(fill(messages[kind].subject)) +
+      '</title></head><body style="font-family:sans-serif;font-size:16px;line-height:1.5">' +
+      lines
+        .map((line) => {
+          const text = escapeHtml(fill(line));
+          if (line === "{link}") {
+            return '<p><a href="' + text + '">' + text + "</a></p>";
+          }
+          return line === "{code}"
+            ? '<p style="font-size:28px;font-weight:bold;letter-spacing:4px">' +
+                text +
+                "</p>"
+            : "<p>" + text + "</p>";
+        })
+        .join("") +
+      "</body></html>",
+  };
+}
+
+/** How the person's site is named in a message: its host and path. */
+function siteLabel(address) {
+  return address.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
+// tests put a function here, so no test sends real mail
+let capture = null;
+function captureMail(fn) {
+  capture = fn;
+}
+
+async function deliver(settings, message) {
+  if (capture) {
+    return capture(message, settings);
+  }
+  const { createTransport } = await import("nodemailer");
+  const transport = createTransport({
+    host: settings.host,
+    port: settings.port,
+    secure: settings.security === "tls",
+    requireTLS: settings.security === "starttls",
+    ignoreTLS: settings.security === "none",
+    auth:
+      settings.username === ""
+        ? undefined
+        : { user: settings.username, pass: settings.password },
+    connectionTimeout: TIMEOUT_MS,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: TIMEOUT_MS,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+  try {
+    await transport.sendMail(message);
+  } finally {
+    transport.close();
+  }
+}
+
+// what went wrong, in one word, with nothing of the server's own answer
+function reasonFor(error) {
+  const code = error && typeof error.code === "string" ? error.code : "";
+  if (code === "EAUTH" || code === "ENOAUTH" || code === "EOAUTH2") {
+    return "auth";
+  }
+  if (code === "EENVELOPE" || code === "EMESSAGE") {
+    return "refused";
+  }
+  if (code === "ETLS" || /TLS|SSL|certificate/i.test(String(error?.message))) {
+    return "tls";
+  }
+  return "connect";
+}
+
+/**
+ * Send one of the messages in mailMessages.json. Never throws.
+ * @param {string} kind signIn | verify | test
+ * @param {string} to one address, from saved config or an account
+ * @param {object|function} values what the message fills in; a function is
+ *   only called once the message may be sent
+ * @returns {Promise<{ok: boolean, reason: string}>} reason is "" | off |
+ *   recipient | limit | auth | tls | refused | connect
+ */
+async function send(haxcms, kind, to, values = {}) {
+  const settings = readSettings(haxcms);
+  if (!isOffered(haxcms) || !isSetUp(settings)) {
+    return { ok: false, reason: "off" };
+  }
+  if (!isEmail(to)) {
+    return { ok: false, reason: "recipient" };
+  }
+  if (!takeTurn(haxcms, kind, to)) {
+    return { ok: false, reason: "limit" };
+  }
+  const site = siteLabel(settings.address);
+  try {
+    const filled = typeof values === "function" ? values() : values;
+    const message = compose(kind, Object.assign({ site: site }, filled));
+    if (CONTROL.test(message.subject)) {
+      return { ok: false, reason: "refused" };
+    }
+    await deliver(
+      settings,
+      Object.assign(message, {
+        from: {
+          name: settings.fromName || site,
+          address: settings.fromAddress,
+        },
+        to: { name: "", address: to },
+        replyTo: settings.replyTo || undefined,
+        headers: { "Auto-Submitted": "auto-generated" },
+      }),
+    );
+    return { ok: true, reason: "" };
+  } catch (e) {
+    const reason = reasonFor(e);
+    console.error("HAXCMS: a message could not be sent (" + reason + ")");
+    return { ok: false, reason: reason };
+  }
+}
+
+module.exports = {
+  WINDOW_SECONDS,
+  captureMail,
+  checkSettings,
+  clearSettings,
+  compose,
+  describe,
+  getLogPath,
+  isAvailable,
+  isEmail,
+  isOffered,
+  readSettings,
+  saveSettings,
+  send,
+};

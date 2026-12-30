@@ -1,5 +1,6 @@
 const sessionRoutes = require("../systemRoutes/v1/session.js");
 const accountRoutes = require("../systemRoutes/v1/routes/account.js");
+const mailRoutes = require("../systemRoutes/v1/routes/mail.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
 const archivedSitesRoutes = require("../systemRoutes/v1/routes/archivedSites.js");
 const notificationsRoutes = require("../systemRoutes/v1/routes/notifications.js");
@@ -198,8 +199,52 @@ addRouteHandler(
 addRouteHandler(
   SystemRoutesMap,
   "post",
+  "session/magic-link/request",
+  mailRoutes.requestMagicLink,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
   "user/password",
   accountRoutes.changePassword,
+);
+addRouteHandler(SystemRoutesMap, "get", "user/email", accountRoutes.getEmail);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "user/email/verify",
+  accountRoutes.verifyEmail,
+);
+addRouteHandler(SystemRoutesMap, "post", "user/email", accountRoutes.setEmail);
+addRouteHandler(
+  SystemRoutesMap,
+  "delete",
+  "user/email",
+  accountRoutes.removeEmail,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "configuration/mail",
+  mailRoutes.getMail,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "patch",
+  "configuration/mail",
+  mailRoutes.saveMail,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "delete",
+  "configuration/mail",
+  mailRoutes.removeMail,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "configuration/mail/test",
+  mailRoutes.testMail,
 );
 addRouteHandler(
   SystemRoutesMap,
@@ -682,6 +727,7 @@ const SystemV1OpenRoutes = [
   "session/login",
   "session/logout",
   "session/magic-link",
+  "session/magic-link/request",
   "session",
   "session/refresh",
   "session/connection-settings",
@@ -713,6 +759,8 @@ const SystemV1AdminRoutes = [
   "configuration/media",
   "configuration/localization",
   "configuration/performance",
+  "configuration/mail",
+  "configuration/mail/test",
   "configuration/schema-files/operations",
   "themes",
   "languages",

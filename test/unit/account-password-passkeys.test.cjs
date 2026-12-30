@@ -693,7 +693,12 @@ describe("where nothing changes", () => {
     test("no such routes: " + Object.keys(opts)[0], async (t) => {
       setup(t, opts);
       for (const route of [
-        ...Object.values(account),
+        account.changePassword,
+        account.listPasskeys,
+        account.passkeyOptions,
+        account.addPasskey,
+        account.renamePasskey,
+        account.removePasskey,
         reauthRoutes.reauthenticateOptions,
       ]) {
         let passed = false;

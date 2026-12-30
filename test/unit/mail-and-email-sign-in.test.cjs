@@ -1,0 +1,544 @@
+"use strict";
+
+// mail: the SMTP server, an account's email address, and sign-in links sent
+// to it (haxtheweb/issues#3579, haxtheweb/issues#3335)
+//
+// src/lib/mail.js, src/lib/accountEmail.js and their routes. This pins:
+//   - nothing is sent until it is set up; setting it up needs a fresh
+//     sign-in check; the password is never sent back and never follows to
+//     another server or over a connection that is not encrypted
+//   - no header can be added; links start with the saved address
+//   - an address counts only once its code came back, within five tries
+//   - asking for a link always gets the same answer, never the link, and is
+//     limited; the link signs in and lets a new password be set
+//   - none of it exists on HAXiam or where the server runs without sign-in
+//
+// Parity: haxcms-php carries a test under the same name for the same rules.
+// CommonJS, globalThis, node:test + node:assert/strict.
+
+const { test, describe } = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+const accountEmail = require("../../src/lib/accountEmail.js");
+const magicLinks = require("../../src/lib/magicLinks.js");
+const mail = require("../../src/lib/mail.js");
+const reauthentication = require("../../src/lib/reauthentication.js");
+const accountRoutes = require("../../src/systemRoutes/v1/routes/account.js");
+const mailRoutes = require("../../src/systemRoutes/v1/routes/mail.js");
+const magicLinkRoute = require("../../src/systemRoutes/v1/routes/magicLink.js");
+const {
+  buildConnectionSettings,
+} = require("../../src/systemRoutes/v1/routes/connectionSettings.js");
+const { startSmtpServer } = require("../_helpers/smtp-server.cjs");
+
+const USER = "owner";
+const HOST = "hax.example.test";
+const SECRET = crypto.randomBytes(9).toString("hex");
+const SETTINGS = {
+  host: "smtp.example.test",
+  port: 587,
+  security: "starttls",
+  username: "mailer",
+  password: SECRET,
+  fromAddress: "hax@example.test",
+  fromName: "Our HAX",
+  address: "https://hax.example.test/web/",
+};
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "haxcms-mail-"));
+let counter = 0;
+
+test.after(() => {
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+});
+
+function fakeRes() {
+  return {
+    statusCode: 200,
+    body: null,
+    cookies: [],
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(obj) {
+      this.body = obj;
+      return this;
+    },
+    end() {},
+    set() {},
+    setHeader() {},
+    cookie(name, value) {
+      this.cookies.push(value);
+    },
+  };
+}
+
+/** @returns {Array} the messages that would have been sent */
+function setup(t, opts = {}) {
+  counter += 1;
+  const configDirectory = path.join(tempRoot, "config-" + counter);
+  fs.mkdirSync(configDirectory);
+  const original = {};
+  for (const key of [
+    "configDirectory",
+    "config",
+    "HAXCMS_DISABLE_JWT_CHECKS",
+    "user",
+    "superUser",
+  ]) {
+    original[key] = HAXCMS[key];
+  }
+  const record = { name: USER, password: HAXCMS.hashPassword(SECRET) };
+  Object.assign(HAXCMS, {
+    configDirectory: configDirectory,
+    config: Object.assign({}, original.config, {
+      iam: !!opts.haxiam,
+      deploymentProfile: opts.haxiam ? "haxiam-managed" : "",
+      security: { magicLink: { enabled: opts.links !== false } },
+    }),
+    HAXCMS_DISABLE_JWT_CHECKS: !!opts.noLogin,
+    user: record,
+    superUser: Object.assign({}, record),
+  });
+  t.mock.method(HAXCMS, "isProductionRuntime", () => false);
+  t.mock.method(console, "error", () => {});
+  const sent = [];
+  mail.captureMail(
+    opts.real
+      ? null
+      : async (message, settings) => {
+          if (opts.fail) {
+            throw opts.fail;
+          }
+          sent.push(Object.assign({ settings: settings }, message));
+        },
+  );
+  t.after(() => {
+    mail.captureMail(null);
+    Object.assign(HAXCMS, original);
+  });
+  return sent;
+}
+
+function request(body = {}, scope = "") {
+  return {
+    ip: "198.51.100.9",
+    protocol: "https",
+    headers: Object.assign(
+      {
+        host: HOST,
+        accept: "application/json",
+        authorization: "Bearer " + HAXCMS.getJWT(USER),
+        "x-haxcms-user-token": HAXCMS.getRequestToken(USER),
+      },
+      scope
+        ? {
+            "x-haxcms-reauthentication": reauthentication.issue(
+              HAXCMS,
+              USER,
+              scope,
+            ).nonce,
+          }
+        : {},
+    ),
+    cookies: {},
+    query: {},
+    body: body,
+  };
+}
+
+async function call(route, req) {
+  const res = fakeRes();
+  await route(req, res);
+  return res;
+}
+
+const save = (settings, scope = "system.mail") =>
+  call(mailRoutes.saveMail, request({ mailSettings: settings }, scope));
+
+const codeIn = (message) => /^[0-9]{6}$/m.exec(message.text)[0];
+
+async function confirmEmail(sent, email = "me@example.test") {
+  const asked = await call(
+    accountRoutes.setEmail,
+    request({ email: email }, "user.email"),
+  );
+  assert.equal(asked.statusCode, 200, JSON.stringify(asked.body));
+  const done = await call(
+    accountRoutes.verifyEmail,
+    request({ code: codeIn(sent.at(-1)) }),
+  );
+  assert.equal(done.statusCode, 200, JSON.stringify(done.body));
+  return done.body.data;
+}
+
+const ask = (username) =>
+  call(mailRoutes.requestMagicLink, {
+    ip: "198.51.100.9",
+    protocol: "https",
+    headers: { host: HOST },
+    body: { username: username },
+  });
+
+describe("mail settings", () => {
+  test("need a fresh sign-in check and never give the password back", async (t) => {
+    setup(t);
+    const before = await call(mailRoutes.getMail, request());
+    assert.equal(before.body.data.ready, false);
+    const none = await save(SETTINGS, "");
+    assert.equal(none.statusCode, 403);
+    assert.equal(none.body.data.scope, "system.mail");
+    const done = await save(SETTINGS);
+    assert.equal(done.statusCode, 200, JSON.stringify(done.body));
+    assert.equal(done.body.data.ready, true);
+    assert.equal(done.body.data.hasPassword, true);
+    assert.equal(JSON.stringify(done.body).includes(SECRET), false);
+    const file = path.join(HAXCMS.configDirectory, "settings", "mailKeys.json");
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).password, SECRET);
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(file).mode & 0o077, 0);
+    }
+    const off = await call(mailRoutes.removeMail, request({}, "system.mail"));
+    assert.equal(off.body.data.ready, false);
+    assert.equal(fs.readFileSync(file, "utf8").includes(SECRET), false);
+  });
+
+  test("the password stays with the server it was entered for", async (t) => {
+    setup(t);
+    await save(SETTINGS);
+    const { password, ...rest } = SETTINGS;
+    assert.equal((await save({ ...rest, fromName: "New" })).statusCode, 200);
+    assert.equal(mail.readSettings(HAXCMS).password, password);
+    for (const change of [
+      { host: "evil.example.test" },
+      { port: 2525 },
+      { username: "someone" },
+    ]) {
+      const res = await save({ ...rest, ...change });
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.body.data.field, "password");
+    }
+  });
+
+  test("say which field is wrong", async (t) => {
+    setup(t);
+    const wrong = {
+      host: ["", "a b", "http://x", "x\r\ny", "-x"],
+      port: [0, 70000, "x"],
+      security: ["", "ssl"],
+      fromAddress: ["", "x", "a@b", "a@b.test\nBcc: c@d.test", "A <a@b.test>"],
+      fromName: ["x\r\nBcc: c@d.test", "a".repeat(121), 5],
+      replyTo: ["x"],
+      address: [
+        "",
+        "x",
+        "ftp://a.test",
+        "https://a:b@c.test",
+        "https://a.test/?x",
+      ],
+    };
+    for (const [field, values] of Object.entries(wrong)) {
+      for (const value of values) {
+        const res = await save({ ...SETTINGS, [field]: value });
+        assert.equal(res.statusCode, 400, field + ": " + value);
+        assert.equal(res.body.data.field, field, field + ": " + value);
+      }
+    }
+    const open = await save({ ...SETTINGS, security: "none" });
+    assert.equal(open.body.data.field, "security", "no password in the clear");
+    assert.equal(
+      (await save({ ...SETTINGS, security: "none", username: "" })).statusCode,
+      200,
+      "a relay that asks for none",
+    );
+  });
+
+  test("a test goes to a saved address, whatever the request says", async (t) => {
+    const sent = setup(t);
+    const early = await call(mailRoutes.testMail, request());
+    assert.equal(early.statusCode, 409);
+    await save(SETTINGS);
+    const done = await call(
+      mailRoutes.testMail,
+      request({ to: "x@example.test" }),
+    );
+    assert.equal(done.body.data.sentTo, SETTINGS.fromAddress);
+    assert.equal(sent[0].to.address, SETTINGS.fromAddress);
+    assert.deepEqual(sent[0].from, {
+      name: "Our HAX",
+      address: SETTINGS.fromAddress,
+    });
+    assert.equal(sent[0].subject, "Test message from hax.example.test/web");
+  });
+
+  test("a failure is told apart without the server's own words", async (t) => {
+    for (const [code, message] of [
+      ["EAUTH", /user name or password/],
+      ["ETLS", /secure connection/],
+      ["EENVELOPE", /refused the message/],
+      ["ECONNECTION", /could not be reached/],
+    ]) {
+      setup(t, { fail: Object.assign(new Error("private words"), { code }) });
+      await save(SETTINGS);
+      const res = await call(mailRoutes.testMail, request());
+      assert.equal(res.statusCode, 502);
+      assert.match(res.body.data.message, message);
+      assert.equal(JSON.stringify(res.body).includes("private"), false);
+    }
+  });
+
+  test("sending is limited per recipient, and the log names nobody", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    for (const status of [200, 200, 200, 429]) {
+      const res = await call(mailRoutes.testMail, request());
+      assert.equal(res.statusCode, status);
+    }
+    assert.equal(sent.length, 3);
+    const log = fs.readFileSync(mail.getLogPath(HAXCMS), "utf8");
+    assert.equal(log.includes("example"), false);
+    fs.writeFileSync(mail.getLogPath(HAXCMS), "{");
+    assert.equal((await mail.send(HAXCMS, "test", "z@z.test")).reason, "limit");
+  });
+});
+
+describe("through a real connection", () => {
+  test("a message arrives with both parts", async (t) => {
+    setup(t, { real: true });
+    const server = await startSmtpServer({
+      auth: true,
+      accept: (u, p) => u === "mailer" && p === SECRET,
+    });
+    t.after(() => server.close());
+    await save({
+      ...SETTINGS,
+      host: "127.0.0.1",
+      port: server.port,
+      security: "none",
+    });
+    const res = await call(mailRoutes.testMail, request());
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(server.messages[0].to, [SETTINGS.fromAddress]);
+    assert.match(
+      server.messages[0].raw,
+      /^From: Our HAX <hax@example\.test>$/m,
+    );
+    assert.match(server.messages[0].raw, /text\/plain/);
+    assert.match(server.messages[0].raw, /text\/html/);
+    // the wrong password
+    await save({
+      ...SETTINGS,
+      host: "127.0.0.1",
+      port: server.port,
+      security: "none",
+      password: "wrong",
+    });
+    const no = await call(mailRoutes.testMail, request());
+    assert.match(no.body.data.message, /user name or password/);
+  });
+
+  test("a server that offers no encryption gets nothing", async (t) => {
+    setup(t, { real: true });
+    const server = await startSmtpServer({ auth: true });
+    t.after(() => server.close());
+    await save({ ...SETTINGS, host: "127.0.0.1", port: server.port });
+    const res = await call(mailRoutes.testMail, request());
+    assert.equal(res.statusCode, 502);
+    assert.match(res.body.data.message, /secure connection/);
+    assert.equal(server.messages.length, 0);
+  });
+});
+
+describe("an account's email address", () => {
+  test("counts once its code came back", async (t) => {
+    const sent = setup(t);
+    const early = await call(
+      accountRoutes.setEmail,
+      request({ email: "me@example.test" }, "user.email"),
+    );
+    assert.equal(early.statusCode, 409, "mail is not set up");
+    await save(SETTINGS);
+    const none = await call(
+      accountRoutes.setEmail,
+      request({ email: "me@example.test" }),
+    );
+    assert.equal(none.body.data.scope, "user.email");
+    assert.equal(sent.length, 0);
+    assert.equal(
+      (
+        await call(
+          accountRoutes.setEmail,
+          request({ email: "me" }, "user.email"),
+        )
+      ).statusCode,
+      400,
+    );
+    const asked = await call(
+      accountRoutes.setEmail,
+      request({ email: "me@example.test" }, "user.email"),
+    );
+    assert.deepEqual(asked.body.data, {
+      email: "",
+      pending: "me@example.test",
+      mailReady: true,
+    });
+    const code = codeIn(sent[0]);
+    assert.equal(
+      fs.readFileSync(accountEmail.getStorePath(HAXCMS), "utf8").includes(code),
+      false,
+    );
+    assert.equal(accountEmail.canSendLinks(HAXCMS), false);
+    const done = await call(
+      accountRoutes.verifyEmail,
+      request({ code: code.slice(0, 3) + " " + code.slice(3) }),
+    );
+    assert.equal(done.body.data.email, "me@example.test");
+    assert.equal(accountEmail.canSendLinks(HAXCMS), true);
+    const gone = await call(
+      accountRoutes.removeEmail,
+      request({}, "user.email"),
+    );
+    assert.equal(gone.body.data.email, "");
+    assert.equal(accountEmail.canSendLinks(HAXCMS), false);
+  });
+
+  test("a code takes five tries and 15 minutes, and the old address stays until then", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    await confirmEmail(sent, "old@example.test");
+    await call(
+      accountRoutes.setEmail,
+      request({ email: "new@example.test" }, "user.email"),
+    );
+    const code = codeIn(sent.at(-1));
+    const wrong = code === "000000" ? "000001" : "000000";
+    assert.equal(
+      accountEmail.confirm(HAXCMS, USER, code, Date.now() + 16 * 60000),
+      false,
+    );
+    for (let i = 0; i < 5; i++) {
+      assert.equal(accountEmail.confirm(HAXCMS, USER, wrong), false);
+    }
+    assert.equal(accountEmail.confirm(HAXCMS, USER, code), false);
+    assert.equal(accountEmail.describe(HAXCMS, USER).email, "old@example.test");
+  });
+});
+
+describe("a sign-in link by email", () => {
+  test("signs in and lets a new password be set", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    await confirmEmail(sent);
+    const res = await ask(USER);
+    assert.equal(res.statusCode, 202);
+    const message = sent.at(-1);
+    assert.equal(message.to.address, "me@example.test");
+    const link = /https:\S+/.exec(message.text)[0];
+    assert.ok(
+      link.startsWith(
+        "https://hax.example.test/web/system/api/v1/session/magic-link?token=",
+      ),
+    );
+    const token = new URL(link).searchParams.get("token");
+    assert.equal(JSON.stringify(res.body).includes(token), false);
+    const signedIn = await call(
+      magicLinkRoute.magicLinkConsume,
+      request({ token: token }),
+    );
+    assert.equal(signedIn.statusCode, 200);
+    assert.ok(
+      reauthentication.recoveryUntil(
+        HAXCMS,
+        { cookies: { haxcms_refresh_token: signedIn.cookies[0] } },
+        USER,
+      ) > 0,
+    );
+  });
+
+  test("the answer is the same for anyone", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    await confirmEmail(sent);
+    const count = sent.length;
+    const known = await ask("ME@example.test");
+    assert.equal(sent.length, count + 1, "the address works as well");
+    for (const who of ["nobody", "", null, {}, "x@example.test"]) {
+      const res = await ask(who);
+      assert.equal(res.statusCode, 202);
+      assert.deepEqual(res.body, known.body);
+    }
+    assert.equal(sent.length, count + 1);
+  });
+
+  test("asking again and again cancels no link and sends only three", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    await confirmEmail(sent);
+    const count = sent.length;
+    for (let i = 0; i < 6; i++) {
+      await ask(USER);
+    }
+    assert.equal(sent.length, count + 3);
+    const first = /token=(\S+)/.exec(sent[count].text)[1];
+    assert.equal(magicLinks.consumeMagicLink(HAXCMS, first).ok, true);
+  });
+
+  test("a failed message still answers the same", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    await confirmEmail(sent);
+    mail.captureMail(async () => {
+      throw new Error("down");
+    });
+    assert.equal((await ask(USER)).statusCode, 202);
+  });
+
+  test("the sign-in screen is told only when one can be sent", async (t) => {
+    const sent = setup(t);
+    const told = async () =>
+      (
+        await buildConnectionSettings({ headers: { host: HOST } }, "")
+      ).script.includes('"emailSignIn":true');
+    assert.equal(await told(), false);
+    await save(SETTINGS);
+    assert.equal(await told(), false);
+    await confirmEmail(sent);
+    assert.equal(await told(), true);
+    HAXCMS.config.security.magicLink.enabled = false;
+    assert.equal(await told(), false);
+  });
+});
+
+describe("where nothing changes", () => {
+  for (const opts of [{ haxiam: true }, { noLogin: true }, {}]) {
+    test("no such route: " + JSON.stringify(opts), async (t) => {
+      setup(t, opts);
+      const routes = [mailRoutes.requestMagicLink];
+      if (opts.haxiam || opts.noLogin) {
+        routes.push(
+          mailRoutes.getMail,
+          mailRoutes.saveMail,
+          mailRoutes.removeMail,
+          mailRoutes.testMail,
+          accountRoutes.getEmail,
+          accountRoutes.setEmail,
+          accountRoutes.verifyEmail,
+          accountRoutes.removeEmail,
+        );
+      }
+      for (const route of routes) {
+        let passed = false;
+        await route(request(), fakeRes(), () => {
+          passed = true;
+        });
+        assert.equal(passed, true);
+      }
+      assert.equal((await mail.send(HAXCMS, "test", "a@b.test")).reason, "off");
+    });
+  }
+});

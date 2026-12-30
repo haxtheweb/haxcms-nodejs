@@ -4728,6 +4728,11 @@ node-releases@^2.0.54:
   resolved "https://registry.npmjs.org/node-releases/-/node-releases-2.0.54.tgz"
   integrity sha512-YHs7BmmcsdAI5Ozuf8JZo6PT0mv2GIWC9vMfvUC3dp65M8hn7Ux8CPL+2oBI7juNuj9d0ndhTcznq2ODBps9cQ==
 
+nodemailer@^11.4.1:
+  version "11.4.1"
+  resolved "https://registry.yarnpkg.com/nodemailer/-/nodemailer-11.4.1.tgz#83c5fb938f8542b64274ca24488f8e0f8d6f8a26"
+  integrity sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==
+
 nodemon@3.1.14:
   version "3.1.14"
   resolved "https://registry.npmjs.org/nodemon/-/nodemon-3.1.14.tgz"
