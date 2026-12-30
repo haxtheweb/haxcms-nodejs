@@ -4,6 +4,7 @@ const path = require("path");
 const url = require("url");
 const YAML = require("yaml");
 const { isRenameEnabled } = require("../../../lib/siteAddress.js");
+const { canSendLinks } = require("../../../lib/accountEmail.js");
 const { shouldEmbedBypassJwt } = require("../../../lib/listenHost.js");
 const { setUncachedResponseHeaders } = require("../../../lib/responseCache.js");
 
@@ -353,6 +354,11 @@ async function buildConnectionSettings(req, referer) {
   // this server allows it. Same as haxcms-php.
   if (isRenameEnabled(HAXCMS)) {
     returnDataObj.siteRename = true;
+  }
+  // haxtheweb/issues#3335: the sign-in screen offers "Email me a sign-in
+  // link" only where one can be sent. Same as haxcms-php.
+  if (canSendLinks(HAXCMS)) {
+    returnDataObj.emailSignIn = true;
   }
   const returnData = JSON.stringify(returnDataObj);
   let after = "";

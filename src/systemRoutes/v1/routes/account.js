@@ -3,6 +3,8 @@ const reauthentication = require("../../../lib/reauthentication.js");
 const magicLinks = require("../../../lib/magicLinks.js");
 const passkeys = require("../../../lib/passkeys.js");
 const accountPassword = require("../../../lib/accountPassword.js");
+const accountEmail = require("../../../lib/accountEmail.js");
+const mail = require("../../../lib/mail.js");
 const {
   passAsUnknownRoute,
   signedInUser,
@@ -17,16 +19,36 @@ const {
 //   POST   user/passkeys           { name, credential }
 //   PATCH  user/passkeys/:id       { name }
 //   DELETE user/passkeys/:id                                 user.passkeys
+//   GET    user/email
+//   POST   user/email              { email }: sends a code   user.email
+//   POST   user/email/verify       { code }
+//   DELETE user/email                                        user.email
 // The scope on the right is the fresh sign-in check the route asks for.
 // Keeping a new passkey asks for none of its own: it answers a challenge that
 // was only handed out after one, and the prompt can take longer than a nonce.
 const PASSWORD_SCOPE = "user.password";
 const PASSKEYS_SCOPE = "user.passkeys";
+const EMAIL_SCOPE = "user.email";
 
 function fail(res, status, message) {
   return res
     .status(status)
     .json({ status: status, data: { message: message } });
+}
+
+const MAIL_FAILURES = {
+  off: [409, "Mail is not set up"],
+  recipient: [400, "That is not an email address"],
+  limit: [429, "Too many messages were sent. Try again later"],
+  auth: [502, "The mail server refused the user name or password"],
+  tls: [502, "The mail server could not be reached over a secure connection"],
+  refused: [502, "The mail server refused the message"],
+  connect: [502, "The mail server could not be reached"],
+};
+
+function mailFailure(res, reason) {
+  const [status, message] = MAIL_FAILURES[reason] || MAIL_FAILURES.connect;
+  return fail(res, status, message);
 }
 
 /** Who asks, or null after answering. Runs `fn(user)` for a real account. */
@@ -167,7 +189,62 @@ const removePasskey = forSignedIn(async function (req, res, user) {
     : fail(res, 404, "That passkey was not found");
 });
 
+function emailState(user) {
+  return Object.assign(accountEmail.describe(HAXCMS, user), {
+    mailReady: mail.isAvailable(HAXCMS),
+  });
+}
+
+const getEmail = forSignedIn(async function (req, res, user) {
+  return res.json({ status: 200, data: emailState(user) });
+});
+
+const setEmail = forSignedIn(async function (req, res, user) {
+  if (!mail.isAvailable(HAXCMS)) {
+    return fail(res, 409, "Mail is not set up");
+  }
+  const email =
+    isPlainBody(req.body) && typeof req.body.email === "string"
+      ? req.body.email.trim()
+      : "";
+  if (!mail.isEmail(email)) {
+    return fail(res, 400, "That is not an email address");
+  }
+  if (!reauthentication.check(HAXCMS, req, EMAIL_SCOPE)) {
+    return res.status(403).json(reauthentication.requiredResponse(EMAIL_SCOPE));
+  }
+  const sent = await accountEmail.start(HAXCMS, user, email);
+  return sent.ok
+    ? res.json({ status: 200, data: emailState(user) })
+    : mailFailure(res, sent.reason);
+});
+
+const verifyEmail = forSignedIn(async function (req, res, user) {
+  const code =
+    isPlainBody(req.body) && typeof req.body.code === "string"
+      ? req.body.code.replace(/\s+/g, "")
+      : "";
+  return accountEmail.confirm(HAXCMS, user, code)
+    ? res.json({ status: 200, data: emailState(user) })
+    : fail(res, 400, "That code is not correct or has expired");
+});
+
+const removeEmail = forSignedIn(async function (req, res, user) {
+  if (!reauthentication.check(HAXCMS, req, EMAIL_SCOPE)) {
+    return res.status(403).json(reauthentication.requiredResponse(EMAIL_SCOPE));
+  }
+  accountEmail.remove(HAXCMS, user);
+  return res.json({ status: 200, data: emailState(user) });
+});
+
 module.exports = {
+  fail,
+  forSignedIn,
+  mailFailure,
+  getEmail,
+  removeEmail,
+  setEmail,
+  verifyEmail,
   addPasskey,
   changePassword,
   listPasskeys,
