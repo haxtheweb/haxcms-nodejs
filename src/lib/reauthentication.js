@@ -305,17 +305,22 @@ function consume(haxcms, user, scope, nonce, now) {
   try {
     return withStoreLock(haxcms, function () {
       const used = loadUsed(haxcms);
-      const kept = {};
-      Object.keys(used).forEach(function (key) {
-        if (Number.isSafeInteger(used[key]) && used[key] > seconds) {
-          kept[key] = used[key];
+      // a Map, so an id is only ever a key and never a property name
+      const kept = new Map();
+      Object.entries(used).forEach(function (entry) {
+        if (
+          ID_PATTERN.test(entry[0]) &&
+          Number.isSafeInteger(entry[1]) &&
+          entry[1] > seconds
+        ) {
+          kept.set(entry[0], entry[1]);
         }
       });
-      if (Object.prototype.hasOwnProperty.call(kept, id)) {
+      if (kept.has(id)) {
         return false;
       }
-      kept[id] = issuedAt + NONCE_TTL_SECONDS;
-      saveUsed(haxcms, kept);
+      kept.set(id, issuedAt + NONCE_TTL_SECONDS);
+      saveUsed(haxcms, Object.fromEntries(kept));
       return true;
     });
   } catch {
