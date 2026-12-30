@@ -335,6 +335,8 @@ test("a system key saved while a site is loaded reaches that site", async () => 
 test("saving the feeds settings rewrites the feeds, and later saves keep them (haxtheweb/issues#3559 S9)", async () => {
   writeSitePlugins(undefined);
   const site = await makeSite("Scopes Feeds");
+  // a feed is only written for a site with an address
+  site.manifest.metadata.site.domain = "https://example.org/feeds/";
   for (const title of ["Second", "Third"]) {
     await site.addPage(null, title, "html", title.toLowerCase());
   }

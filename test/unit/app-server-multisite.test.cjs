@@ -930,6 +930,30 @@ test("a missing page without an extension renders the page-miss shell at 404", a
   assert.ok(result.bodyText.indexOf("The page miss, it burns!") !== -1);
 });
 
+test("the addresses the front end draws itself answer 200 without a page; other x/ addresses are missing", async () => {
+  for (const route of [
+    "x/displays/search?search=a",
+    "x/displays/tags",
+    "x/print/",
+  ]) {
+    const result = await request(
+      "GET",
+      runtime.baseUrl + "/_sites/" + SITE_NAME + "/" + route,
+      {},
+    );
+    assert.equal(result.status, 200, route);
+    assert.ok(result.bodyText.indexOf("haxcms-page-miss") === -1, route);
+    assert.match(result.bodyText, /name="robots" content="noindex/);
+  }
+  const nope = await request(
+    "GET",
+    runtime.baseUrl + "/_sites/" + SITE_NAME + "/" + "x/nope",
+    {},
+  );
+  assert.equal(nope.status, 404);
+  assert.ok(nope.bodyText.indexOf("haxcms-page-miss") !== -1);
+});
+
 test("an unpublished page gives nothing about itself in the shell or its variants", async () => {
   const site = await HAXCMS.loadSite(SITE_NAME);
   const item = site.manifest.items.find(function (i) {

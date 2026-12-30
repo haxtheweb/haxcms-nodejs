@@ -48,6 +48,16 @@ Visit http://localhost:3000 if it doesn't automatically open
   your LAN set `HAXCMS_HOST=0.0.0.0`; a loud warning is printed because anyone
   who can reach the port can edit every site.
 
+### Public address
+
+- `HAXCMS_PUBLIC_URL` is the address people reach this install at (e.g.
+  `https://hax.example.edu`). A site with no Domain of its own uses it, plus the
+  sites folder and the site's name, wherever a plugin has to write a full address:
+  RSS and Atom feeds, calendar files, webhooks. With neither set those leave the
+  address out or write nothing, since a made-up one would lead nowhere. Sites
+  are taken to be under `/sites/`; this server answers them under `/_sites/`,
+  so without a proxy that maps the two set `HAXCMS_SITES_PATH=_sites` as well.
+
 ### Embedding (`HAXCMS_EMBEDDED`)
 
 - `HAXCMS_EMBEDDED=1` is for hosting haxcms-nodejs inside another runtime, such
