@@ -610,3 +610,44 @@ describe("choosing what an import brings over (include)", () => {
     assert.ok(!("selectable" in res.body.data));
   });
 });
+
+describe("an upload that is no archive (haxtheweb/issues#3585)", () => {
+  const fixture = path.join(
+    spec,
+    "optional-plugins/importer-wordpress/tests/fixtures/garden.xml",
+  );
+
+  test("a WordPress export becomes a site by the plugin's full id (\"wordpress\" is core's own importer)", async () => {
+    const on = await pluginSystem.enable(null, "importer-wordpress", {});
+    assert.equal(on.status, 200, JSON.stringify(on));
+    pluginSystem.reset();
+    const upload = () => uploadOf("garden.xml", fs.readFileSync(fixture));
+    const count = await inspectReq("importer-wordpress", { files: upload() });
+    assert.deepEqual(count.body.data.kinds, { pages: 8, posts: 4, files: 5 });
+    assert.deepEqual(count.body.data.selectable, ["pages", "posts"]);
+    const res = await importReq("importer-wordpress", {
+      files: upload(),
+      body: { include: "pages" },
+    });
+    const { data } = res.body;
+    assert.equal(data.filename, "garden");
+    assert.deepEqual(
+      data.items.map((item) => item.title),
+      [
+        "Welcome",
+        "Visit",
+        "Contact",
+        "About us",
+        "The team",
+        "Members only",
+        "Next year",
+        "Blog",
+      ],
+    );
+    // images are left as addresses for createSite to fetch
+    assert.equal(
+      data.files["2024/05/gate.jpg"],
+      "https://www.garden.example/wp-content/uploads/2024/05/gate.jpg",
+    );
+  });
+});
