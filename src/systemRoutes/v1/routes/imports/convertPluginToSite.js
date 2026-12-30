@@ -172,7 +172,7 @@ async function filesFor(list, archivePath) {
       }
     } else if (typeof entry.entry === "string" && entry.entry !== "") {
       if (archivePath) {
-        wanted.push({ entry: entry.entry, name });
+        wanted.push({ entry: entry.entry, inside: entry.inside, name });
       } else {
         warnings.push({
           file: name,

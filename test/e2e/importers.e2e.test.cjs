@@ -46,6 +46,7 @@ const IMPORTERS = [
     platform: "importer-wordpress",
   },
   { id: "importer-moodle", from: "fixture", file: "water-and-rock.mbz" },
+  { id: "importer-notion-export", from: "fixture", file: "garden.zip" },
 ];
 
 let runtime = null;
