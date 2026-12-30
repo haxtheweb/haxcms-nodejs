@@ -103,7 +103,7 @@ function getEffectivePerformanceSettings(settings, env = process.env) {
 }
 
 /** Writes the block into config.json, keeping every other key. Returns the stored block. */
-async function writePerformanceSettings(haxcms, payload) {
+async function writePerformanceSettings(haxcms, payload, hooks = null) {
   const filePath = getPerformanceSettingsFilePath(haxcms);
   if (!(await fs.pathExists(filePath))) {
     throw new Error("Unable to locate config.json for performance settings");
@@ -121,6 +121,14 @@ async function writePerformanceSettings(haxcms, payload) {
   if (Object.prototype.hasOwnProperty.call(payload.pageCache, "storage")) {
     current.pageCache.storage = payload.pageCache.storage;
   }
+  if (hooks) {
+    await hooks.ask(
+      current,
+      isPlainObject(config.performance)
+        ? normalizePerformanceSettings(config.performance)
+        : null,
+    );
+  }
   if (!isPlainObject(config.performance)) {
     config.performance = {};
   }
@@ -128,6 +136,9 @@ async function writePerformanceSettings(haxcms, payload) {
   writeFileAtomic(filePath, `${JSON.stringify(config, null, 2)}\n`);
   if (haxcms && isPlainObject(haxcms.config)) {
     haxcms.config.performance = config.performance;
+  }
+  if (hooks) {
+    await hooks.saved(current);
   }
   return current;
 }

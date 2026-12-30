@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
+const {
   hasSupportedLocalizationSettingsPayload,
   isValidDefaultLanguagePayloadValue,
   writeLocalizationSettings,
@@ -75,12 +79,17 @@ async function saveLocalizationSettings(req, res) {
     const localizationSettings = await writeLocalizationSettings(
       HAXCMS,
       payload,
+      systemSettingSave(HAXCMS, req, "localization"),
     );
     return res.json({
       status: 200,
       data: localizationSettings,
     });
-  } catch {
+  } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     return res.status(500).json({
       status: 500,
       data: {

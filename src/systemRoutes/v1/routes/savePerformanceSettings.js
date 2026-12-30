@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
+const {
   performanceSettingsValidationError,
   readPerformanceSettings,
   getEffectivePerformanceSettings,
@@ -49,14 +53,22 @@ async function savePerformanceSettings(req, res) {
     });
   }
   try {
-    await writePerformanceSettings(HAXCMS, payload);
+    await writePerformanceSettings(
+      HAXCMS,
+      payload,
+      systemSettingSave(HAXCMS, req, "performance"),
+    );
     return res.json({
       status: 200,
       data: getEffectivePerformanceSettings(
         await readPerformanceSettings(HAXCMS),
       ),
     });
-  } catch {
+  } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     return res.status(500).json({
       status: 500,
       data: {

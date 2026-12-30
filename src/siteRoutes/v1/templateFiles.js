@@ -10,6 +10,8 @@
 const EntityRegistry = require("../../lib/EntityRegistry.js");
 const JosIndexStorage = require("../../lib/JosIndexStorage.js");
 const templateFiles = require("../../lib/templateFiles.js");
+const { recordSaveFor } = require("../../lib/plugins/pluginSaves.js");
+const pluginSystem = require("../../lib/plugins/pluginSystem.js");
 const { RETRY_AFTER_SECONDS } = require("../../lib/siteWriteLock.js");
 const { resolveSiteForRequest } = require("./siteRouteUtils.js");
 const { HAXCMS } = require("../../lib/HAXCMS.js");
@@ -58,6 +60,9 @@ async function respond(req, res, work) {
       ),
     );
   } catch (e) {
+    if (e instanceof pluginSystem.PluginRefusal) {
+      return pluginSystem.refuse(res, e.veto);
+    }
     const code = e && typeof e.code === "string" ? e.code : "";
     if (e instanceof templateFiles.TemplateFilesError) {
       return send(
@@ -79,10 +84,26 @@ async function respond(req, res, work) {
   }
 }
 
+// carrying files changes the template (metadata.files), so for one of the
+// site's own it is an update plugins hear about (haxtheweb/issues#3564)
+async function carry(req, site, storage, scope, key) {
+  const stored = scope === "site" ? storage.get(key, { scope }) : null;
+  if (!stored) {
+    return templateFiles.carry(site, storage, scope, key);
+  }
+  const save = await recordSaveFor(site, req)("template", stored, stored);
+  if (save.veto) {
+    throw new pluginSystem.PluginRefusal(save.veto);
+  }
+  const files = await templateFiles.carry(site, storage, scope, key);
+  await save.after(storage.get(key, { scope }));
+  return files;
+}
+
 module.exports = {
   carryTemplateFiles: (req, res) =>
     respond(req, res, async (site, storage, scope, key) => ({
-      files: await templateFiles.carry(site, storage, scope, key),
+      files: await carry(req, site, storage, scope, key),
     })),
   useTemplate: (req, res) =>
     respond(req, res, (site, storage, scope, key) =>

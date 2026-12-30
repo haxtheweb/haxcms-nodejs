@@ -112,7 +112,7 @@ async function readLocalizationSettings(haxcms) {
 // changed and written inside the system write lock, atomically, keeping
 // every other key. A config.json that is there but does not parse is never
 // written over (haxtheweb/issues#2967); the save is refused instead.
-async function writeLocalizationSettings(haxcms, settings = {}) {
+async function writeLocalizationSettings(haxcms, settings = {}, hooks = null) {
   const filePath = getLocalizationSettingsFilePath(haxcms);
   const source =
     settings && typeof settings === "object" && !Array.isArray(settings)
@@ -147,6 +147,14 @@ async function writeLocalizationSettings(haxcms, settings = {}) {
       if (Object.prototype.hasOwnProperty.call(source, "defaultLanguage")) {
         next.defaultLanguage = normalizeDefaultLanguage(source.defaultLanguage);
       }
+      if (hooks) {
+        await hooks.ask(
+          next,
+          Object.keys(existingLocalization).length > 0
+            ? normalizeLocalizationSettings(existingLocalization)
+            : null,
+        );
+      }
       fullConfig.localization = next;
       writeFileAtomic(filePath, `${JSON.stringify(fullConfig, null, 2)}\n`);
       return next;
@@ -155,6 +163,9 @@ async function writeLocalizationSettings(haxcms, settings = {}) {
   );
   if (haxcms && haxcms.config && typeof haxcms.config === "object") {
     haxcms.config.localization = nextSettings;
+  }
+  if (hooks) {
+    await hooks.saved(nextSettings);
   }
   return nextSettings;
 }

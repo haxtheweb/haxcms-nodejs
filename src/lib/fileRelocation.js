@@ -111,6 +111,7 @@ function planRegions(site, moves) {
       if (rewritten.count > 0) {
         const { id, title, order, metadata } = stored;
         out.push({
+          previous: stored,
           record: { id, title, order, metadata, content: rewritten.content },
         });
       }
@@ -128,8 +129,9 @@ function planThemeSettings(site, moves) {
     const storage = require("./themeSettingsForm.js").storageFor(site);
     for (const theme of storage.storedKeys()) {
       const doc = storage.read(theme);
+      const previous = copy(doc);
       if (doc && rewriteMetadata(doc, moves) > 0) {
-        out.push({ theme, doc });
+        out.push({ theme, doc, previous });
       }
     }
   } catch {
@@ -265,7 +267,11 @@ function refuseLocked(plan) {
   throw error;
 }
 
-/** Each page a plan rewrites is a page save; a veto throws. */
+/**
+ * Each page, region and theme's settings a plan rewrites is a save of it; a
+ * veto throws, before any file has moved. Pages' saves are answered in order;
+ * the others are kept on their entry, for once each is written.
+ */
 async function askPlugins(site, plan, actor) {
   const saves = [];
   for (const entry of plan.pages) {
@@ -282,6 +288,27 @@ async function askPlugins(site, plan, actor) {
       throw new RelocationError(save.veto.message, save.veto.status || 409);
     }
     saves.push(save);
+  }
+  const ask = async (entry, type, record, previous) => {
+    entry.save = await pluginSystem.recordSave(site, type, record, previous, {
+      user: actor,
+    });
+    if (entry.save.veto) {
+      const { message, status } = entry.save.veto;
+      throw new RelocationError(message, status || 409);
+    }
+  };
+  for (const entry of plan.regions) {
+    await ask(entry, "region", entry.record, entry.previous);
+  }
+  for (const entry of plan.themeSettings) {
+    const { theme: id, doc, previous } = entry;
+    await ask(
+      entry,
+      "theme-settings",
+      { id, values: doc.values },
+      { id, values: previous.values },
+    );
   }
   return saves;
 }
@@ -324,16 +351,20 @@ async function applyReferences(site, plan) {
     }
   };
   for (const entry of plan.regions) {
-    await attempt(`region ${entry.record.id}`, () =>
-      regionStorage(site).put(entry.record, { scope: "site" }),
-    );
+    await attempt(`region ${entry.record.id}`, async () => {
+      const stored = await regionStorage(site).put(entry.record, {
+        scope: "site",
+      });
+      await entry.save.after(stored);
+    });
   }
   for (const entry of plan.themeSettings) {
-    await attempt(`the ${entry.theme} settings`, () =>
-      require("./themeSettingsForm.js")
+    await attempt(`the ${entry.theme} settings`, async () => {
+      await require("./themeSettingsForm.js")
         .storageFor(site)
-        .write(entry.theme, entry.doc),
-    );
+        .write(entry.theme, entry.doc);
+      await entry.save.after({ id: entry.theme, values: entry.doc.values });
+    });
   }
   for (const entry of plan.decks) {
     await attempt(entry.path, () =>

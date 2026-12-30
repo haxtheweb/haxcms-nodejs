@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
+const {
   hasSupportedMediaSettingsPayload,
   normalizeJpegQuality,
   normalizeMaxUploadSizeMb,
@@ -117,7 +121,11 @@ async function saveMediaSettings(req, res) {
     });
   }
   try {
-    const mediaSettings = await writeMediaSettings(HAXCMS, payload);
+    const mediaSettings = await writeMediaSettings(
+      HAXCMS,
+      payload,
+      systemSettingSave(HAXCMS, req, "media"),
+    );
     // acceptedFormatsChosen is storage bookkeeping (an images-only list
     // saved before uploads honored it reads as the default); the answer keeps
     // its documented shape
@@ -127,7 +135,11 @@ async function saveMediaSettings(req, res) {
       status: 200,
       data,
     });
-  } catch {
+  } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     return res.status(500).json({
       status: 500,
       data: {

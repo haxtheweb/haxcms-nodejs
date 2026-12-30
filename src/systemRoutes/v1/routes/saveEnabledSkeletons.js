@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
+const {
   normalizeMachineNameList,
   normalizeEnabledSkeletonMap,
   discoverSkeletons,
@@ -105,7 +109,11 @@ async function saveEnabledSkeletons(req, res) {
         enabledMap[key] = true;
       }
     }
-    const savedMap = await writeEnabledSkeletonMap(HAXCMS, enabledMap);
+    const savedMap = await writeEnabledSkeletonMap(
+      HAXCMS,
+      enabledMap,
+      systemSettingSave(HAXCMS, req, "enabledSkeletons"),
+    );
     const savedEnabled = Object.keys(savedMap).filter(
       (key) => savedMap[key] !== false,
     );
@@ -117,7 +125,11 @@ async function saveEnabledSkeletons(req, res) {
         settings: savedMap,
       },
     });
-  } catch {
+  } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     return res.status(500).json({
       status: 500,
       data: {

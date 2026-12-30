@@ -151,14 +151,21 @@ function readEnabledBlocks(haxcms) {
 
 /**
  * Save the choice. null puts the editor back on config.json's autoloader.
+ * hooks: the plugins' hooks around it (pluginSaves.systemSettingSave)
  * @returns the saved list, or null
  * @throws BlockSettingsError invalid-blocks (not a list of tags),
  *   unknown-block (a tag that can't be chosen), no-blocks (an empty list)
  */
-async function saveEnabledBlocks(haxcms, list) {
+async function saveEnabledBlocks(haxcms, list, hooks = null) {
   const storage = storageFor(haxcms);
   if (list === null) {
+    if (hooks) {
+      await hooks.ask(null, storage.read(KEY));
+    }
     await storage.remove(KEY);
+    if (hooks) {
+      await hooks.saved(null);
+    }
     return null;
   }
   if (!Array.isArray(list) || list.length > MAX_BLOCKS) {
@@ -191,7 +198,16 @@ async function saveEnabledBlocks(haxcms, list) {
     throw new BlockSettingsError("no-blocks", "Turn on at least one block");
   }
   clean.sort();
-  await storage.write(KEY, { enabled: clean });
+  await storage.update(KEY, async (existing) => {
+    const next = { enabled: clean };
+    if (hooks) {
+      await hooks.ask(next, existing);
+    }
+    return next;
+  });
+  if (hooks) {
+    await hooks.saved({ enabled: clean });
+  }
   return clean;
 }
 

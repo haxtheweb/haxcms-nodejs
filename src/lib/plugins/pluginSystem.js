@@ -321,6 +321,11 @@ function pluginSettings(dirs, site, config) {
 // content, user names or absolute paths. haxcms-php writes the same words (HAXCMSPluginSystem::activity).
 const ACTIVITY_PAST = { create: "created", update: "saved", delete: "deleted" };
 const ACTIVITY_LABEL_MAX = 80;
+// settings documents, named by the theme or the setting they are for
+const SETTINGS_ACTIVITY = {
+  "theme-settings": "Theme settings",
+  config: "System setting",
+};
 const ACTIVITY_EVENTS = {
   "site.after.create": (s) => `Site created: ${activityName(s.name)}`,
   "site.after.duplicate": (s) =>
@@ -377,6 +382,11 @@ function recordActivity(type, op, record, previous, site, operation) {
   const did = operationActivity(type, op, record, operation);
   if (did) {
     return `${did}: ${label}${onSite(site)}`;
+  }
+  // settings have no create: the first save of one is a save like the next
+  if (Object.prototype.hasOwnProperty.call(SETTINGS_ACTIVITY, type)) {
+    const done = op === "delete" ? "reset" : "saved";
+    return `${SETTINGS_ACTIVITY[type]} ${done}: ${label}${onSite(site)}`;
   }
   const noun = type.charAt(0).toUpperCase() + type.slice(1);
   return `${noun} ${ACTIVITY_PAST[op]}: ${label}${onSite(site)}`;
@@ -595,6 +605,22 @@ async function listening(site, opts = {}) {
 }
 
 /**
+ * The engine whose plugins hear about a record: the site's, or with site null the system's (HAXcms-wide plugins, for
+ * a system setting). null when no plugin is active there, so nothing is built or read for a save nobody listens to.
+ */
+async function hookHost(site, opts = {}) {
+  if (site !== null) {
+    return (await listening(site, opts)) ? host(site, opts) : null;
+  }
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await engineAvailable())) {
+    return null;
+  }
+  return (await rootHost(null, opts.root)).hasActive()
+    ? systemHost(opts)
+    : null;
+}
+
+/**
  * One core operation that changes many records (the outline save, a bulk site edit, creating pages) as one plugin
  * transaction for the whole request (spec/06): its before hooks, core's writes, then its after hooks, so
  * transaction.after.end fires once, after the files are written. beforeMany, afterMany, before and after called
@@ -709,10 +735,10 @@ async function log(site, level, message, extra = {}) {
  * core must not write; otherwise it writes `record` (plugins may have changed it).
  */
 async function before(site, type, record, previous, opts = {}) {
-  if (!(await listening(site, opts))) {
+  const h = await hookHost(site, opts);
+  if (!h) {
     return { record, veto: null, warnings: [] };
   }
-  const h = await host(site, opts);
   const op = opts.delete ? "delete" : previous ? "update" : "create";
   const r = await h.fire(`entity.before.${op}`, record, {
     entity: type,
@@ -733,10 +759,10 @@ async function before(site, type, record, previous, opts = {}) {
 
 /** Fire the after hooks once core has written (or deleted) the record. */
 async function after(site, type, record, previous, opts = {}) {
-  if (!(await listening(site, opts))) {
+  const h = await hookHost(site, opts);
+  if (!h) {
     return { warnings: [] };
   }
-  const h = await host(site, opts);
   const op = opts.delete ? "delete" : previous ? "update" : "create";
   const r = await h.fire(`entity.after.${op}`, record, {
     entity: type,
@@ -835,23 +861,87 @@ function siteSummary(site, extra = {}) {
  * write; otherwise it writes and then awaits after(stored). What the hooks return is not applied.
  */
 async function pageSave(site, record, previous, opts = {}) {
-  const idle = { veto: null, after: async () => {} };
-  if (process.env.HAXCMS_PLUGINS === "off" || !(await listening(site, opts))) {
-    return idle;
+  const { veto, after: done } = await recordSave(
+    site,
+    "page",
+    record,
+    previous,
+    opts,
+  );
+  return { veto, after: done };
+}
+
+/**
+ * The before hooks for one record a route is about to write or delete (opts.delete), with `site` null for a record
+ * of the system. Returns { veto, record, after }: on a veto core must not write; otherwise it writes, taking from
+ * `record` (what the hooks left) only what spec/06 says core takes for that type, and then awaits after(stored).
+ *
+ * Only a route a person's save goes through calls this. What core writes on its own (detected themes added to the
+ * list, the move of page-based regions, a new site's records from a Kit or an import) fires nothing.
+ */
+async function recordSave(site, type, record, previous, opts = {}) {
+  if (!(await hookHost(site, opts))) {
+    return { veto: null, record, after: async () => {} };
   }
   const plain = (v) => (v ? JSON.parse(JSON.stringify(v)) : v);
   const was = plain(previous);
-  const pre = await before(site, "page", plain(record), was, opts);
+  const pre = await before(site, type, plain(record), was, opts);
   if (pre.veto) {
-    return { veto: pre.veto, after: idle.after };
+    return { veto: pre.veto, record, after: async () => {} };
   }
   return {
     veto: null,
+    record: pre.record,
     after: async (stored) => {
       try {
-        await after(site, "page", plain(stored || record), was, opts);
+        await after(site, type, plain(stored || record), was, opts);
       } catch {
-        // the page is written; a plugin failing afterwards never undoes it
+        // the record is written; a plugin failing afterwards never undoes it
+      }
+    },
+  };
+}
+
+/** Thrown inside a settings write a plugin refused, so nothing is written; a route answers it with refuse(). */
+class PluginRefusal extends Error {
+  constructor(veto) {
+    super(veto.message);
+    this.name = "PluginRefusal";
+    this.veto = veto;
+  }
+}
+
+/**
+ * The entity hooks around one settings document: a theme's settings on a site (theme-settings), or with `site` null
+ * a system setting (config). A settings writer calls ask(next, previous) inside its write lock with the document it
+ * is about to store (null when it is about to remove it) and the stored one (null when there is none), then
+ * saved(stored) once it is written. The hooks see { id, values }; what they return is not applied, so a plugin can
+ * refuse a setting but never change one. ask throws PluginRefusal on a veto. Never used for a document that holds
+ * secrets (secret-config).
+ */
+function settingsSave(site, type, id, opts = {}) {
+  const doc = (values) => (values ? { id, values } : null);
+  let save = null;
+  return {
+    ask: async (next, previous) => {
+      const gone = next === null;
+      if (gone && !previous) {
+        return;
+      }
+      save = await recordSave(
+        site,
+        type,
+        doc(gone ? previous : next),
+        gone ? null : doc(previous),
+        gone ? { ...opts, delete: true } : opts,
+      );
+      if (save.veto) {
+        throw new PluginRefusal(save.veto);
+      }
+    },
+    saved: async (stored) => {
+      if (save) {
+        await save.after(doc(stored));
       }
     },
   };
@@ -1555,6 +1645,9 @@ module.exports = {
   alter,
   SPEC_VERSION: specVersion(),
   pageSave,
+  recordSave,
+  settingsSave,
+  PluginRefusal,
   refuse,
   siteRecord,
   siteSave,

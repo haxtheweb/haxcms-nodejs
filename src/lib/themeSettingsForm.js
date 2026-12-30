@@ -421,14 +421,24 @@ async function readView(storage, form) {
 
 /**
  * Save submitted values; resolves with the view of what was saved, or
- * rejects with a ConfigStorageError and writes nothing
+ * rejects with a ConfigStorageError and writes nothing. hooks: the plugins'
+ * hooks around it (pluginSaves.themeSettingsSave), for a save a person makes
  */
-async function save(storage, form, submitted) {
+async function save(storage, form, submitted, hooks = null) {
   const stored = await storage.update(
     form.element,
-    (current) => nextDocument(form.fields, form.defaults, current, submitted),
+    async (current) => {
+      const next = nextDocument(form.fields, form.defaults, current, submitted);
+      if (hooks) {
+        await hooks.ask(next.values, current && current.values);
+      }
+      return next;
+    },
     { valueSchema: valueSchema(form.fields) },
   );
+  if (hooks) {
+    await hooks.saved(stored.values);
+  }
   return view(form, stored);
 }
 

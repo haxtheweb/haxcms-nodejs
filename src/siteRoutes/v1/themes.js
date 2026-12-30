@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../lib/HAXCMS.js");
 const themeSettingsForm = require("../../lib/themeSettingsForm.js");
+const {
+  themeSettingsSave,
+  answerRefusal,
+} = require("../../lib/plugins/pluginSaves.js");
 const { RETRY_AFTER_SECONDS } = require("../../lib/siteWriteLock.js");
 const {
   normalizeBoolean,
@@ -311,10 +315,19 @@ async function themeSettingsRequest(req, res, saving) {
     const body =
       req && req.body && typeof req.body === "object" ? req.body : {};
     const data = saving
-      ? await themeSettingsForm.save(storage, form, body.values)
+      ? await themeSettingsForm.save(
+          storage,
+          form,
+          body.values,
+          themeSettingsSave(site, req, form.element),
+        )
       : await themeSettingsForm.readView(storage, form);
     return res.status(200).json({ status: 200, data });
   } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     if (e && e.name === "ConfigStorageError") {
       return res.status(e.status).json({
         status: e.status,

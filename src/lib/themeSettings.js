@@ -142,7 +142,7 @@ async function readEnabledThemeMap(haxcms) {
   }
 }
 
-async function writeEnabledThemeMap(haxcms, enabledThemes = {}) {
+async function writeEnabledThemeMap(haxcms, enabledThemes = {}, hooks = null) {
   const normalized = normalizeEnabledThemeMap(haxcms, enabledThemes);
   const keys = Object.keys(normalized).sort();
   const sorted = {};
@@ -152,9 +152,19 @@ async function writeEnabledThemeMap(haxcms, enabledThemes = {}) {
   }
   // the same file and shape as before, now an atomic write inside the
   // system write lock (haxtheweb/issues#3467)
-  await systemConfigStorage(haxcms).write("enabledThemes", {
-    enabledThemes: sorted,
-  });
+  await systemConfigStorage(haxcms).update(
+    "enabledThemes",
+    async (existing) => {
+      const next = { enabledThemes: sorted };
+      if (hooks) {
+        await hooks.ask(next, existing);
+      }
+      return next;
+    },
+  );
+  if (hooks) {
+    await hooks.saved({ enabledThemes: sorted });
+  }
   return sorted;
 }
 
