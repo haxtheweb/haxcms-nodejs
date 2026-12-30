@@ -1,5 +1,9 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
+const {
   normalizeMachineNameList,
   normalizeEnabledThemeMap,
   discoverThemes,
@@ -125,7 +129,11 @@ async function saveEnabledThemes(req, res) {
         enabledMap[key] = true;
       }
     }
-    const savedMap = await writeEnabledThemeMap(HAXCMS, enabledMap);
+    const savedMap = await writeEnabledThemeMap(
+      HAXCMS,
+      enabledMap,
+      systemSettingSave(HAXCMS, req, "enabledThemes"),
+    );
     const savedEnabled = Object.keys(savedMap).filter(
       (key) => savedMap[key] !== false,
     );
@@ -137,7 +145,11 @@ async function saveEnabledThemes(req, res) {
         settings: savedMap,
       },
     });
-  } catch {
+  } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     return res.status(500).json({
       status: 500,
       data: {

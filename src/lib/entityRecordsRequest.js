@@ -21,7 +21,13 @@
 // - when the host's user scope is one folder for every user
 //   (context.sharedUserScope, HAXiam until haxtheweb/issues#2479), the user
 //   scope is refused before anything is read or written, so one person's
-//   records never show up as another's.
+//   records never show up as another's;
+// - a site-scope save or delete goes through the plugins' entity hooks when
+//   the caller passes context.recordSave (haxtheweb/issues#3564): after the
+//   record is checked, before anything is written. A veto writes nothing.
+//   Of what the hooks return only the content is taken, and it is checked
+//   and sanitized like any other. The user scope is one person's own and no
+//   plugin of the site hears about it.
 
 const JosIndexStorage = require("./JosIndexStorage.js");
 const { queryFromRequest } = require("./entityQuery.js");
@@ -85,6 +91,76 @@ function recordFrom(body) {
   return record;
 }
 
+// what a plugin that refused the change says
+function refused(veto) {
+  return answer(veto.status || 409, {
+    message: veto.message,
+    plugin: veto.plugin,
+  });
+}
+
+function hooksFor(context, scope) {
+  return scope === "site" && typeof context.recordSave === "function"
+    ? context.recordSave
+    : null;
+}
+
+// save a record with the entity hooks around it; { saved } or { veto }
+async function saveRecord(storage, record, options, context) {
+  const recordSave = hooksFor(context, options.scope);
+  if (!recordSave) {
+    return { saved: await storage.put(record, options) };
+  }
+  // a record that would be refused never reaches a plugin
+  const metadata = storage.check(record);
+  const hasId = record.id !== undefined && record.id !== null;
+  const previous = hasId ? storage.get(record.id, options) : null;
+  if (previous && options.create === true) {
+    return { saved: await storage.put(record, options) };
+  }
+  const submitted = Object.assign(hasId ? { id: record.id } : {}, {
+    title: record.title,
+    order: record.order === undefined ? 0 : record.order,
+    metadata,
+    content: typeof record.content === "string" ? record.content : "",
+  });
+  const save = await recordSave(storage.type, submitted, previous);
+  if (save.veto) {
+    return { veto: save.veto };
+  }
+  let next = record;
+  const content = isPlainObject(save.record) ? save.record.content : undefined;
+  if (typeof content === "string" && content !== submitted.content) {
+    const changed = Object.assign({}, record, { content });
+    try {
+      storage.check(changed);
+      next = changed;
+    } catch {
+      // what a hook made of it can't be stored: the submitted one is saved
+    }
+  }
+  const saved = await storage.put(next, options);
+  await save.after(saved);
+  return { saved };
+}
+
+// delete a record with the entity hooks around it; a veto, or null
+async function removeRecord(storage, key, options, context) {
+  const recordSave = hooksFor(context, options.scope);
+  const previous = recordSave ? storage.get(key, options) : null;
+  if (!previous) {
+    await storage.remove(key, options);
+    return null;
+  }
+  const save = await recordSave(storage.type, previous, null, { delete: true });
+  if (save.veto) {
+    return save.veto;
+  }
+  await storage.remove(key, options);
+  await save.after(previous);
+  return null;
+}
+
 /**
  * Answer one entity record request.
  * @param {EntityDefinition} definition the requested type
@@ -92,7 +168,8 @@ function recordFrom(body) {
  *   for the collection; query is the parsed address query; caller is
  *   "anonymous" for a caller who is not signed in
  * @param {object} context { site, systemDirectory, lockTimeoutMs,
- *   sharedUserScope }
+ *   sharedUserScope, recordSave }: recordSave(type, record, previous, opts)
+ *   is pluginSystem.recordSave for this site and user
  * @returns {Promise<object>} { status, data, retryAfter? }
  */
 async function entityRecordsRequest(definition, request = {}, context = {}) {
@@ -147,10 +224,13 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
       if (!record) {
         return refusal("invalid-document", "the body is a record object");
       }
-      return answer(
-        201,
-        await storage.put(record, Object.assign({ create: true }, options)),
+      const created = await saveRecord(
+        storage,
+        record,
+        Object.assign({ create: true }, options),
+        context,
       );
+      return created.veto ? refused(created.veto) : answer(201, created.saved);
     }
     if (hasKey && method === "PUT") {
       if (!storage.isKey(key)) {
@@ -167,15 +247,16 @@ async function entityRecordsRequest(definition, request = {}, context = {}) {
         );
       }
       record.id = key;
-      return answer(200, await storage.put(record, options));
+      const stored = await saveRecord(storage, record, options, context);
+      return stored.veto ? refused(stored.veto) : answer(200, stored.saved);
     }
     if (hasKey && (method === "GET" || method === "DELETE")) {
       if (!storage.isKey(key)) {
         return notFound(`${type} not found`);
       }
       if (method === "DELETE") {
-        await storage.remove(key, options);
-        return answer(200, { type, scope, id: key });
+        const veto = await removeRecord(storage, key, options, context);
+        return veto ? refused(veto) : answer(200, { type, scope, id: key });
       }
       const record = storage.get(key, options);
       return record ? answer(200, record) : notFound(`${type} not found`);

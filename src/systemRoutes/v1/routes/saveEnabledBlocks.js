@@ -1,4 +1,8 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const {
+  systemSettingSave,
+  answerRefusal,
+} = require("../../../lib/plugins/pluginSaves.js");
 const blockSettings = require("../../../lib/blockSettings.js");
 
 function getUserTokenFromHeader(req) {
@@ -61,8 +65,16 @@ async function saveEnabledBlocks(req, res) {
   // (settings/enabledBlocks.json); null goes back to config.json's list
   let enabledBlocks;
   try {
-    enabledBlocks = await blockSettings.saveEnabledBlocks(HAXCMS, payload);
+    enabledBlocks = await blockSettings.saveEnabledBlocks(
+      HAXCMS,
+      payload,
+      systemSettingSave(HAXCMS, req, "enabledBlocks"),
+    );
   } catch (e) {
+    const refused = answerRefusal(res, e);
+    if (refused) {
+      return refused;
+    }
     if (e instanceof blockSettings.BlockSettingsError) {
       return res.status(400).json({
         status: 400,

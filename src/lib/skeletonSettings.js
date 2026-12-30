@@ -160,7 +160,11 @@ async function readEnabledSkeletonMap(haxcms) {
   }
 }
 
-async function writeEnabledSkeletonMap(haxcms, enabledSkeletons = {}) {
+async function writeEnabledSkeletonMap(
+  haxcms,
+  enabledSkeletons = {},
+  hooks = null,
+) {
   const normalized = normalizeEnabledSkeletonMap(haxcms, enabledSkeletons);
   const keys = Object.keys(normalized).sort();
   const sorted = {};
@@ -170,9 +174,19 @@ async function writeEnabledSkeletonMap(haxcms, enabledSkeletons = {}) {
   }
   // the same file and shape as before, now an atomic write inside the
   // system write lock (haxtheweb/issues#3467)
-  await systemConfigStorage(haxcms).write("enabledSkeletons", {
-    enabledSkeletons: sorted,
-  });
+  await systemConfigStorage(haxcms).update(
+    "enabledSkeletons",
+    async (existing) => {
+      const next = { enabledSkeletons: sorted };
+      if (hooks) {
+        await hooks.ask(next, existing);
+      }
+      return next;
+    },
+  );
+  if (hooks) {
+    await hooks.saved({ enabledSkeletons: sorted });
+  }
   return sorted;
 }
 

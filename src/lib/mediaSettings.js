@@ -346,14 +346,14 @@ async function readMediaSettings(haxcms) {
   return normalizeMediaSettings(existing === null ? {} : existing);
 }
 
-async function writeMediaSettings(haxcms, settings = {}) {
+async function writeMediaSettings(haxcms, settings = {}, hooks = null) {
   const source =
     settings && typeof settings === "object" && !Array.isArray(settings)
       ? settings
       : {};
   // load, change and save in one step, so two saves never lose each
   // other's fields
-  return mediaConfigStorage(haxcms).update("media", (existing) => {
+  const change = async (existing) => {
     const nextSettings = normalizeMediaSettings(
       existing === null ? {} : existing,
     );
@@ -378,8 +378,16 @@ async function writeMediaSettings(haxcms, settings = {}) {
         nextSettings.acceptedFormatsChosen = true;
       }
     }
+    if (hooks) {
+      await hooks.ask(nextSettings, existing);
+    }
     return nextSettings;
-  });
+  };
+  const stored = await mediaConfigStorage(haxcms).update("media", change);
+  if (hooks) {
+    await hooks.saved(stored);
+  }
+  return stored;
 }
 
 module.exports = {

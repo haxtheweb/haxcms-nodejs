@@ -1,0 +1,37 @@
+name: Make knows the plugins
+# Make (haxtheweb/haxcms-browser) names every optional plugin of the plugin
+# spec in its src/runtime/plugins.cjs, and its tests fail for one it doesn't.
+# A spec copy that brings a new plugin is checked against that list here, so
+# it is found on this pull request and not after it lands.
+on:
+  # No branch filter: stacked PRs (base is another feature branch) must run too.
+  pull_request:
+    paths:
+      - "src/lib/plugins/spec/optional-plugins/**"
+      - "scripts/make-plugins-check.mjs"
+      - ".github/workflows/make-plugins.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Make names every optional plugin
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout Make's plugin list
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: haxtheweb/haxcms-browser
+          path: .make-source
+          sparse-checkout: src/runtime
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26"
+      - name: Compare
+        run: node scripts/make-plugins-check.mjs .make-source/src/runtime/plugins.cjs
