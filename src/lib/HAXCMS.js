@@ -9079,9 +9079,14 @@ class HAXCMSClass {
    * username/password login request) where the request itself does not yet
    * carry a verifiable credential.
    */
-  async getSessionRequestTokens(req) {
+  async getSessionRequestTokens(req, verifiedUser = "") {
+    // Security (SEC-SESSION): login passes the user whose password it has just
+    // checked, so the tokens are that user's whatever older cookie or bearer
+    // the request also carried. Every other caller leaves it empty.
     const user =
-      this.getRequestAuthenticatedUserName(req) || this.getActiveUserName();
+      (typeof verifiedUser === "string" && verifiedUser) ||
+      this.getRequestAuthenticatedUserName(req) ||
+      this.getActiveUserName();
     const tokens = {
       userToken: this.getRequestToken(user),
     };
