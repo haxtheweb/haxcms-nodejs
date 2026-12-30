@@ -31,9 +31,28 @@ function getBulkImportStagingRoot() {
 // fetch/write failure or empty body (the file is simply skipped, matching how
 // page fetch failures are handled). idx keeps staged filenames unique across
 // the import.
-async function stageRemoteFile(url, stagingRoot, idx, relPath) {
+//
+// `offline` (createOfflineHosts) is shared by the files of one import: once its
+// host has not answered several times in a row, the rest of that host's files
+// are skipped at once, so a website that is gone does not hold the import for
+// a timeout per image (haxtheweb/issues#3585).
+async function stageRemoteFile(url, stagingRoot, idx, relPath, offline = null) {
+  if (offline && offline.gaveUpOn(url)) {
+    return null;
+  }
   try {
-    const response = await safeFetchLib.safeFetch(url);
+    let response;
+    try {
+      response = await safeFetchLib.safeFetch(url);
+    } catch (e) {
+      if (offline) {
+        offline.noAnswer(url, e);
+      }
+      return null;
+    }
+    if (offline) {
+      offline.answered(url);
+    }
     if (!response || !response.ok) {
       return null;
     }
@@ -42,6 +61,41 @@ async function stageRemoteFile(url, stagingRoot, idx, relPath) {
   } catch {
     return null;
   }
+}
+
+// how many files in a row a host may leave unanswered before the rest are skipped
+const OFFLINE_AFTER = 3;
+// safeFetch's own codes that mean no answer came; its others are refusals
+const NO_ANSWER = ["SSRF_DNS", "SSRF_TIMEOUT", "SSRF_ABORT"];
+
+/**
+ * Which hosts have stopped answering during one import. Any answer, a 404 too,
+ * says a host is there and starts its count again; a refusal of our own (an
+ * address the SSRF guard blocks, a file over the size limit) says nothing
+ * about it. Kept the same in haxcms-php (HAXCMSOfflineHosts).
+ */
+function createOfflineHosts() {
+  const misses = new Map();
+  const hostOf = (url) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return "";
+    }
+  };
+  return {
+    gaveUpOn: (url) => (misses.get(hostOf(url)) || 0) >= OFFLINE_AFTER,
+    answered: (url) => {
+      misses.delete(hostOf(url));
+    },
+    noAnswer: (url, error) => {
+      const code = String((error && error.code) || "");
+      if (code.startsWith("SSRF_") && !NO_ANSWER.includes(code)) {
+        return;
+      }
+      misses.set(hostOf(url), (misses.get(hostOf(url)) || 0) + 1);
+    },
+  };
 }
 
 // Stage bytes that are already in hand (a file read out of an uploaded site
@@ -112,6 +166,7 @@ async function stageArchiveEntry(
 }
 
 module.exports = {
+  createOfflineHosts,
   getBulkImportStagingRoot,
   stageRemoteFile,
   stageFileBuffer,

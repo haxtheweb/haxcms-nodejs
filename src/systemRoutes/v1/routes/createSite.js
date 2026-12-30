@@ -9,6 +9,7 @@ const { safeFetch } = require("../../../lib/safeFetch.js");
 const { siteZipImportEnabled } = require("../../../lib/siteZip.js");
 const {
   getBulkImportStagingRoot,
+  createOfflineHosts,
   stageRemoteFile,
 } = require("../../../lib/stageRemoteFile.js");
 const EntityRegistry = require("../../../lib/EntityRegistry.js");
@@ -1126,6 +1127,7 @@ async function createSite(req, res) {
     if (filesToDownload && typeof filesToDownload === "object") {
       let fileIndex = 0;
       const fileWarnings = [];
+      const offline = createOfflineHosts();
       for (var locationName in filesToDownload) {
         await importBuildFile(
           site,
@@ -1133,6 +1135,7 @@ async function createSite(req, res) {
           filesToDownload[locationName],
           fileIndex++,
           fileWarnings,
+          offline,
         );
       }
       if (fileWarnings.length > 0) {
@@ -1403,6 +1406,7 @@ async function importBuildFile(
   downloadLocation,
   index,
   warnings,
+  offline = null,
 ) {
   const normalizedImportName = normalizeBulkImportName(locationName);
   if (!normalizedImportName) {
@@ -1444,17 +1448,21 @@ async function importBuildFile(
     typeof downloadLocation === "string" &&
     /^https?:\/\//i.test(downloadLocation)
   ) {
+    const skipped = offline && offline.gaveUpOn(downloadLocation);
     downloaded = await stageRemoteFile(
       downloadLocation,
       getBulkImportStagingRoot(),
       index,
       normalizedImportName,
+      offline,
     );
     if (!downloaded) {
       if (warnings) {
         warnings.push({
           file: locationName,
-          reason: "Remote file could not be downloaded",
+          reason: skipped
+            ? "Not downloaded: its website stopped answering"
+            : "Remote file could not be downloaded",
         });
       }
       return true;
