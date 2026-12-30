@@ -14,7 +14,10 @@
         ]
       }
     },
-    "blocks": ["grid-plate", "fx-forbidden"],
+    "blocks": [
+      "grid-plate",
+      "fx-forbidden"
+    ],
     "note": "The theme's form is one the site's theme names. `blocks` can be chosen. A case's seed is stored before its steps, with no hook."
   },
   "cases": [
@@ -104,7 +107,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update region r-one was"],
+          "heard": [
+            "entity.before.update region r-one was"
+          ],
           "off": 200
         },
         {
@@ -139,7 +144,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.create region r-one-no"],
+          "heard": [
+            "entity.before.create region r-one-no"
+          ],
           "off": 201
         },
         {
@@ -307,7 +314,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update region r-one was"],
+          "heard": [
+            "entity.before.update region r-one was"
+          ],
           "off": 200
         },
         {
@@ -405,7 +414,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update template t-one was"],
+          "heard": [
+            "entity.before.update template t-one was"
+          ],
           "off": 200
         },
         {
@@ -436,7 +447,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.create template t-one-no"],
+          "heard": [
+            "entity.before.create template t-one-no"
+          ],
           "off": 201
         },
         {
@@ -584,7 +597,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update template t-one was"],
+          "heard": [
+            "entity.before.update template t-one was"
+          ],
           "off": 200
         },
         {
@@ -638,7 +653,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.delete region r-kept"],
+          "heard": [
+            "entity.before.delete region r-kept"
+          ],
           "off": 200
         },
         {
@@ -719,7 +736,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update template t-files-veto was"]
+          "heard": [
+            "entity.before.update template t-files-veto was"
+          ]
         }
       ]
     },
@@ -924,7 +943,9 @@
             "method": "PATCH",
             "path": "/system/api/v1/themes",
             "body": {
-              "enabledThemes": ["clean-one"]
+              "enabledThemes": [
+                "clean-one"
+              ]
             }
           },
           "status": 200,
@@ -938,7 +959,10 @@
             "method": "PATCH",
             "path": "/system/api/v1/themes",
             "body": {
-              "enabledThemes": ["clean-one", "clean-two"]
+              "enabledThemes": [
+                "clean-one",
+                "clean-two"
+              ]
             }
           },
           "status": 200,
@@ -958,7 +982,9 @@
             "method": "PATCH",
             "path": "/system/api/v1/skeletons",
             "body": {
-              "enabledSkeletons": ["one"]
+              "enabledSkeletons": [
+                "one"
+              ]
             }
           },
           "status": 200,
@@ -972,7 +998,10 @@
             "method": "PATCH",
             "path": "/system/api/v1/skeletons",
             "body": {
-              "enabledSkeletons": ["one", "two"]
+              "enabledSkeletons": [
+                "one",
+                "two"
+              ]
             }
           },
           "status": 200,
@@ -1032,12 +1061,16 @@
             "method": "PATCH",
             "path": "/system/api/v1/blocks",
             "body": {
-              "enabledBlocks": ["grid-plate"]
+              "enabledBlocks": [
+                "grid-plate"
+              ]
             }
           },
           "status": 200,
           "data": {
-            "enabledBlocks": ["grid-plate"]
+            "enabledBlocks": [
+              "grid-plate"
+            ]
           },
           "heard": [
             "entity.before.create config enabledBlocks [enabled]",
@@ -1049,7 +1082,10 @@
             "method": "PATCH",
             "path": "/system/api/v1/blocks",
             "body": {
-              "enabledBlocks": ["grid-plate", "fx-forbidden"]
+              "enabledBlocks": [
+                "grid-plate",
+                "fx-forbidden"
+              ]
             }
           },
           "status": 409,
@@ -1057,7 +1093,9 @@
             "message": "fx-core-saves: forbidden",
             "plugin": "fx-core-saves"
           },
-          "heard": ["entity.before.update config enabledBlocks [enabled] was"],
+          "heard": [
+            "entity.before.update config enabledBlocks [enabled] was"
+          ],
           "off": 200
         },
         {
