@@ -102,13 +102,12 @@ async function loginRoute(req, res) {
     (req.body && Object.keys(req.body).length && req.body["jwt"]) ||
     (req.query && Object.keys(req.query).length && req.query["jwt"])
   ) {
-    const user = getRevalidatedUser(req);
-    if (user !== "") {
-      // PHP parity: answer with a fresh token the client can store, not a
-      // boolean
+    const jwt = getRevalidatedJwt(req);
+    if (jwt !== "") {
+      // PHP parity: answer with a token the client can store, not a boolean
       return res.json({
         status: 200,
-        jwt: HAXCMS.getJWT(user),
+        jwt: jwt,
       });
     }
     // D2/Q8: JWT revalidate failure returns 401 (was 403) with JSON envelope
@@ -141,18 +140,25 @@ function getSuppliedJwt(req) {
 }
 
 /**
- * Resolve who a revalidate request is for. PHP decodes the supplied (body /
+ * The token a revalidate request may go on using, or "" when nothing verifies.
+ *
+ * Security (SEC-SESSION): this is the token that was sent, unchanged. A new one
+ * would let an access token outlive a logout or a revoked refresh session; only
+ * session/refresh extends a session.
+ *
+ * PHP decodes the supplied (body /
  * query) jwt and falls back to the bearer header when it is blank; a token
  * only counts when it decodes, carries this server's user request token and
- * names a valid user (same checks as HAXCMS.validateJWT). Returns "" when
- * nothing verifies.
+ * names a valid user (same checks as HAXCMS.validateJWT).
  */
-function getRevalidatedUser(req) {
+function getRevalidatedJwt(req) {
   if (
     HAXCMS.isCLI() ||
     (HAXCMS.HAXCMS_DISABLE_JWT_CHECKS && !HAXCMS.isProductionRuntime())
   ) {
-    return HAXCMS.getActiveUserName() || "";
+    // login is off: nothing was issued, so there is no session to outlive
+    const user = HAXCMS.getActiveUserName();
+    return user ? HAXCMS.getJWT(user) : "";
   }
   let token = getSuppliedJwt(req);
   if (
@@ -177,7 +183,7 @@ function getRevalidatedUser(req) {
     decoded.user &&
     HAXCMS.validateUser(decoded.user)
   ) {
-    return String(decoded.user);
+    return token;
   }
   return "";
 }

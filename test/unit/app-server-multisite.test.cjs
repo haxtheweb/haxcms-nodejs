@@ -1656,3 +1656,128 @@ test("the redirects route lists, adds, deletes and clears, for someone who can e
   const gone = await call("DELETE", "/redirects?from=start");
   assert.deepEqual(gone.data.redirects, []);
 });
+
+// Security (SEC-DOS): one site that cannot be loaded fails its own requests;
+// the server, and so every other site, keeps answering.
+for (const [name, content, status] of [
+  ["no site.json", null, 404],
+  ["an empty site.json", "", 500],
+  ["a site.json that is not JSON", "<<<<<<< HEAD\n{", 500],
+]) {
+  test("a site folder with " + name + " does not stop the server", async () => {
+    const dir = path.join(sitesRoot, "brokensite");
+    fs.ensureDirSync(dir);
+    if (content !== null) {
+      fs.writeFileSync(path.join(dir, "site.json"), content);
+    }
+    try {
+      for (const address of ["/", "/some-page", "/files/a.txt"]) {
+        const broken = await request(
+          "GET",
+          runtime.baseUrl + "/_sites/brokensite" + address,
+        );
+        assert.ok(broken.status >= 400, address + " " + broken.status);
+        if (address === "/") {
+          assert.equal(broken.status, status);
+        }
+        assert.ok(!broken.bodyText.includes(sitesRoot), "no server path");
+      }
+      const other = await request(
+        "GET",
+        runtime.baseUrl + "/_sites/" + SITE_NAME + "/",
+      );
+      assert.equal(other.status, 200);
+    } finally {
+      fs.removeSync(dir);
+    }
+  });
+}
+
+test("a site address that cannot be decoded is refused and the server keeps answering", async () => {
+  // axios would normalize the address, so send it as is
+  const status = await new Promise((resolve, reject) => {
+    const url = new URL(runtime.baseUrl);
+    require("node:http")
+      .get(
+        { host: url.hostname, port: url.port, path: "/_sites/%/x" },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      )
+      .on("error", reject);
+  });
+  assert.equal(status, 400);
+  assert.equal(await HAXCMS.loadSite("%"), false);
+});
+
+// Security (SEC-HEADERS): a page view can carry any Host, so it never decides
+// the address written into a site's managed files.
+async function refreshedOnView(name, prepare) {
+  const from = path.join(sitesRoot, SITE_NAME);
+  const dir = path.join(sitesRoot, name);
+  fs.copySync(from, dir, { dereference: false });
+  const manifest = fs.readJsonSync(path.join(dir, "site.json"));
+  // a site this install has no stamp for refreshes on its first view
+  manifest.id = require("node:crypto").randomUUID();
+  manifest.metadata.site.name = name;
+  fs.writeJsonSync(path.join(dir, "site.json"), manifest);
+  prepare(dir);
+  const res = await request("GET", runtime.baseUrl + "/_sites/" + name + "/", {
+    headers: { host: "elsewhere.example" },
+  });
+  assert.equal(res.status, 200);
+  const files = [
+    "robots.txt",
+    "llms.txt",
+    ".well-known/api-catalog",
+    ".well-known/security.txt",
+    ".well-known/ard.json",
+  ].map((file) => fs.readFileSync(path.join(dir, file), "utf8"));
+  fs.removeSync(dir);
+  for (const text of files) {
+    assert.ok(!text.includes("elsewhere.example"));
+  }
+  return { robots: files[0], catalog: JSON.parse(files[2]) };
+}
+
+test("a refresh a page view starts keeps the address the managed files have", async () => {
+  const { robots, catalog } = await refreshedOnView("keepaddress", (dir) => {
+    fs.writeFileSync(
+      path.join(dir, ".well-known", "api-catalog"),
+      JSON.stringify({
+        linkset: [{ anchor: "https://real.example/_sites/keepaddress/" }],
+      }),
+    );
+  });
+  assert.equal(
+    catalog.linkset[0].anchor,
+    "https://real.example/_sites/keepaddress/",
+  );
+  assert.match(
+    robots,
+    /^Sitemap: https:\/\/real\.example\/_sites\/keepaddress\/sitemap\.xml$/m,
+  );
+});
+
+test("the address comes from robots.txt when there is no API catalog yet", async () => {
+  const { catalog } = await refreshedOnView("oldersite", (dir) => {
+    fs.removeSync(path.join(dir, ".well-known", "api-catalog"));
+    fs.writeFileSync(
+      path.join(dir, "robots.txt"),
+      "User-agent: *\nSitemap: https://real.example/_sites/oldersite/sitemap.xml\n",
+    );
+  });
+  assert.equal(
+    catalog.linkset[0].anchor,
+    "https://real.example/_sites/oldersite/",
+  );
+});
+
+test("a refresh a page view starts writes the site's path when no address is known", async () => {
+  const { catalog } = await refreshedOnView("noaddress", (dir) => {
+    fs.removeSync(path.join(dir, ".well-known", "api-catalog"));
+    fs.removeSync(path.join(dir, "robots.txt"));
+  });
+  assert.equal(catalog.linkset[0].anchor, "/_sites/noaddress/");
+});
