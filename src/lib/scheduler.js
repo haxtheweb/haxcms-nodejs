@@ -6,7 +6,8 @@
 // lib/HAXCMSScheduler.php.
 //
 // Started by a timer while the server runs, or by system cron through
-// src/runSchedules.js. Nothing a visitor sends can start, choose or see a job.
+// src/runSchedules.js. Whoever runs this HAXcms can see the jobs and run one
+// (systemRoutes/v1/routes/schedules.js); nothing a visitor sends can.
 //
 // What is kept, in <systemConfig>/schedules/ (never in a site folder, so a
 // clone, an export or a published copy does not carry it):
@@ -35,6 +36,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { clientSafeErrorDetail } = require("./clientErrorMessage.js");
 const { nextCron } = require("./cron.js");
 const siteWriteLock = require("./siteWriteLock.js");
 
@@ -148,8 +150,9 @@ function jobsOf(haxcms) {
     for (const s of schedules) {
       out[`${prefix}:${s.plugin}:${s.id}`] = {
         scope: site ? "site" : "system",
-        ...(site ? { site: site.name } : {}),
+        ...(site ? { site: site.name, siteTitle: site.title } : {}),
         plugin: s.plugin,
+        dir: s.dir,
         job: s.id,
         cron: s.cron,
         ...(s.timeout ? { timeout: s.timeout } : {}),
@@ -163,7 +166,7 @@ function jobsOf(haxcms) {
     if (manifest && manifest.id != null) {
       add(
         site.key,
-        site,
+        { ...site, title: String(manifest.title || site.name) },
         schedules({ siteDirectory: site.directory, id: String(manifest.id) }),
       );
     }
@@ -267,8 +270,10 @@ function withTimeout(key, work, ms) {
  * @param {function(): number} [opts.clock] what time it is (tests)
  * @param {number} [opts.budget] ms after which no more jobs are started
  * @param {boolean} [opts.plan] read again which jobs there are
- * @returns {Promise<{ran: string[], failed: string[], left: number, busy: boolean}>}
+ * @param {string} [opts.only] run this job and no other, due or not
+ * @returns {Promise<{ran: string[], failed: string[], left: number, busy: boolean, unknown?: boolean}>}
  *   busy: another run was going, or the state could not be kept
+ *   unknown: there is no job `only`
  */
 async function runDue(haxcms, opts = {}) {
   const clock = opts.clock || Date.now;
@@ -285,7 +290,7 @@ async function runDue(haxcms, opts = {}) {
       path.join(folder, "run.lock"),
       async () => {
         result.busy = false;
-        await runLocked(haxcms, folder, clock, budget, !!opts.plan, result);
+        await runLocked(haxcms, folder, clock, budget, opts, result);
       },
       { timeoutMs: 0 },
     );
@@ -299,7 +304,7 @@ async function runDue(haxcms, opts = {}) {
   return result;
 }
 
-async function runLocked(haxcms, folder, clock, budget, replan, result) {
+async function runLocked(haxcms, folder, clock, budget, opts, result) {
   const files = {
     due: path.join(folder, "due.json"),
     state: path.join(folder, "state.json"),
@@ -310,11 +315,12 @@ async function runLocked(haxcms, folder, clock, budget, replan, result) {
     state.jobs = {};
   }
   const fresh =
-    !replan && readJson(files.due) && started - state.plannedAt < PLAN_MS;
+    !opts.plan && readJson(files.due) && started - state.plannedAt < PLAN_MS;
   // a run that dies is not started again within the minute
   writeJson(files.due, { at: started + MINUTE_MS });
   for (const job of Object.values(state.jobs)) {
     if (job.started !== undefined) {
+      job.last = job.started;
       delete job.started;
       failed(job, started, "stopped before it finished");
     }
@@ -323,8 +329,15 @@ async function runLocked(haxcms, folder, clock, budget, replan, result) {
     plan(haxcms, state, started);
   }
   const waiting = Object.keys(state.jobs)
-    .filter((key) => state.jobs[key].next <= started)
+    .filter((key) =>
+      opts.only === undefined
+        ? state.jobs[key].next <= started
+        : key === opts.only,
+    )
     .sort((a, b) => state.jobs[a].next - state.jobs[b].next);
+  if (opts.only !== undefined && !waiting.length) {
+    result.unknown = true;
+  }
   const again = new Set();
   while (waiting.length && clock() - started < budget) {
     const key = waiting.shift();
@@ -398,6 +411,69 @@ function status(haxcms, now = Date.now()) {
   return { jobs, behind: jobs.some((job) => now - job.next > LATE_MS) };
 }
 
+/**
+ * The crontab line that runs the jobs here, or "" where there is no cron.
+ * Security (SEC-ROUTE): no answer names the server's folders, so whoever adds
+ * the line puts theirs in.
+ */
+function cronLine() {
+  return process.platform === "win32" || process.versions.electron
+    ? ""
+    : "*/5 * * * * cd /path/to/haxcms && node node_modules/@haxtheweb/haxcms-nodejs/dist/runSchedules.js";
+}
+
+/**
+ * The jobs as the Scheduled jobs screen shows them. A plan that is out of
+ * date is made again first; no job is run.
+ * @param {string} [lang] what plugins and their jobs are called in
+ */
+async function describe(haxcms, lang = "en", now = Date.now()) {
+  const kept = readJson(path.join(folderOf(haxcms), "state.json"));
+  if (
+    !readJson(path.join(folderOf(haxcms), "due.json")) ||
+    !kept ||
+    !(now - kept.plannedAt < PLAN_MS)
+  ) {
+    await runDue(haxcms, { clock: () => now, budget: 0 });
+  }
+  const pluginSystem = require("./plugins/pluginSystem.js");
+  const titles = new Map();
+  const titlesAt = (dir) => {
+    if (!titles.has(dir)) {
+      titles.set(dir, pluginSystem.scheduleTitles(dir, lang));
+    }
+    return titles.get(dir);
+  };
+  const { jobs, behind } = status(haxcms, now);
+  return {
+    // what starts them: this server's timer, or only cron
+    start: isAutomatic(haxcms) ? "timer" : "cron",
+    behind,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    cronLine: cronLine(),
+    jobs: jobs.map((job) => {
+      const said = job.dir ? titlesAt(job.dir) : { title: "", jobs: {} };
+      return {
+        key: job.key,
+        scope: job.scope,
+        site: job.site || "",
+        siteTitle: job.siteTitle || "",
+        plugin: job.plugin || "",
+        pluginTitle: said.title || job.plugin || "",
+        job: job.job,
+        title: said.jobs[job.job] || job.job,
+        cron: job.cron,
+        next: job.next,
+        last: job.last === undefined ? null : job.last,
+        ok: job.ok === undefined ? null : job.ok,
+        ms: job.ms === undefined ? null : job.ms,
+        error: job.error ? clientSafeErrorDetail(job.error) : "",
+        fails: job.fails || 0,
+      };
+    }),
+  };
+}
+
 /** Check every minute while the server runs. Returns a function that stops it. */
 function start(haxcms) {
   if (!isAutomatic(haxcms)) {
@@ -422,6 +498,7 @@ module.exports = {
   changed,
   runDue,
   status,
+  describe,
   start,
   coreJobs,
 };

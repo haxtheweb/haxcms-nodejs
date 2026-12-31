@@ -72,7 +72,7 @@ To run them from cron instead, set `"scheduler": { "automatic": false }` in `con
 */5 * * * * cd /path/to/haxcms && node node_modules/@haxtheweb/haxcms-nodejs/dist/runSchedules.js
 ```
 
-Add `--list` to see every job and when it is next due.
+**System Settings, Scheduled jobs** lists every job, how it last went and when it is next due, and runs one when you ask. The script does the listing with `--list`.
 
 ### Embedding (`HAXCMS_EMBEDDED`)
 

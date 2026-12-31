@@ -28,7 +28,12 @@
 const path = require("path");
 const fs = require("fs");
 const YAML = require("yaml");
-const { localizeEntry, localizeSettings } = require("./pluginLocales.js");
+const {
+  localize,
+  localizeEntry,
+  localizeSettings,
+  wordsOf,
+} = require("./pluginLocales.js");
 const records = require("./pluginRecords.js");
 const sitePluginList = require("./sitePluginList.js");
 const pluginFiles = require("./pluginFiles.js");
@@ -648,11 +653,49 @@ function scheduleReader(root) {
       const schedules = found ? manifestAt(found.path).schedules : null;
       for (const s of Array.isArray(schedules) ? schedules : []) {
         if ((s.scope === "system") === !site) {
-          out.push({ plugin: id, id: s.id, cron: s.cron, timeout: s.timeout });
+          out.push({
+            plugin: id,
+            id: s.id,
+            cron: s.cron,
+            timeout: s.timeout,
+            dir: found.path,
+          });
         }
       }
     }
     return out;
+  };
+}
+
+/**
+ * What a plugin and its scheduled jobs are called, in a language. A job goes
+ * by its title, else by its id.
+ * @param {string} dir the plugin's folder
+ * @param {string} lang
+ * @returns {{title: string, jobs: Object<string, string>}}
+ */
+function scheduleTitles(dir, lang) {
+  let manifest = null;
+  try {
+    manifest = YAML.parse(
+      fs.readFileSync(path.join(dir, "plugin.yaml"), "utf8"),
+    );
+  } catch {
+    // gone since the jobs were read
+  }
+  if (!manifest || typeof manifest !== "object") {
+    return { title: "", jobs: {} };
+  }
+  const said = localize(manifest, "plugin", wordsOf(dir, lang));
+  const text = (value) => (typeof value === "string" ? value : "");
+  return {
+    title: text(said.title),
+    jobs: Object.fromEntries(
+      (Array.isArray(said.schedules) ? said.schedules : []).map((s) => [
+        s.id,
+        text(s.title),
+      ]),
+    ),
   };
 }
 
@@ -1766,6 +1809,7 @@ module.exports = {
   host,
   systemHost,
   scheduleReader,
+  scheduleTitles,
   runSchedule,
   reset,
   before,

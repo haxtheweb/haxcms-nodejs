@@ -23,6 +23,10 @@ const PLUGINS = path.join(base, "dev-plugins");
 const { nextCron } = require("../../src/lib/cron.js");
 const scheduler = require("../../src/lib/scheduler.js");
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
+const {
+  getSchedules,
+  runSchedule,
+} = require("../../src/systemRoutes/v1/routes/schedules.js");
 const siteWriteLock = require("../../src/lib/siteWriteLock.js");
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 const vectors = require("../fixtures/scheduler/cron-vectors.json");
@@ -450,5 +454,132 @@ describe("the scheduler", () => {
       "site:fx-scheduled:tick",
     ]);
     assert.equal(fs.existsSync(path.join(dir, "schedules")), false);
+  });
+
+  const ask = async (route, body, lang = "de") => {
+    const res = {
+      statusCode: 200,
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(data) {
+        this.body = data;
+        return this;
+      },
+      end() {
+        return this;
+      },
+    };
+    await route({ headers: { "accept-language": lang }, body }, res);
+    return [res.statusCode, res.body && res.body.data];
+  };
+  const named = (title = "") => {
+    plugin(
+      "named",
+      [
+        `{ id: tidy, cron: "0 4 * * *", handler: tidy${title} }`,
+        '{ id: breaks, cron: "0 5 * * *", handler: breaks }',
+      ],
+      `async tidy(ctx) { note("tidy", ctx); },
+       async breaks() { throw new Error("no luck in ${base}/x.json"); }`,
+    );
+    const locales = path.join(PLUGINS, "named/registries/locales");
+    fs.mkdirSync(locales, { recursive: true });
+    fs.writeFileSync(
+      path.join(locales, "de.json"),
+      JSON.stringify({
+        "plugin.title": "Benannt",
+        "plugin.schedules.0.title": "Altes löschen",
+      }),
+    );
+  };
+
+  test("SCH-16 the list plans, runs nothing and names jobs in the reader's language", async () => {
+    site("one");
+    named(", title: Delete old things");
+    const [status, data] = await ask(getSchedules);
+    assert.equal(status, 200);
+    assert.deepEqual(
+      [data.start, data.behind, data.timeZone],
+      ["timer", false, "America/New_York"],
+    );
+    assert.match(data.cronLine, /^\*\/5 .+ cd \/path\/to\/haxcms && node /);
+    assert.equal(JSON.stringify(data).includes(base), false);
+    assert.deepEqual(global.haxSchedulerRuns, []);
+    const [tidy, breaks] = data.jobs;
+    assert.deepEqual(
+      [tidy.key, tidy.siteTitle, tidy.pluginTitle, tidy.title],
+      ["site/one:named:tidy", "one", "Benannt", "Altes löschen"],
+    );
+    assert.deepEqual([tidy.last, tidy.ok, tidy.fails], [null, null, 0]);
+    // a job without a title goes by its id
+    assert.equal(breaks.title, "breaks");
+    assert.equal(JSON.stringify(data).includes(PLUGINS), false);
+    const [, english] = await ask(getSchedules, undefined, "en");
+    assert.equal(english.jobs[0].title, "Delete old things");
+    const [, odd] = await ask(getSchedules, undefined, "../../x");
+    assert.equal(odd.jobs[0].title, "Delete old things");
+  });
+
+  test("SCH-17 one job runs when asked, due or not, and no other", async () => {
+    site("one");
+    named();
+    let [status, data] = await ask(runSchedule, { job: "site/one:named:tidy" });
+    assert.deepEqual([status, data.outcome], [200, "ran"]);
+    assert.deepEqual(global.haxSchedulerRuns, ["tidy@id-one"]);
+    assert.equal(data.jobs[0].ok, true);
+    assert.ok(data.jobs[0].next > data.jobs[0].last);
+    assert.equal(data.jobs[1].last, null);
+    [status, data] = await ask(runSchedule, { job: "site/one:named:breaks" });
+    assert.deepEqual([status, data.outcome], [200, "failed"]);
+    assert.deepEqual(
+      [data.jobs[1].error, data.jobs[1].fails],
+      ["no luck in [path]", 1],
+    );
+    for (const job of ["site/one:named:other", "", 7, undefined, "__proto__"]) {
+      [status] = await ask(runSchedule, { job });
+      assert.equal(status, 404, String(job));
+    }
+    // someone is saving the site
+    let saved;
+    const saving = siteWriteLock.withSiteWriteLock(
+      "one",
+      () => new Promise((resolve) => (saved = resolve)),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    [status] = await ask(runSchedule, { job: "site/one:named:tidy" });
+    assert.equal(status, 409);
+    saved();
+    await saving;
+  });
+
+  test("SCH-18 a run that is going answers busy, and HAXiam has no such routes", async () => {
+    let end;
+    scheduler.registerJob(
+      "slow",
+      "0 * * * *",
+      () => new Promise((r) => (end = r)),
+    );
+    const first = scheduler.runDue(HAXCMS, { only: "core:slow" });
+    while (!end) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.equal((await ask(runSchedule, { job: "core:slow" }))[0], 409);
+    end();
+    assert.deepEqual((await first).ran, ["core:slow"]);
+    HAXCMS.config.iam = true;
+    try {
+      assert.equal((await ask(getSchedules))[0], 404);
+      assert.equal((await ask(runSchedule, { job: "core:slow" }))[0], 404);
+    } finally {
+      delete HAXCMS.config.iam;
+    }
+    process.env.HAXCMS_EMBEDDED = "1";
+    try {
+      assert.equal((await ask(getSchedules))[0], 404);
+    } finally {
+      delete process.env.HAXCMS_EMBEDDED;
+    }
   });
 });
