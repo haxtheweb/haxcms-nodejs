@@ -5,7 +5,7 @@ const {
   sanitizeURLValue,
   sanitizeMetadataValue,
 } = require("./sanitizeContent.js");
-const { planItemSave } = require("./itemSave.js");
+const { planItemSave, checkParent, checkSlug } = require("./itemSave.js");
 const { platformAllows } = require("./platformFeatures.js");
 const { describePageImage } = require("./pageImageInfo.js");
 const FileContentScanner = require("./FileContentScanner.js");
@@ -498,6 +498,19 @@ async function applyNodeDetailOperation(site, nodeId, details = {}) {
     !OUTLINE_OPERATIONS.has(operation)
   ) {
     throw createStatusError(423, "Page is locked", { reason: "locked" });
+  }
+
+  // the same refusals as a page save by its values (itemSave.js), before
+  // anything changes: no parent that loses the page, no address used twice
+  if (operation === "setParent") {
+    checkParent(site.manifest.items, page, details.parent || null);
+  }
+  if (operation === "setSlug" && details.slug) {
+    checkSlug(
+      site.manifest.items,
+      page,
+      reserveSlugRoutes(HAXCMS.generateSlugName(details.slug)),
+    );
   }
 
   mutatePage(site, page, details, operation);

@@ -222,6 +222,47 @@ test("setTitle keeps the slug when pathauto is disabled for the site", async () 
   assert.equal(result.item.slug, "a");
 });
 
+test("setParent refuses a parent that would lose the page", async () => {
+  const site = mkSite([
+    node("a", 0, "", 0),
+    node("b", 0, "a", 1),
+    node("c", 1, "", 0),
+  ]);
+  const before = JSON.stringify(site.manifest.items);
+  // not in the site, the page itself, a page below it
+  for (const [id, parent] of [
+    ["c", "ghost"],
+    ["a", "a"],
+    ["a", "b"],
+  ]) {
+    await assert.rejects(
+      applyNodeDetailOperation(site, id, { operation: "setParent", parent }),
+      (e) => e.status === 400,
+      parent,
+    );
+  }
+  assert.equal(JSON.stringify(site.manifest.items), before);
+});
+
+test("setSlug refuses an address another page has", async () => {
+  const site = mkSite([node("a", 0, "", 0), node("b", 1, "", 0)]);
+  await assert.rejects(
+    applyNodeDetailOperation(site, "a", {
+      operation: "setSlug",
+      slug: site.loadNode("b").slug,
+    }),
+    (e) =>
+      e.status === 409 && e.message === "Another page already has this address",
+  );
+  assert.equal(site.loadNode("a").slug, "a");
+  // its own address is not another page's
+  const same = await applyNodeDetailOperation(site, "a", {
+    operation: "setSlug",
+    slug: "a",
+  });
+  assert.equal(same.item.slug, "a");
+});
+
 test("setSlug protects the reserved x prefix and marks the override", async () => {
   const site = mkSite([node("a", 0, "", 0)]);
   const xSlug = await applyNodeDetailOperation(site, "a", {
