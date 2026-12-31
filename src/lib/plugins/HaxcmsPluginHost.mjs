@@ -48,6 +48,7 @@ import siteTrash from "../siteTrash.js";
 import EntityRegistry from "../EntityRegistry.js";
 import JosIndexStorage from "../JosIndexStorage.js";
 import pluginRecords from "./pluginRecords.js";
+import pluginLocales from "./pluginLocales.js";
 import traceRecorder from "./traceRecorder.js";
 import CORE_CONTRACTS_FILE from "./spec/schema/core-contracts.json" with { type: "json" };
 const { safeFetch } = safeFetchModule;
@@ -621,6 +622,9 @@ export class HaxcmsPluginHost extends MemoryBackend {
     return this.mailService
       ? this.mailService.base(this.site ? this.site.name : null)
       : super.mailBase();
+  }
+  localeCode(lang) {
+    return pluginLocales.localeCode(lang);
   }
   deliverMail(message) {
     if (this.mailService) {

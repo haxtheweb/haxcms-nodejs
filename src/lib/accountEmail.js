@@ -76,14 +76,20 @@ function describe(haxcms, user, now) {
   return { email: mine.email || "", pending: waiting };
 }
 
-/** Send a code to a new address. @returns {Promise<object>} mail.send's */
-async function start(haxcms, user, email, now) {
+/** Send a code to a new address, in the asker's language. @returns {Promise<object>} mail.send's */
+async function start(haxcms, user, email, now, language) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-  const sent = await mail.send(haxcms, "verify", email, {
-    code: code,
-    user: user,
-    minutes: CODE_SECONDS / 60,
-  });
+  const sent = await mail.send(
+    haxcms,
+    "verify",
+    email,
+    {
+      code: code,
+      user: user,
+      minutes: CODE_SECONDS / 60,
+    },
+    language,
+  );
   if (sent.ok) {
     update(haxcms, function (accounts) {
       accounts.set(
@@ -155,7 +161,7 @@ function canSendLinks(haxcms) {
  * Send a sign-in link to the account someone named, by its user name or its
  * confirmed address. Says nothing about how it went.
  */
-async function sendLink(haxcms, identifier) {
+async function sendLink(haxcms, identifier, language) {
   if (!canSendLinks(haxcms) || typeof identifier !== "string") {
     return;
   }
@@ -172,21 +178,27 @@ async function sendLink(haxcms, identifier) {
   const [user, { email }] = found;
   // links already sent keep working: otherwise anyone who can open the
   // sign-in screen could cancel the one its owner is about to use
-  await mail.send(haxcms, "signIn", email, () => {
-    const link = magicLinks.issueMagicLink(haxcms, {
-      user: user,
-      channel: "email",
-      revokeOutstanding: false,
-    });
-    return {
-      user: user,
-      minutes: Math.round(link.ttlSeconds / 60),
-      link:
-        mail.readSettings(haxcms).address +
-        "system/api/v1/session/magic-link?token=" +
-        link.token,
-    };
-  });
+  await mail.send(
+    haxcms,
+    "signIn",
+    email,
+    () => {
+      const link = magicLinks.issueMagicLink(haxcms, {
+        user: user,
+        channel: "email",
+        revokeOutstanding: false,
+      });
+      return {
+        user: user,
+        minutes: Math.round(link.ttlSeconds / 60),
+        link:
+          mail.readSettings(haxcms).address +
+          "system/api/v1/session/magic-link?token=" +
+          link.token,
+      };
+    },
+    language,
+  );
 }
 
 module.exports = {

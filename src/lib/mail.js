@@ -5,7 +5,7 @@ const { writeFileAtomic } = require("./ConfigStorage.js");
 const { systemConfigStorage } = require("./systemConfigStore.js");
 const { isHaxiamDeployment } = require("./magicLinks.js");
 const reauthentication = require("./reauthentication.js");
-const messages = require("./mailMessages.json");
+const { getLanguage } = require("./languageRegistry.js");
 
 // Mail delivery (haxtheweb/issues#3579): one SMTP server for the install,
 // set in system settings, and one way to send through it.
@@ -271,9 +271,57 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function htmlPage(subject, body) {
+/**
+ * What HAXcms writes in a language: mailMessages/<code>.json, the same files
+ * as haxcms-php lib/mail-messages. {name} is filled in as plain text; a line
+ * that is only {link} becomes a link in the HTML part. The registry names the
+ * file, so what a request sends never becomes part of a path.
+ * @returns {{code: string, dir: string, messages: object}|null}
+ */
+function inLanguage(language) {
+  const tag = typeof language === "string" ? language.trim() : "";
+  if (tag === "" || tag.length > 35) {
+    return null;
+  }
+  const found = getLanguage(tag) || getLanguage(tag.split(/[-_]/)[0]);
+  const code = found ? found.locale || found.code : "";
+  const file = path.join(__dirname, "mailMessages", code + ".json");
+  if (code === "" || !fs.existsSync(file)) {
+    return null;
+  }
+  return {
+    code: code,
+    dir: found.dir === "rtl" ? "rtl" : "ltr",
+    messages: JSON.parse(fs.readFileSync(file, "utf8")),
+  };
+}
+
+/**
+ * The language to write to whoever sent this request in: the first one in its
+ * Accept-Language that HAXcms has, else English. The workbench sends the
+ * language it is shown in; anything else sends its browser's.
+ */
+function languageOf(req) {
+  const header = req && req.headers ? req.headers["accept-language"] : "";
+  const tags =
+    typeof header === "string" ? header.slice(0, 500).split(",") : [];
+  for (const tag of tags.slice(0, 20)) {
+    const found = inLanguage(tag.split(";")[0]);
+    if (found) {
+      return found.code;
+    }
+  }
+  return "en";
+}
+
+function htmlPage(subject, body, language) {
+  const { code, dir } = inLanguage(language) || { code: "en", dir: "ltr" };
   return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' +
+    '<!doctype html><html lang="' +
+    code +
+    '" dir="' +
+    dir +
+    '"><head><meta charset="utf-8"><title>' +
     escapeHtml(subject) +
     '</title></head><body style="font-family:sans-serif;font-size:16px;line-height:1.5">' +
     body +
@@ -285,7 +333,7 @@ function htmlPage(subject, body) {
  * A plugin's message: its text as it is, and an HTML part made from it. An
  * empty line starts a paragraph; a line that is only a web address is a link.
  */
-function composeText(subject, text) {
+function composeText(subject, text, language) {
   const body = text.replace(/^\n+/, "").replace(/(?<!\n)\n+$/, "");
   const html = body
     .split(/\n{2,}/)
@@ -302,12 +350,13 @@ function composeText(subject, text) {
   return {
     subject: subject,
     text: body + "\n",
-    html: htmlPage(subject, html),
+    html: htmlPage(subject, html, language),
   };
 }
 
-/** One of the messages in mailMessages.json, filled in. */
-function compose(kind, values) {
+/** One of the messages in mailMessages/, filled in; English when there is no such language. */
+function compose(kind, values, language) {
+  const { messages } = inLanguage(language) || inLanguage("en");
   const fill = (text) =>
     text.replace(/\{(\w+)\}/g, (all, name) =>
       Object.prototype.hasOwnProperty.call(values, name)
@@ -333,6 +382,7 @@ function compose(kind, values) {
             : "<p>" + text + "</p>";
         })
         .join(""),
+      language,
     ),
   };
 }
@@ -392,15 +442,16 @@ function reasonFor(error) {
 }
 
 /**
- * Send one of the messages in mailMessages.json. Never throws.
+ * Send one of the messages in mailMessages/. Never throws.
  * @param {string} kind signIn | verify | test
  * @param {string} to one address, from saved config or an account
  * @param {object|function} values what the message fills in; a function is
  *   only called once the message may be sent
+ * @param {string} language what to write it in (languageOf)
  * @returns {Promise<{ok: boolean, reason: string}>} reason is "" | off |
  *   recipient | limit | auth | tls | refused | connect
  */
-async function send(haxcms, kind, to, values = {}) {
+async function send(haxcms, kind, to, values = {}, language = "en") {
   const settings = readSettings(haxcms);
   if (!isOffered(haxcms) || !isSetUp(settings)) {
     return { ok: false, reason: "off" };
@@ -415,7 +466,7 @@ async function send(haxcms, kind, to, values = {}) {
     settings,
     (site) => {
       const filled = typeof values === "function" ? values() : values;
-      return compose(kind, Object.assign({ site: site }, filled));
+      return compose(kind, Object.assign({ site: site }, filled), language);
     },
     to,
   );
@@ -535,7 +586,7 @@ async function sendForPlugin(haxcms, message) {
   }
   return hand(
     settings,
-    () => composeText(message.subject, message.text),
+    () => composeText(message.subject, message.text, message.language),
     message.to,
     message.replyTo,
   );
@@ -552,6 +603,7 @@ module.exports = {
   isAvailable,
   isEmail,
   isOffered,
+  languageOf,
   readSettings,
   saveSettings,
   send,

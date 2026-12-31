@@ -213,7 +213,13 @@ const setEmail = forSignedIn(async function (req, res, user) {
   if (!reauthentication.check(HAXCMS, req, EMAIL_SCOPE)) {
     return res.status(403).json(reauthentication.requiredResponse(EMAIL_SCOPE));
   }
-  const sent = await accountEmail.start(HAXCMS, user, email);
+  const sent = await accountEmail.start(
+    HAXCMS,
+    user,
+    email,
+    undefined,
+    mail.languageOf(req),
+  );
   return sent.ok
     ? res.json({ status: 200, data: emailState(user) })
     : mailFailure(res, sent.reason);

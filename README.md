@@ -58,6 +58,10 @@ Visit http://localhost:3000 if it doesn't automatically open
   are taken to be under `/sites/`; this server answers them under `/_sites/`,
   so without a proxy that maps the two set `HAXCMS_SITES_PATH=_sites` as well.
 
+### Email
+
+Sign-in links, and plugins that write to a site's owner, need a mail server. [EMAIL.md](EMAIL.md) says how to set one up, and which DNS records (SPF, DKIM and DMARC) keep messages out of spam.
+
 ### Embedding (`HAXCMS_EMBEDDED`)
 
 - `HAXCMS_EMBEDDED=1` is for hosting haxcms-nodejs inside another runtime, such
