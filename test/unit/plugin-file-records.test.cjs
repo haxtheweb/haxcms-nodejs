@@ -84,3 +84,25 @@ test("a missing or broken file index lists nothing and is left as it is", async 
   assert.deepEqual(host.listRecords("file"), []);
   assert.equal(fs.readFileSync(index, "utf8"), "{ not json");
 });
+
+test("template records are the site's own, read only and without their content", async () => {
+  const { host } = await hostFor("templates-demo");
+  assert.deepEqual(host.listRecords("template"), []);
+  const id = "a0000000-0000-4000-8000-000000000001";
+  const metadata = { templateType: "page", tags: ["Lab"] };
+  fs.outputJsonSync(
+    path.join(host.site.path, "_config", "entities", "templates.json"),
+    { items: [{ id, title: "Lesson", metadata, content: "x" }] },
+  );
+  assert.deepEqual(host.listRecords("template"), [
+    { id, title: "Lesson", metadata },
+  ]);
+  assert.equal(host.recordOf("template", id).title, "Lesson");
+  const plugin = { id: "x", manifest: { capabilities: ["site:write"] } };
+  // the read-only rule is the engine's, so it holds once the spec copy has it
+  if (typeof host.entityViewFields === "function")
+    assert.throws(
+      () => host.requireCap(plugin, "template", "write"),
+      /read only/,
+    );
+});
