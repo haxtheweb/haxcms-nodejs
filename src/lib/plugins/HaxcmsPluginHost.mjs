@@ -371,14 +371,33 @@ export class HaxcmsPluginHost extends MemoryBackend {
     this.fileIndex = { stamp, records };
     return records;
   }
-  // core never seeds file records; a test case may, and the index wins
+  /**
+   * Template records (haxcms-plugins spec/13, entities.list): the index of the templates saved with this site, never a
+   * person's own. Read only, and without their content. Mirrors haxcms-php HAXCMSPluginHost::templateRecords.
+   */
+  templateRecords() {
+    if (!this.haxSite) return {};
+    const site = { siteDirectory: this.site.path, id: this.site.id };
+    const definition = new EntityRegistry(site).getDefinition("template");
+    if (!definition) return {};
+    const items = new JosIndexStorage(definition, { site }).readIndex("site");
+    return Object.fromEntries(
+      items.map(({ id, title, metadata }) => [
+        id,
+        { id, title, metadata: clone(metadata) },
+      ]),
+    );
+  }
+  // core never seeds file or template records; a test case may, and the site's own win
   recordsOf(type) {
+    if (type === "template")
+      return { ...this.records.template, ...this.templateRecords() };
     return type === "file"
       ? { ...this.records.file, ...this.fileRecords() }
       : super.recordsOf(type);
   }
   recordOf(type, id) {
-    return type === "file"
+    return type === "file" || type === "template"
       ? this.recordsOf(type)[id] || null
       : super.recordOf(type, id);
   }
