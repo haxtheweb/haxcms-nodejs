@@ -480,6 +480,62 @@ for (const kind of ["many sites", "one site"]) {
   });
 }
 
+for (const kind of ["many sites", "one site"]) {
+  test(`${kind}: mail goes out through the plugin an administrator picked`, async (t) => {
+    const at = layout(t, kind);
+    // a plugin that sends: it writes what it is given to a file
+    const dir = path.join(at.env.HAXCMS_PLUGIN_DIRS, "fx-service");
+    fs.mkdirSync(path.join(dir, "src/nodejs"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+    fs.writeFileSync(
+      path.join(dir, "plugin.yaml"),
+      `specVersion: "0.1.0"
+id: fx-service
+uuid: 2c0a3b52-52d5-4d8f-9a53-0a3f1a4c7d21
+title: fx-service
+description: Sends mail in the deployment tests.
+version: 0.1.0
+runtimes: [nodejs]
+entry: { nodejs: src/nodejs/index.js }
+implements: [mail.transport]
+`,
+    );
+    fs.writeFileSync(
+      path.join(dir, "src/nodejs/index.js"),
+      `import { appendFileSync } from "node:fs";
+export default { contracts: { "mail.transport": { async send(ctx, message) {
+  appendFileSync(process.env.HAX_TEST_SENT, JSON.stringify(message) + "\\n");
+  return { ok: true };
+} } } };
+`,
+    );
+    const file = path.join(at.env.HOME, "sent");
+    const server = await startSmtpServer();
+    t.after(() => server.close());
+    const hax = await start(t, at, { HAX_TEST_SENT: file });
+    const config = hax.first.configDirectory;
+    await setUp(at, config, server, "https://a.example/hax/");
+    await mail.saveSettings(
+      { configDirectory: config },
+      {
+        ...mail.readSettings({ configDirectory: config }),
+        transport: "fx-service",
+      },
+    );
+    await hax.tick();
+    await hax.later(HOUR);
+    const sent = fs.readFileSync(file, "utf8").trim().split("\n");
+    assert.equal(sent.length, 1);
+    const message = JSON.parse(sent[0]);
+    assert.equal(message.to, "ada@example.edu");
+    assert.equal(
+      message.text.trim(),
+      `https://a.example/hax/${at.one ? "" : "_sites/demo/"}two/child`,
+    );
+    assert.equal(server.messages.length, 0);
+  });
+}
+
 test("HAXiam: only cron runs jobs, and no mail goes through a server someone saved", async (t) => {
   const at = layout(t, "HAXiam");
   const server = await startSmtpServer();

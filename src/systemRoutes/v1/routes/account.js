@@ -44,6 +44,7 @@ const MAIL_FAILURES = {
   tls: [502, "The mail server could not be reached over a secure connection"],
   refused: [502, "The mail server refused the message"],
   connect: [502, "The mail server could not be reached"],
+  service: [502, "The plugin that sends mail could not send it"],
 };
 
 function mailFailure(res, reason) {
