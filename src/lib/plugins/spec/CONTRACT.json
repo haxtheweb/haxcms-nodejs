@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/haxtheweb/haxcms-plugins",
-  "commit": "64f3c38114f1e773347198bcb88d434702d92072",
+  "commit": "9919a561c664d79706de892f13d1a0b780510ceb",
   "version": "0.1.0",
   "files": {
     "LICENSE.md": "52f1c1336efc95467f8c0d65f6133e91a68b3ad5ec4e320b545ea4ec084dd962",
@@ -449,7 +449,7 @@
     "harness/fixtures/quiet-hours/src/nodejs/index.js": "18384c73ad5dbac74096ba7ed8f1e69008f197b59d5fdc6b2e3e0c1e46728e54",
     "harness/fixtures/quiet-hours/src/php/Plugin.php": "a59d6ebe1ec3d4a95e57573d760f717a450e94f05e63eaa015c097f3bc6461f6",
     "harness/fixtures/quiet-hours/tests/cases/veto.yaml": "59497e24099e9d7ba2c12a78702212ba280f2e7655c99fb9a078463b5c8974cb",
-    "harness/memory-backend.mjs": "ee197cbba224f54e29147de19242b608e55071fe2d3bb20b28f4df8937148caf",
+    "harness/memory-backend.mjs": "7d1d18fc16089750850862469c26e287d4f5e52664adf40694e57bdfb32b65a1",
     "harness/php/PluginTestCase.php": "19374ffc7b8203b6a9e7a2b0b2a4ffac7c0735aebe69c20e39100de441bf23f4",
     "harness/php/Tar.php": "df0ef1f11b5ba99872b7979ce18ec15406481080a6eb16143d7a8228d9775991",
     "harness/php/TestCtx.php": "881e880ecdb5e07c213552e37fb6905257b40d8cfbe7b1b7947f5c816d2be621",

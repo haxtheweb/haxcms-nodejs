@@ -1704,6 +1704,7 @@ export class MemoryBackend {
     const owner = this.managed.get(path);
     if (owner && owner.plugin !== p.id) throw new Error(`${path} is managed by ${owner.plugin}`);
     this.managed.set(path, { plugin: p.id, content: String(content) });
+    if (!this.tracesFiles) this.trace("write", { scope: "site", path });
     return { path };
   }
   sitePath(p, path) {
@@ -2025,8 +2026,8 @@ export class MemoryBackend {
     // a plugin's own entity is written to the store it declares, so it outlives this request (spec/04)
     this.persistPluginEntities(type);
     // the reference keeps records in memory and names where they would go; a host with real files
-    // (tracesFiles) records each file it writes instead
-    if (this.currentTx && this.currentTx.__trace && !this.tracesFiles) this.trace("write", { entity: type, id: String(id), ...this.entityPlace(type, store[id]) });
+    // (tracesFiles) records each file it writes instead, and a plugin's own entity is only in the store above
+    if (this.currentTx && this.currentTx.__trace && !this.tracesFiles && !this.pluginEntityStore(type)) this.trace("write", { entity: type, id: String(id), ...this.entityPlace(type, store[id]) });
     const after = await this.fire(`entity.after.${op}`, structuredClone(store[id]), { entity: type, previous });
     // before-hook warnings travel back to whoever saved (the editor shows them; spec/06)
     return { record: after.subject, warnings: [...(before.warnings || []), ...metaWarnings] };
@@ -2043,7 +2044,7 @@ export class MemoryBackend {
     delete store[id];
     this.bump(type, id);
     this.persistPluginEntities(type);
-    if (this.currentTx && this.currentTx.__trace && !this.tracesFiles) this.trace("delete", { entity: type, id: String(id), ...this.entityPlace(type, previous) });
+    if (this.currentTx && this.currentTx.__trace && !this.tracesFiles && !this.pluginEntityStore(type)) this.trace("delete", { entity: type, id: String(id), ...this.entityPlace(type, previous) });
     await this.fire("entity.after.delete", structuredClone(previous), { entity: type });
     return { deleted: true };
   }
