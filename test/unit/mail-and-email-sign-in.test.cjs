@@ -32,6 +32,7 @@ const mail = require("../../src/lib/mail.js");
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 const reauthentication = require("../../src/lib/reauthentication.js");
 const accountRoutes = require("../../src/systemRoutes/v1/routes/account.js");
+const scheduler = require("../../src/lib/scheduler.js");
 const mailRoutes = require("../../src/systemRoutes/v1/routes/mail.js");
 const magicLinkRoute = require("../../src/systemRoutes/v1/routes/magicLink.js");
 const {
@@ -382,6 +383,142 @@ describe("what plugins send", () => {
     mail.sendLater(HAXCMS, note());
     await mail.whenSent();
     assert.equal(tries, 2);
+  });
+
+  // what the scheduler does, and when; and what waits
+  const waiting = () => {
+    const folder = path.join(HAXCMS.configDirectory, "settings", "mailQueue");
+    return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  };
+  const runAt = (now) =>
+    scheduler.runDue(HAXCMS, { clock: () => now, plan: true });
+  const MINUTE = 60000;
+
+  test("a server that is not there is asked again until it is, and nothing is lost", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    let down = true;
+    let tries = 0;
+    mail.captureMail(async (message) => {
+      tries += 1;
+      if (down) {
+        throw Object.assign(new Error("no"), { code: "ECONNECTION" });
+      }
+      sent.push(message);
+    });
+    assert.equal(mail.hasQueued(HAXCMS), false);
+    mail.sendLater(HAXCMS, note());
+    mail.sendLater(HAXCMS, note({ to: "b@example.test", language: "de" }));
+    await mail.whenSent();
+    const start = Date.now();
+    assert.equal(waiting().length, 2);
+    const file = path.join(
+      HAXCMS.configDirectory,
+      "settings/mailQueue",
+      waiting()[0],
+    );
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700);
+
+    await runAt(start);
+    const job = () =>
+      scheduler.status(HAXCMS).jobs.find((j) => j.key === "core:mail");
+    assert.ok(job().next - start <= 5 * MINUTE);
+    let at = job().next;
+    let r = await runAt(at);
+    assert.deepEqual(r.failed, ["core:mail"]);
+    assert.equal(tries, 2, "once for all that wait");
+    assert.equal(job().error, "the mail server could not be reached");
+    assert.equal(job().next, at + 5 * MINUTE);
+    at = job().next;
+    await runAt(at);
+    assert.equal(job().next, at + 15 * MINUTE);
+    down = false;
+    r = await runAt(job().next);
+    assert.deepEqual(r.ran, ["core:mail"]);
+    assert.deepEqual(
+      sent.map((m) => m.to.address),
+      ["ada@example.test", "b@example.test"],
+    );
+    assert.match(sent[1].html, /lang="de"/);
+    // nothing waits, so there is no job either
+    assert.deepEqual(waiting(), []);
+    assert.equal(job(), undefined);
+  });
+
+  test("what waits is over after three days, and gone when mail is turned off", async (t) => {
+    setup(t);
+    await save(SETTINGS);
+    mail.captureMail(async () => {
+      throw Object.assign(new Error("no"), { code: "EAUTH" });
+    });
+    mail.sendLater(HAXCMS, note());
+    await mail.whenSent();
+    const start = Date.now();
+    await assert.rejects(
+      mail.sendQueued(HAXCMS, start + 71 * 60 * MINUTE),
+      /refused the user name or password/,
+    );
+    assert.equal(waiting().length, 1);
+    await mail.sendQueued(HAXCMS, start + 73 * 60 * MINUTE);
+    assert.deepEqual(waiting(), []);
+    mail.sendLater(HAXCMS, note());
+    await mail.whenSent();
+    assert.equal(waiting().length, 1);
+    await call(mailRoutes.removeMail, request({}, "system.mail"));
+    assert.deepEqual(waiting(), []);
+  });
+
+  test("a mailbox that says not now waits on its own; one that says no does not", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    let full = true;
+    mail.captureMail(async (message) => {
+      const to = message.to.address;
+      if (to === "gone@example.test" || (full && to === "full@example.test")) {
+        throw Object.assign(new Error("no"), {
+          code: "EENVELOPE",
+          responseCode: to === "gone@example.test" ? 550 : 452,
+        });
+      }
+      sent.push(to);
+    });
+    for (const to of ["full", "gone", "ada"]) {
+      mail.sendLater(HAXCMS, note({ to: `${to}@example.test` }));
+    }
+    await mail.whenSent();
+    const now = Date.now();
+    assert.deepEqual([sent, waiting().length], [["ada@example.test"], 1]);
+    await mail.sendQueued(HAXCMS, now);
+    full = false;
+    await mail.sendQueued(HAXCMS, now + 4 * MINUTE);
+    assert.equal(sent.length, 1, "it is not asked before its time");
+    await mail.sendQueued(HAXCMS, now + 5 * MINUTE);
+    assert.deepEqual(sent, ["ada@example.test", "full@example.test"]);
+    assert.deepEqual(waiting(), []);
+  });
+
+  test("what is over the limit waits for its turn, up to 200 messages", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    for (let i = 0; i < 12; i++) {
+      mail.sendLater(HAXCMS, note());
+    }
+    await mail.whenSent();
+    assert.deepEqual([sent.length, waiting().length], [10, 2]);
+    await mail.sendQueued(HAXCMS);
+    assert.equal(waiting().length, 2);
+    fs.rmSync(mail.getLogPath(HAXCMS));
+    await mail.sendQueued(HAXCMS);
+    assert.deepEqual([sent.length, waiting().length], [12, 0]);
+    mail.captureMail(async () => {
+      throw Object.assign(new Error("no"), { code: "ECONNECTION" });
+    });
+    for (let i = 0; i < 205; i++) {
+      mail.sendLater(HAXCMS, note({ subject: `n${i}` }));
+    }
+    await mail.whenSent();
+    assert.equal(waiting().length, 200);
   });
 
   test("a wrong address or a line break is never sent", async (t) => {

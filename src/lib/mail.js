@@ -27,6 +27,10 @@ const { getLanguage } = require("./languageRegistry.js");
 //     counted apart, so they can never use up the room sign-in links need.
 //   - A plugin's message goes to addresses from its saved settings: its engine
 //     (ctx.mail) checks that, and only hands over plain text.
+//   - A plugin's message that could not be sent is kept in private system
+//     config and tried again by the scheduler, for three days at most and
+//     never more than 200 at a time. HAXcms's own messages are not kept: a
+//     sign-in link expires, and nobody waits for it later.
 
 const MAIL_KEY = "mail";
 const SECURITY = ["starttls", "tls", "none"];
@@ -37,6 +41,19 @@ const PER_INSTALL = 60;
 // what plugins send, counted apart from HAXcms's own messages
 const PLUGIN_PER_RECIPIENT = 10;
 const PLUGIN_PER_INSTALL = 60;
+// messages from plugins that wait for another try
+const QUEUE_MAX = 200;
+const QUEUE_MS = 3 * 24 * 60 * 60 * 1000;
+const RETRY_MS = 5 * 60 * 1000;
+const RETRY_MAX_MS = 24 * 60 * 60 * 1000;
+// a run ends before the scheduler's own limit; the rest goes with the next
+const QUEUE_RUN_MS = 30000;
+// the server itself is the trouble: no message gets through
+const SERVER_TROUBLE = {
+  connect: "the mail server could not be reached",
+  tls: "the mail server could not be reached over a secure connection",
+  auth: "the mail server refused the user name or password",
+};
 const EMAIL =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
@@ -201,8 +218,9 @@ async function saveSettings(haxcms, settings) {
   await systemConfigStorage(haxcms, "secret-config").write(MAIL_KEY, settings);
 }
 
-/** Stop sending mail and forget the server. */
+/** Stop sending mail, and forget the server and what was waiting for it. */
 async function clearSettings(haxcms) {
+  fs.rmSync(queueFolder(haxcms), { recursive: true, force: true });
   await systemConfigStorage(haxcms, "secret-config").write(MAIL_KEY, {});
 }
 
@@ -496,7 +514,13 @@ async function hand(settings, composed, to, replyTo) {
   } catch (e) {
     const reason = reasonFor(e);
     console.error("HAXCMS: a message could not be sent (" + reason + ")");
-    return { ok: false, reason: reason };
+    // a 4xx answer means not now, such as a mailbox that is full
+    const notNow =
+      reason === "refused" && e.responseCode >= 400 && e.responseCode < 500;
+    return Object.assign(
+      { ok: false, reason: reason },
+      notNow ? { notNow: true } : {},
+    );
   }
 }
 
@@ -541,24 +565,160 @@ async function sendWaiting() {
     while (later.length > 0) {
       const now = later;
       later = [];
+      let down = false;
       for (const [haxcms, message] of now) {
-        const r = await sendForPlugin(haxcms, message);
-        if (!r.ok) {
-          console.error(
-            "HAXCMS: a message from the plugin " +
-              String(message.plugin).replace(/[^a-z0-9-]/g, "") +
-              " was not sent (" +
-              r.reason +
-              ")",
-          );
+        if (down) {
+          queue(haxcms, message);
+          continue;
         }
-        if (["connect", "tls", "auth"].includes(r.reason)) {
-          break;
+        const r = await sendForPlugin(haxcms, message);
+        down = r.reason in SERVER_TROUBLE;
+        if (!r.ok) {
+          const kept = canWait(r) && queue(haxcms, message);
+          logNotSent(message, r.reason, kept);
         }
       }
     }
   } finally {
     sending = null;
+  }
+}
+
+function logNotSent(message, reason, waits) {
+  console.error(
+    "HAXCMS: a message from the plugin " +
+      String(message.plugin).replace(/[^a-z0-9-]/g, "") +
+      " was not sent (" +
+      reason +
+      ")" +
+      (waits ? " and will be tried again" : ""),
+  );
+}
+
+/** Whether another try can help. */
+function canWait(answer) {
+  return (
+    answer.reason in SERVER_TROUBLE ||
+    answer.reason === "limit" ||
+    answer.notNow === true
+  );
+}
+
+function queueFolder(haxcms) {
+  return path.join(
+    path.dirname(reauthentication.getStorePath(haxcms)),
+    "mailQueue",
+  );
+}
+
+/** The files of the messages that wait, the oldest first. */
+function queued(haxcms) {
+  try {
+    return fs
+      .readdirSync(queueFolder(haxcms))
+      .filter((name) => /^\d{13}-[0-9a-f]{16}\.json$/.test(name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+const isOver = (name, now) => now - Number(name.slice(0, 13)) > QUEUE_MS;
+
+/** Keep a message for the scheduler to try again. @returns {boolean} whether it was kept */
+function queue(haxcms, message) {
+  const folder = queueFolder(haxcms);
+  const now = Date.now();
+  try {
+    let waiting = 0;
+    for (const name of queued(haxcms)) {
+      if (isOver(name, now)) {
+        fs.rmSync(path.join(folder, name), { force: true });
+      } else {
+        waiting++;
+      }
+    }
+    if (waiting >= QUEUE_MAX) {
+      console.error("HAXCMS: too many messages are waiting to be sent");
+      return false;
+    }
+    writeFileAtomic(
+      path.join(folder, `${now}-${crypto.randomBytes(8).toString("hex")}.json`),
+      JSON.stringify({ message: message }),
+      0o600,
+      0o700,
+    );
+  } catch {
+    return false;
+  }
+  // the scheduler learns that there is something to do
+  require("./scheduler.js").changed(haxcms.configDirectory);
+  return true;
+}
+
+/** Whether a message from a plugin waits for another try. */
+function hasQueued(haxcms) {
+  return queued(haxcms).length > 0;
+}
+
+/**
+ * Try the messages that wait again. For the scheduler: throws when the server
+ * is the trouble, so it is asked again after 5 minutes, then 15, 45 and so on,
+ * and an administrator sees why. A message for one mailbox that said not now
+ * waits as long on its own.
+ * @param {number} [now]
+ */
+async function sendQueued(haxcms, now = Date.now()) {
+  const folder = queueFolder(haxcms);
+  const started = Date.now();
+  for (const name of queued(haxcms)) {
+    if (Date.now() - started > QUEUE_RUN_MS) {
+      return;
+    }
+    const file = path.join(folder, name);
+    let kept = null;
+    try {
+      kept = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      // sent or given up on meanwhile, or not readable
+    }
+    const message = kept && kept.message;
+    if (!message || typeof message !== "object" || isOver(name, now)) {
+      if (message) {
+        logNotSent(message, "after three days", false);
+      }
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    if (kept.next > now) {
+      continue;
+    }
+    const r = await sendForPlugin(haxcms, message);
+    if (r.reason in SERVER_TROUBLE) {
+      throw new Error(SERVER_TROUBLE[r.reason]);
+    }
+    if (r.reason === "limit" || r.reason === "off") {
+      // the next run
+      continue;
+    }
+    if (r.notNow) {
+      const tries = (kept.tries || 0) + 1;
+      const wait = Math.min(
+        RETRY_MS * 3 ** (Math.min(tries, 10) - 1),
+        RETRY_MAX_MS,
+      );
+      writeFileAtomic(
+        file,
+        JSON.stringify({ message: message, tries: tries, next: now + wait }),
+        0o600,
+        0o700,
+      );
+      continue;
+    }
+    if (!r.ok) {
+      logNotSent(message, r.reason, false);
+    }
+    fs.rmSync(file, { force: true });
   }
 }
 
@@ -600,6 +760,7 @@ module.exports = {
   compose,
   describe,
   getLogPath,
+  hasQueued,
   isAvailable,
   isEmail,
   isOffered,
@@ -608,6 +769,7 @@ module.exports = {
   saveSettings,
   send,
   sendLater,
+  sendQueued,
   siteAddress,
   whenSent,
 };
