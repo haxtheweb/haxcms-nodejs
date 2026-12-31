@@ -130,6 +130,12 @@ appModule.serverReady
       robots: drawn.headers["x-robots-tag"],
       text: drawn.text,
     };
+    // search has no page behind it; the plugins are there anyway
+    const siteUrl = pageUrl.replace(/\/[^/]*$/, "/");
+    const search = await request(port, "GET", siteUrl + "x/displays/search");
+    out.search = [search.status, search.text.includes('var id="G-LIVE123"')];
+    const missing = await request(port, "GET", siteUrl + "x/nope");
+    out.missing = [missing.status, missing.text.includes('var id="G-LIVE123"')];
     out.contentUnknown = (
       await request(port, "GET", contentUrl + "nope")
     ).status;
