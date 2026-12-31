@@ -76,6 +76,8 @@ test("the live page route runs the site's render hooks once a plugin is enabled"
     assert.equal(r.content.robots, "noindex");
     assert.match(r.content.text, /<vocab-term term="zebra"[^>]*>zebra</);
     assert.doesNotMatch(r.content.text, /<html|<script/);
+    assert.deepEqual(r.search, [200, true], "plugins run on search and tags");
+    assert.deepEqual(r.missing, [404, false], "a missing page runs none");
     assert.equal(r.contentUnknown, 404);
     assert.equal(r.contentUnpublished, 404, "visitors can't read it here");
   } finally {
