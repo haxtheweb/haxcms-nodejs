@@ -26,6 +26,25 @@ const env = {
 const run = (args) =>
   spawnSync(process.execPath, args, { stdio: "inherit", env }).status === 0;
 
+// A case this backend's adapter can't set up is a failure here, not a skip: the spec gained something haxcms-php or the
+// reference engine has and this backend doesn't (PRAW rule "Plugins Work on Both Backends").
+const runCases = (args) => {
+  const r = spawnSync(process.execPath, args, {
+    stdio: ["ignore", "pipe", "inherit"],
+    encoding: "utf8",
+    env,
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  process.stdout.write(r.stdout || "");
+  const behind = (r.stdout || "").match(
+    /^skip .*this backend's adapter cannot.*$/gm,
+  );
+  for (const line of behind || []) {
+    console.log(`FAIL not built in this backend yet: ${line.slice(5)}`);
+  }
+  return r.status === 0 && !behind;
+};
+
 let failed = [];
 if (!only && !run([join(spec, "conformance", "run.mjs"), "--backend", adapter]))
   failed.push("conformance");
@@ -41,7 +60,7 @@ for (const tier of [
     if (only && name !== only) continue;
     if (!existsSync(join(dir, "tests"))) continue;
     if (
-      !run([
+      !runCases([
         join(spec, "harness", "run-cases.mjs"),
         dir,
         "--runtime",

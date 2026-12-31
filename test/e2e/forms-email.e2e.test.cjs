@@ -22,6 +22,7 @@ const {
   createSiteViaApi,
   siteUrl,
   waitFor,
+  TEST_MAIL,
 } = require("./helpers");
 const { startSmtpServer } = require("../_helpers/smtp-server.cjs");
 
@@ -33,7 +34,7 @@ let smtp = null;
 
 test.before(
   async () => {
-    smtp = await startSmtpServer();
+    smtp = await startSmtpServer({ host: TEST_MAIL.listen });
     runtime = await setupE2ERuntime();
   },
   { timeout: 120000 },
@@ -150,7 +151,7 @@ test(
   async () => {
     const address = runtime.baseUrl + "/";
     const saved = await mailServer("PATCH", {
-      host: "127.0.0.1",
+      host: TEST_MAIL.host,
       port: smtp.port,
       security: "none",
       username: "",
