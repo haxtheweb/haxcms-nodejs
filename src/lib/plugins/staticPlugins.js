@@ -9,7 +9,7 @@
 // - a plugin's front-end files go into a static copy only when it is enabled
 //   for the site (active, or on and inactive), staticCapable (spec/02, plugin level; no per-element
 //   override) and one of its block elements is used in a published page's
-//   content; everything else is left out;
+//   content, or draws a saved view shown there; everything else is left out;
 // - the files go to files/haxcms-managed/plugins/<id>/ with a registry.json
 //   beside them whose entries are relative to it ("./<id>/<file>"), so the
 //   copy works on any host; wc-autoload resolves them against the registry's
@@ -63,6 +63,38 @@ function escapeHtml(value = "") {
 /** Does this markup use the element (an opening tag of it)? */
 function uses(markup, tag) {
   return new RegExp("<" + tag + "(?=[\\s/>])", "i").test(String(markup));
+}
+
+/**
+ * The tag of the element that draws each saved view this markup shows, when a
+ * plugin's own does (haxtheweb/issues#3595). It is inside site-view, so the
+ * markup never names it: the file the views plugin wrote for the copy does.
+ */
+function viewDisplays(site, markup) {
+  const text = String(markup);
+  const out = [];
+  if (!uses(text, "site-view")) {
+    return out;
+  }
+  for (const [, id] of text.matchAll(
+    /\sview=["']?([0-9a-f]{8}-[0-9a-f-]{27})/gi,
+  )) {
+    try {
+      const { view } = JSON.parse(
+        fs.readFileSync(
+          path.join(site.siteDirectory, `views-${id.toLowerCase()}.json`),
+          "utf8",
+        ),
+      );
+      const tag = view && view.element && view.element.tag;
+      if (typeof tag === "string" && TAG.test(tag)) {
+        out.push(tag);
+      }
+    } catch {
+      // no file: the view shows nothing in the copy either
+    }
+  }
+  return out;
 }
 
 /** Every text file under dir (relative paths, sorted), within the caps. */
@@ -155,6 +187,9 @@ async function staticPluginPlan(site, pages = null) {
       entries[e.id] = e;
     }
     const read = pages || (await publishedContent(site));
+    const drawn = new Set(
+      read.flatMap((page) => viewDisplays(site, page.content)),
+    );
     // by tag, for the plugins that are on; the address only fills in URLs this doesn't use
     const tracks = h.frontEnd("https://localhost/").xapi || {};
     const carried = [];
@@ -182,8 +217,12 @@ async function staticPluginPlan(site, pages = null) {
             TAG.test(String(e.tag || "")) &&
             typeof e.path === "string",
         );
-      const used = blocks.filter((e) =>
-        read.some((page) => uses(page.content, e.tag)),
+      // a display whose plugin needs the live site is left out with no notice:
+      // the view is a list there, so nothing is missing from the page
+      const used = blocks.filter(
+        (e) =>
+          (entry.staticCapable === true && drawn.has(e.tag)) ||
+          read.some((page) => uses(page.content, e.tag)),
       );
       if (!used.length) {
         continue;

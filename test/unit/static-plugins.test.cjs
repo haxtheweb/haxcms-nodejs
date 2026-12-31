@@ -315,6 +315,37 @@ test("every translation of the notice names the plugin", () => {
   }
 });
 
+test("a copy carries the element that draws a saved view, which the page never names", async () => {
+  const id = "aaaaaaaa-0000-4000-8000-000000000001";
+  const file = path.join(site.siteDirectory, `views-${id}.json`);
+  const pages = [
+    {
+      item: { id: "v", slug: "v" },
+      content: `<site-view view="${id.toUpperCase()}"></site-view>`,
+    },
+  ];
+  const drawnBy = async (tag) => {
+    fs.writeJsonSync(file, { view: { element: { tag } }, records: [] });
+    return staticPlugins.staticPluginPlan(site, pages);
+  };
+  const carried = await drawnBy("tip-jar");
+  assert.deepEqual(
+    carried.carried.map((p) => [p.id, Object.keys(p.tags)]),
+    [["tip-jar", ["tip-jar"]]],
+  );
+  // one that needs the live site is a list in the copy: no notice, no warning
+  assert.deepEqual(await drawnBy("awesome-explosion"), {
+    carried: [],
+    liveOnly: [],
+  });
+  assert.deepEqual((await drawnBy("../x")).carried, []);
+  fs.removeSync(file);
+  assert.deepEqual(
+    (await staticPlugins.staticPluginPlan(site, pages)).carried,
+    [],
+  );
+});
+
 test("the report says what the copy's site.json records", async () => {
   const report = await staticPlugins.staticPluginReport(site);
   assert.deepEqual(
