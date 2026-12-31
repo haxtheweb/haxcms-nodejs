@@ -113,14 +113,16 @@ Then set the [production settings](#production-settings) below.
 
 ### Docker
 
-The image runs as the non-root `node` user and declares two volumes:
-`/app/_sites` (site content) and `/home/node/.haxcmsconfig` (keys, salt,
-hashed admin user, API keys). Mount both to persist data and secrets across
+The image runs as the non-root `node` user and declares three volumes:
+`/app/_sites` (site content), `/app/_archived` (archived sites) and
+`/home/node/.haxcmsconfig` (keys, salt, hashed admin user, API keys). Mount all
+three to persist data and secrets across
 container re-creation, e.g.
 
 ```bash
 docker run -p 3000:3000 \
-  -v haxcms-sites:/app/_sites -v haxcms-config:/home/node/.haxcmsconfig \
+  -v haxcms-sites:/app/_sites -v haxcms-archived:/app/_archived \
+  -v haxcms-config:/home/node/.haxcmsconfig \
   -e HAXCMS_RUNTIME_USERNAME=admin -e HAXCMS_RUNTIME_PASSWORD='<strong secret>' \
   haxcms-nodejs
 ```

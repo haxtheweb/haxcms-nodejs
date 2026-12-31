@@ -26,6 +26,7 @@ const os = require("os");
 const path = require("path");
 
 const { HAXCMS } = require("../../src/lib/HAXCMS.js");
+const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 const saveManifest = require("../../src/siteRoutes/v1/routes/saveManifest.js");
 const saveSeoSettings = require("../../src/siteRoutes/v1/routes/saveSeoSettings.js");
 const saveNode = require("../../src/siteRoutes/v1/routes/saveNode.js");
@@ -1528,6 +1529,51 @@ describe("saveAllowedBlocks", () => {
     ]);
     assert.deepEqual(site.manifest.saveCalls, [false]);
     assert.deepEqual(site.calls.gitCommits, ["Allowed blocks updated"]);
+  });
+
+  // a block that a plugin of the site adds is on the Blocks screen like any
+  // other, so saving that screen sends its tag
+  test("blocks of the site's plugins are kept, others are refused", async (t) => {
+    const site = makeFakeSite();
+    t.mock.method(HAXCMS, "getWCRegistryJson", () => ({}));
+    const host = t.mock.method(pluginSystem, "host", async () => ({
+      frontEnd: () => ({
+        registry: { "plugin-card": "plugin-card/assets/plugin-card.js" },
+      }),
+    }));
+    mockSiteAuth(t, site);
+    const save = async (blocks) => {
+      const res = stubRes();
+      await saveAllowedBlocks(
+        siteReq({
+          site: { name: "demo" },
+          platform: { allowedBlocks: blocks },
+        }),
+        res,
+      );
+      return res;
+    };
+    let res = await save(["p", "plugin-card"]);
+    assert.equal(res.body.status, 200);
+    assert.deepEqual(site.manifest.metadata.platform.allowedBlocks, [
+      "p",
+      "plugin-card",
+    ]);
+    for (const tag of ["other-card", "has-own-property"]) {
+      res = await save(["plugin-card", tag]);
+      assert.equal(res.statusCode, 400);
+      assert.equal(
+        res.body.data.message,
+        "invalid tag name in allowedBlocks at index 1: " + tag,
+      );
+    }
+    assert.ok(host.mock.callCount() > 0);
+    // the plugin is gone; the screen still sends the tag the site has stored
+    host.mock.mockImplementation(async () => null);
+    res = await save(["a", "plugin-card"]);
+    assert.equal(res.body.status, 200);
+    res = await save(["a", "other-card"]);
+    assert.equal(res.statusCode, 400);
   });
 
   test("null allowedBlocks clears the restriction", async (t) => {

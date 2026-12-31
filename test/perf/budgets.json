@@ -277,6 +277,50 @@
     "site.perf500.pageHtmlKB": {
       "max": 2.9,
       "slack": 1
+    },
+    "screens.perf500.editModeNodesPerOpen": {
+      "max": 230,
+      "slack": 150
+    },
+    "screens.perf500.editModeListenersPerOpen": {
+      "max": 18,
+      "slack": 5
+    },
+    "screens.perf500.blocksNodesPerOpen": {
+      "max": 9919,
+      "slack": 150
+    },
+    "screens.perf500.blocksListenersPerOpen": {
+      "max": 298.7,
+      "slack": 5
+    },
+    "screens.perf500.featuresNodesPerOpen": {
+      "max": 538,
+      "slack": 150
+    },
+    "screens.perf500.featuresListenersPerOpen": {
+      "max": 19.4,
+      "slack": 5
+    },
+    "screens.perf500.editorNodesPerOpen": {
+      "max": 5508.5,
+      "slack": 150
+    },
+    "screens.perf500.editorListenersPerOpen": {
+      "max": 931.6,
+      "slack": 5
+    },
+    "screens.perf500.structureNodesPerOpen": {
+      "max": 24582,
+      "slack": 150
+    },
+    "screens.perf500.structureListenersPerOpen": {
+      "max": 5677.4,
+      "slack": 5
+    },
+    "screens.perf500.screenFailures": {
+      "max": 0,
+      "slack": 0
     }
   },
   "short": {
@@ -435,6 +479,50 @@
     "site.perf500.pageHtmlKB": {
       "max": 2.9,
       "slack": 1
+    },
+    "screens.perf500.editModeNodesPerOpen": {
+      "max": 230,
+      "slack": 150
+    },
+    "screens.perf500.editModeListenersPerOpen": {
+      "max": 18,
+      "slack": 5
+    },
+    "screens.perf500.blocksNodesPerOpen": {
+      "max": 9919,
+      "slack": 150
+    },
+    "screens.perf500.blocksListenersPerOpen": {
+      "max": 298.7,
+      "slack": 5
+    },
+    "screens.perf500.featuresNodesPerOpen": {
+      "max": 538,
+      "slack": 150
+    },
+    "screens.perf500.featuresListenersPerOpen": {
+      "max": 19.4,
+      "slack": 5
+    },
+    "screens.perf500.editorNodesPerOpen": {
+      "max": 5508.5,
+      "slack": 150
+    },
+    "screens.perf500.editorListenersPerOpen": {
+      "max": 931.6,
+      "slack": 5
+    },
+    "screens.perf500.structureNodesPerOpen": {
+      "max": 24582,
+      "slack": 150
+    },
+    "screens.perf500.structureListenersPerOpen": {
+      "max": 5677.4,
+      "slack": 5
+    },
+    "screens.perf500.screenFailures": {
+      "max": 0,
+      "slack": 0
     }
   }
 }

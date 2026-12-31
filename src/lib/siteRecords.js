@@ -93,6 +93,11 @@ function listSiteRecords(haxcms) {
   }
   const records = [];
   for (const folderName of fs.readdirSync(sitesRoot)) {
+    // hidden folders are not sites: one can be a site on its way in or out
+    // (moveFolder.js)
+    if (folderName.startsWith(".")) {
+      continue;
+    }
     const record = readSiteRecord(haxcms, folderName);
     if (record) {
       records.push(record);

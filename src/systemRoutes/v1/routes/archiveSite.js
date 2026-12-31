@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { moveFolder } = require("../../../lib/moveFolder.js");
 // DRAFT plugin platform: site.before.archive / site.after.archive (spec/06)
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
 
@@ -75,7 +76,7 @@ async function archiveSite(req, res) {
       archivedName = baseArchiveName + "-" + counter;
       counter++;
     }
-    await fs.rename(
+    await moveFolder(
       HAXCMS.HAXCMS_ROOT + HAXCMS.sitesDirectory + "/" + baseArchiveName,
       HAXCMS.HAXCMS_ROOT + HAXCMS.archivedDirectory + "/" + archivedName,
     );

@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { moveFolder } = require("../../../lib/moveFolder.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
 const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
 const downloadSite = require("./downloadSite.js");
@@ -240,7 +241,7 @@ async function restoreArchivedSite(req, res) {
       data: { message: pre.veto.message, plugin: pre.veto.plugin },
     });
   }
-  await fs.rename(source, destination);
+  await moveFolder(source, destination);
   // the folder has moved: the system engine hears that the site is back
   await pluginSystem.event(
     null,

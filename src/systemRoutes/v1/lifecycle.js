@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { HAXCMS } = require("../../lib/HAXCMS.js");
+const { moveFolder } = require("../../lib/moveFolder.js");
 const { resolveContainedPath } = require("../../lib/pathConfinement.js");
 const listSitesRoute = require("./routes/listSites.js");
 const createSiteRoute = require("./routes/createSite.js");
@@ -97,7 +98,7 @@ async function archiveSiteWithCollisionResolution(req, res, error) {
   ) {
     throw error;
   }
-  await fs.rename(sourcePath, destinationPath);
+  await moveFolder(sourcePath, destinationPath);
   const archivedName = path.basename(destinationPath);
   const detail =
     archivedName === siteName

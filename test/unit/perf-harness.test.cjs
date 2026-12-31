@@ -210,6 +210,7 @@ test("selectBudgets keeps only what the command ran, on its fixture", () => {
   const metrics = {
     "reader.perf500.heapKBPerVisit": 1,
     "editor.perf500.heapKBPerVisit": 1,
+    "screens.perf500.blocksNodesPerOpen": 1,
     "outline.perf500.outlineOpenMs": 1,
     "site.perf500.siteJsonKB": 1,
     "mobile.deep.perf500.lcpMs": 1,
@@ -218,7 +219,11 @@ test("selectBudgets keeps only what the command ran, on its fixture", () => {
   };
   assert.deepEqual(
     Object.keys(selectBudgets(metrics, "memory", false, "perf500")),
-    ["reader.perf500.heapKBPerVisit", "editor.perf500.heapKBPerVisit"],
+    [
+      "reader.perf500.heapKBPerVisit",
+      "editor.perf500.heapKBPerVisit",
+      "screens.perf500.blocksNodesPerOpen",
+    ],
   );
   assert.deepEqual(
     Object.keys(selectBudgets(metrics, "lighthouse", false, "perf500")),
@@ -234,7 +239,7 @@ test("selectBudgets keeps only what the command ran, on its fixture", () => {
   );
   assert.equal(
     Object.keys(selectBudgets(metrics, "all", true, "perf500")).length,
-    6,
+    7,
   );
 });
 
