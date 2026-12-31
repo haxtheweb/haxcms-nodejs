@@ -123,6 +123,53 @@ function sameValue(page, name, value) {
     : String(holder[name] ?? "") === (value ?? "");
 }
 
+/**
+ * Refuse a parent the page can't have: one that is not in the site, the page
+ * itself or a page below it. The parent it already has is not checked.
+ */
+function checkParent(items, page, parent) {
+  if (parent === null || parent === parentOf(page)) {
+    return;
+  }
+  const byId = new Map(items.map((item) => [item.id, item]));
+  if (!byId.has(parent)) {
+    throw new ItemSaveError(
+      400,
+      "parent must be a page in this site",
+      "parent",
+    );
+  }
+  const seen = new Set();
+  for (
+    let id = parent;
+    id !== null && !seen.has(id);
+    id = byId.has(id) ? parentOf(byId.get(id)) : null
+  ) {
+    if (id === page.id) {
+      throw new ItemSaveError(
+        400,
+        "A page can't be placed under itself or a page below it",
+        "parent",
+      );
+    }
+    seen.add(id);
+  }
+}
+
+/** Refuse an address another page has. The one the page has is not checked. */
+function checkSlug(items, page, slug) {
+  if (slug === page.slug) {
+    return;
+  }
+  if (items.some((item) => item.id !== page.id && item.slug === slug)) {
+    throw new ItemSaveError(
+      409,
+      "Another page already has this address",
+      "slug",
+    );
+  }
+}
+
 // the move, or null when the page stays where it is
 function planMove(items, page, changes) {
   const refuse = (message, field, reason) => {
@@ -135,27 +182,8 @@ function planMove(items, page, changes) {
     }
     parent = changes.parent || null;
   }
-  const byId = new Map(items.map((item) => [item.id, item]));
   const moved = parent !== parentOf(page);
-  if (moved && parent !== null) {
-    if (!byId.has(parent)) {
-      refuse("parent must be a page in this site", "parent");
-    }
-    const seen = new Set();
-    for (
-      let id = parent;
-      id !== null && !seen.has(id);
-      id = byId.has(id) ? parentOf(byId.get(id)) : null
-    ) {
-      if (id === page.id) {
-        refuse(
-          "A page can't be placed under itself or a page below it",
-          "parent",
-        );
-      }
-      seen.add(id);
-    }
-  }
+  checkParent(items, page, parent);
   if (moved && moveTooDeep(items, page, parent)) {
     refuse("Pages can be nested at most 10 levels deep", "parent", "tooDeep");
   }
@@ -235,13 +263,7 @@ function planItemSave(items, page, changes, cleanSlug) {
       if (slug === "") {
         throw new ItemSaveError(400, "slug can't be blank", name);
       }
-      if (items.some((item) => item.id !== page.id && item.slug === slug)) {
-        throw new ItemSaveError(
-          409,
-          "Another page already has this address",
-          name,
-        );
-      }
+      checkSlug(items, page, slug);
     }
     details.push({ operation, [name]: value ?? "" });
   }
@@ -260,4 +282,4 @@ function planItemSave(items, page, changes, cleanSlug) {
   return plan;
 }
 
-module.exports = { ItemSaveError, planItemSave };
+module.exports = { ItemSaveError, planItemSave, checkParent, checkSlug };
