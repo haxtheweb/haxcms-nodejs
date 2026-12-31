@@ -924,7 +924,8 @@ test("remix_site needs a license that allows derivatives and the site's address"
     assert.equal(toolForm(pages[0].html, "remix_site"), null);
     assert.match(
       toolForm(pages[0].html, "search_site")[0],
-      /action="\/x\/displays\/search"/,
+      // no address known: relative, for a copy in any folder
+      /action="\.\/x\/displays\/search"/,
     );
   } finally {
     site.manifest.license = savedLicense;

@@ -238,6 +238,18 @@ async function applyConfiguredJpegUploadQuality(filePath) {
       .rotate()
       .jpeg({ quality: configuredQuality, mozjpeg: true })
       .toFile(temporaryPath);
+    // a photo already saved harder than the setting would only grow; one with
+    // metadata is still rewritten, so its location isn't published
+    const source = await sharp(filePath).metadata();
+    if (
+      !source.exif &&
+      !source.xmp &&
+      !source.iptc &&
+      fs.statSync(temporaryPath).size >= fs.statSync(filePath).size
+    ) {
+      fs.removeSync(temporaryPath);
+      return;
+    }
     fs.moveSync(temporaryPath, filePath, { overwrite: true });
   } catch (e) {
     if (fs.pathExistsSync(temporaryPath)) {

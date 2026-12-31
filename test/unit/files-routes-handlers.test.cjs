@@ -1230,10 +1230,6 @@ describe("files routes — updateFile", () => {
     assert.ok(
       fs.pathExistsSync(path.join(site.siteDirectory, "files", "banner.jpg")),
     );
-    // Characterization: a .jpg source maps to an in-place re-encode, but sharp
-    // refuses to use the same file for input and output, so the handler
-    // currently answers the generic 500 for already-jpg sources. If this
-    // assertion fails after a route fix, update it to the fixed contract.
     const jpgRecord =
       await dataStore.buildFileRecordFromDisk("files/banner.jpg");
     dataStore.upsertRecord(jpgRecord);
@@ -1245,8 +1241,8 @@ describe("files routes — updateFile", () => {
       }),
       res2,
     );
-    assert.equal(res2.statusCode, 500);
-    assert.equal(res2.body.data.message, "Unable to complete file operation");
+    assert.equal(res2.statusCode, 200);
+    assert.equal(res2.body.data.file.path, "files/banner.jpg");
   });
 
   test("an svg source answers 400 for every raster-only operation", async (t) => {

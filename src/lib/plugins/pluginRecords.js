@@ -32,12 +32,17 @@ const { resolveStorage } = require("../storageResolver.js");
 
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
-/** A site as the resolver takes it: its folder and its site.json id. */
+/**
+ * A site as the resolver takes it: its folder and its site.json id. A static
+ * copy being built (site:build-static) names the folder it was copied from in
+ * recordsDirectory, set in code and never read from the site.
+ */
 function siteRef(site) {
   if (!site) {
     return null;
   }
-  const siteDirectory = site.siteDirectory || site.path || "";
+  const siteDirectory =
+    site.recordsDirectory || site.siteDirectory || site.path || "";
   const id =
     site.manifest && site.manifest.id != null ? site.manifest.id : site.id;
   return siteDirectory && id != null ? { siteDirectory, id: String(id) } : null;
