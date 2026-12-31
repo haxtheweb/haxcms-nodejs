@@ -11,6 +11,8 @@
 //   - an address counts only once its code came back, within five tries
 //   - asking for a link always gets the same answer, never the link, and is
 //     limited; the link signs in and lets a new password be set
+//   - what plugins send goes out after the answer, is limited apart from
+//     HAXcms's own mail, and links to the site on this install
 //   - none of it exists on HAXiam or where the server runs without sign-in
 //
 // Parity: haxcms-php carries a test under the same name for the same rules.
@@ -27,6 +29,7 @@ const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 const accountEmail = require("../../src/lib/accountEmail.js");
 const magicLinks = require("../../src/lib/magicLinks.js");
 const mail = require("../../src/lib/mail.js");
+const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 const reauthentication = require("../../src/lib/reauthentication.js");
 const accountRoutes = require("../../src/systemRoutes/v1/routes/account.js");
 const mailRoutes = require("../../src/systemRoutes/v1/routes/mail.js");
@@ -304,6 +307,145 @@ describe("mail settings", () => {
     assert.equal(log.includes("example"), false);
     fs.writeFileSync(mail.getLogPath(HAXCMS), "{");
     assert.equal((await mail.send(HAXCMS, "test", "z@z.test")).reason, "limit");
+  });
+});
+
+describe("what plugins send", () => {
+  const note = (change = {}) =>
+    Object.assign(
+      {
+        plugin: "forms",
+        to: "ada@example.test",
+        subject: "New submission: <Contact>",
+        text: 'Someone sent "Contact".\nhttps://hax.example.test/a?b=1&c=2\n\nTo read it:\n\nSee https://hax.example.test',
+        replyTo: "",
+      },
+      change,
+    );
+
+  test("goes out after the answer, as text and as escaped HTML", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    mail.sendLater(HAXCMS, note());
+    mail.sendLater(HAXCMS, note({ replyTo: "ann@example.test" }));
+    assert.equal(sent.length, 0);
+    await mail.whenSent();
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[0].from, {
+      name: "Our HAX",
+      address: "hax@example.test",
+    });
+    assert.equal(sent[0].to.address, "ada@example.test");
+    assert.equal(sent[0].replyTo, undefined);
+    assert.equal(sent[1].replyTo, "ann@example.test");
+    assert.equal(sent[0].text, note().text + "\n");
+    assert.match(sent[0].html, /<title>New submission: &lt;Contact&gt;</);
+    assert.ok(
+      sent[0].html.includes(
+        '<p>Someone sent &quot;Contact&quot;.<br><a href="https://hax.example.test/a?b=1&amp;c=2">https://hax.example.test/a?b=1&amp;c=2</a></p><p>To read it:</p><p>See https://hax.example.test</p>',
+      ),
+      sent[0].html,
+    );
+  });
+
+  test("is counted apart: sign-in mail always has its own room", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    for (let i = 0; i < 11; i++) {
+      mail.sendLater(HAXCMS, note());
+    }
+    await mail.whenSent();
+    assert.equal(sent.length, 10);
+    for (let i = 0; i < 51; i++) {
+      mail.sendLater(HAXCMS, note({ to: `p${i}@example.test` }));
+    }
+    await mail.whenSent();
+    assert.equal(sent.length, 60);
+    const own = await mail.send(HAXCMS, "test", "ada@example.test");
+    assert.deepEqual(own, { ok: true, reason: "" });
+    const log = fs.readFileSync(mail.getLogPath(HAXCMS), "utf8");
+    assert.equal(log.includes("example"), false);
+  });
+
+  test("a server that is not there is tried once, and nothing throws", async (t) => {
+    setup(t);
+    await save(SETTINGS);
+    let tries = 0;
+    mail.captureMail(async () => {
+      tries += 1;
+      throw Object.assign(new Error("no"), { code: "ECONNECTION" });
+    });
+    mail.sendLater(HAXCMS, note());
+    mail.sendLater(HAXCMS, note({ to: "b@example.test" }));
+    await mail.whenSent();
+    assert.equal(tries, 1);
+    mail.sendLater(HAXCMS, note());
+    await mail.whenSent();
+    assert.equal(tries, 2);
+  });
+
+  test("a wrong address or a line break is never sent", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    mail.sendLater(HAXCMS, note({ to: "ada@example.test\nBcc: e@e.test" }));
+    mail.sendLater(HAXCMS, note({ replyTo: "a@b.test\r\nBcc: e@e.test" }));
+    mail.sendLater(HAXCMS, note({ subject: "Hi\r\nBcc: e@e.test" }));
+    await mail.whenSent();
+    assert.equal(sent.length, 0);
+  });
+
+  test("links start with the saved address, with the site's folder where there are several", async (t) => {
+    setup(t);
+    const was = [HAXCMS.runtimeServerMode, HAXCMS.sitesDirectory];
+    t.after(() => {
+      [HAXCMS.runtimeServerMode, HAXCMS.sitesDirectory] = was;
+    });
+    HAXCMS.sitesDirectory = "_sites";
+    assert.equal(mail.siteAddress(HAXCMS, "club"), "");
+    await save(SETTINGS);
+    HAXCMS.runtimeServerMode = "multisite";
+    assert.equal(
+      mail.siteAddress(HAXCMS, "club"),
+      "https://hax.example.test/web/_sites/club/",
+    );
+    assert.equal(mail.siteAddress(HAXCMS, null), SETTINGS.address);
+    HAXCMS.runtimeServerMode = "single-site";
+    assert.equal(mail.siteAddress(HAXCMS, "club"), SETTINGS.address);
+  });
+
+  test("a site's plugin sends through the install's server, and not on HAXiam", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    const { HaxcmsPluginHost } = await import(
+      "../../src/lib/plugins/HaxcmsPluginHost.mjs"
+    );
+    const dir = path.join(
+      __dirname,
+      "../../src/lib/plugins/spec/conformance/fixtures/fx-mail",
+    );
+    const host = new HaxcmsPluginHost({
+      site: null,
+      root: path.join(tempRoot, "host-" + counter),
+      version: "26.10.1",
+      mail: pluginSystem.mailService(),
+    });
+    await host.load([dir], {
+      settings: { "fx-mail": { notify: "ada@example.test" } },
+    });
+    const post = () =>
+      host.call("fxMailSend", {
+        params: {},
+        query: {},
+        headers: {},
+        body: {
+          message: { to: { setting: "notify" }, subject: "Hi", text: "Hi" },
+        },
+      });
+    assert.deepEqual((await post()).body, { queued: 1 });
+    await mail.whenSent();
+    assert.equal(sent.length, 1);
+    HAXCMS.config = Object.assign({}, HAXCMS.config, { iam: true });
+    assert.deepEqual((await post()).body, { queued: 0, reason: "off" });
   });
 });
 

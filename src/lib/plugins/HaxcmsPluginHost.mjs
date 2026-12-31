@@ -155,6 +155,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
     liveExec = false,
     target = "server",
     sites = null,
+    mail = null,
     hydrate = true,
   }) {
     const name =
@@ -186,8 +187,11 @@ export class HaxcmsPluginHost extends MemoryBackend {
       liveExec,
       target,
       sites,
+      mail,
     };
     this.sitesSource = sites;
+    // what ctx.mail sends through; without it messages are only recorded (tests)
+    this.mailService = mail;
     this.haxSite = site;
     this.root = root;
     this.configDir = configDir || join(root, "_config");
@@ -401,6 +405,7 @@ export class HaxcmsPluginHost extends MemoryBackend {
       user: this.user,
     });
     next.now = this.now;
+    next.mailReady = this.mailReady;
     next.memory = this.memory;
     next.execFakes = this.execFakes;
     next.fetchFakes = this.fetchFakes;
@@ -606,6 +611,23 @@ export class HaxcmsPluginHost extends MemoryBackend {
     return this.sitesSource
       ? this.sitesSource.siteContent(site, item)
       : super.siteContent(site, item);
+  }
+
+  // ---- ctx.mail (spec/13 section 4b): the install's mail service, when this engine was given one ----
+  mailIsReady() {
+    return this.mailService ? this.mailService.isReady() : super.mailIsReady();
+  }
+  mailBase() {
+    return this.mailService
+      ? this.mailService.base(this.site ? this.site.name : null)
+      : super.mailBase();
+  }
+  deliverMail(message) {
+    if (this.mailService) {
+      this.mailService.send(message);
+    } else {
+      super.deliverMail(message);
+    }
   }
 
   // ---- the site's public URL: its domain, else HAXCMS_PUBLIC_URL + the sites path ----
