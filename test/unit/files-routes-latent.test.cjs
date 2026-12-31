@@ -157,7 +157,12 @@ function writeMediaSettings(t, settings) {
 
 async function makeRealJpeg(filePath, width, height) {
   await sharp({
-    create: { width: width, height: height, channels: 3, background: "red" },
+    create: {
+      width: width,
+      height: height,
+      channels: 3,
+      noise: { type: "gaussian", mean: 128, sigma: 40 },
+    },
   })
     .jpeg({ quality: 100 })
     .toFile(filePath);
@@ -343,6 +348,8 @@ describe("files routes — latent behaviors", () => {
         .gif()
         .toFile(target);
     }
+    // room to shrink: compressing leaves an image that would not get smaller
+    fs.appendFileSync(gifCompressPath, Buffer.alloc(2000));
     await sharp({
       create: { width: 90, height: 90, channels: 3, background: "blue" },
     })

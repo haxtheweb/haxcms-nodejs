@@ -930,6 +930,11 @@ async function compressImageInPlace(
       );
     }
     const buffer = await pipeline.toBuffer();
+    // an image that is already small can come out larger: it is then left as
+    // it is and reported as skipped (same in haxcms-php)
+    if (buffer.length >= fs.statSync(sourcePath).size) {
+      return { compressed: false };
+    }
     await fs.writeFile(temporaryPath, buffer);
     fs.moveSync(temporaryPath, sourcePath, { overwrite: true });
     try {
@@ -938,6 +943,7 @@ async function compressImageInPlace(
     } catch {
       // intentionally ignored
     }
+    return { compressed: true };
   } catch (e) {
     if (fs.pathExistsSync(temporaryPath)) {
       fs.removeSync(temporaryPath);
@@ -1617,12 +1623,35 @@ async function runFileOperation(
   }
   if (operation === "compress") {
     const compressLevel = getCompressLevel(payload.level);
-    await compressImageInPlace(fileInfo.resolvedPath, compressLevel.quality);
+    const compressResult = await compressImageInPlace(
+      fileInfo.resolvedPath,
+      compressLevel.quality,
+    );
     const compressedFile = buildFileRecord(
       site,
       fileInfo.resolvedPath,
       fileInfo.normalizedPath,
     );
+    // nothing changed, nothing to commit; said the way scaling says it
+    if (!compressResult.compressed) {
+      const storedRecord = new FilesDataStore(site).getByPath(
+        fileInfo.normalizedPath,
+      );
+      if (storedRecord && storedRecord.uuid) {
+        compressedFile.uuid = storedRecord.uuid;
+      }
+      return {
+        commitMessage: "",
+        data: {
+          operation: operation,
+          path: fileInfo.normalizedPath,
+          file: compressedFile,
+          compressed: 0,
+          skipped: 1,
+          skippedReason: "already-smaller",
+        },
+      };
+    }
     // #3043: update the uuid's metadata in files.json after compression
     // (in-place transform — uuid preserved, new size/dimensions/mtime).
     const upsertedRecord = await upsertFileRecordInDataStore(
@@ -1642,6 +1671,8 @@ async function runFileOperation(
         operation: operation,
         path: fileInfo.normalizedPath,
         file: compressedFile,
+        compressed: 1,
+        skipped: 0,
       },
     };
   }

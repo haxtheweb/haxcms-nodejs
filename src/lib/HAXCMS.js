@@ -1274,6 +1274,21 @@ class HAXCMSSite {
     return this.getDefaultSiteBasePath();
   }
   /**
+   * The folder the page being answered lives in, for its <base> and service
+   * worker scope. getPWAScopePath() is where the site is meant to live; with a
+   * Domain set the site can still be opened at its address on this install
+   * (that is where people edit it), and there "/" is the wrong folder
+   * (haxtheweb/issues#3596). Outside a request it is getPWAScopePath(). Same
+   * in haxcms-php (isServingFromConfiguredDomain).
+   */
+  getServedBasePath(req = currentRequest()) {
+    const installPath = this.getDefaultSiteBasePath();
+    const asked = String((req && (req.originalUrl || req.url)) || "");
+    return asked.split("?")[0].startsWith(installPath)
+      ? installPath
+      : this.getPWAScopePath();
+  }
+  /**
    * Detect a legacy (@lrnwebcomponents) bootstrap in index.html and rebuild
    * managed files once to upgrade it. Self-extinguishing: the rebuild copies
    * in the modern (@haxtheweb) boilerplate so the tell is gone next load.
@@ -3732,7 +3747,7 @@ class HAXCMSSite {
    * @return string HTML blob for hte <base> tag
    */
   getBaseTag() {
-    return '<base href="' + this.getPWAScopePath() + '" />';
+    return '<base href="' + this.getServedBasePath() + '" />';
   }
   /**
    * Return a standard service worker that takes into account
@@ -3748,7 +3763,7 @@ class HAXCMSSite {
     }
     // support dynamic calculation
     if (basePath == null) {
-      basePath = this.getPWAScopePath();
+      basePath = this.getServedBasePath();
     }
     return `
       <script>
@@ -4403,39 +4418,34 @@ class HAXCMSSite {
       siteSettings.canonical === null ||
       siteSettings.canonical
     ) {
-      if (canonicalPath && canonicalPath != "") {
-        const normalizedCanonicalPath =
-          String(canonicalPath).substring(0, 1) === "/"
-            ? String(canonicalPath)
-            : "/" + String(canonicalPath);
-        if (/^https?:\/\//i.test(canonicalBase)) {
-          const originMatch = String(canonicalBase).match(/^https?:\/\/[^/]+/i);
-          if (originMatch && originMatch[0]) {
-            canonicalUrl = sanitizeUrl(
-              originMatch[0] + normalizedCanonicalPath,
-            );
-          } else {
-            canonicalUrl = sanitizeUrl(
-              trimTrailingSlashes(String(canonicalBase)) +
-                normalizedCanonicalPath,
-            );
-          }
-        } else {
-          canonicalUrl = sanitizeUrl(
-            trimTrailingSlashes(String(canonicalBase)) +
-              normalizedCanonicalPath,
-          );
-        }
-      } else if (
+      if (
         this.manifest.metadata.site.domain &&
-        this.manifest.metadata.site.domain != "" &&
-        page.slug &&
-        page.slug != ""
+        this.manifest.metadata.site.domain != ""
       ) {
+        // the Domain is the site's whole address, folder included, so a page
+        // is below it (haxtheweb/issues#3596). canonicalPath is used when it is
+        // a place on that Domain (a static build names its own); where the
+        // page is on this install is not one. Same in haxcms-php
+        const own = trimTrailingSlashes(
+          String(this.manifest.metadata.site.domain),
+        );
+        const [, origin, folder] = own.match(/^(https?:\/\/[^/]+)(.*)$/i) || [
+          "",
+          own,
+          "",
+        ];
+        const given = String(canonicalPath || "");
         canonicalUrl = sanitizeUrl(
-          trimTrailingSlashes(String(this.manifest.metadata.site.domain)) +
+          given.startsWith(folder + "/") &&
+            !given.startsWith(this.getDefaultSiteBasePath())
+            ? origin + given
+            : own + "/" + String(page.slug || "").replace(/^\/+/, ""),
+        );
+      } else if (canonicalPath && canonicalPath != "") {
+        canonicalUrl = sanitizeUrl(
+          trimTrailingSlashes(String(canonicalBase)) +
             "/" +
-            String(page.slug).replace(/^\/+/, ""),
+            String(canonicalPath).replace(/^\/+/, ""),
         );
       }
       // only an absolute address: an empty or relative one resolves against

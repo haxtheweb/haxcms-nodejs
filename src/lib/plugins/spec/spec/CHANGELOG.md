@@ -14,6 +14,11 @@ Entry format:
 ## 0.1.0 (draft)
 - Initial draft. No upgrade recipes needed yet.
 
+### A finished page can say "come back later" (0.1.0 draft)
+- Change: spec/06 and spec/13. `ctx.respond(html, 503)` answers a page view with a 503 and `Retry-After`. The maintenance page used to be a 200 marked `noindex`, which tells a search engine to drop the page; a 503 tells it to keep the page and look again (https://github.com/haxtheweb/issues/issues/3596).
+- Upgrade recipe: nothing for a plugin that answers with a finished page. One that stands in for the real page for a while passes 503. A backend sends the status and `Retry-After` from what `render.before` answers.
+- Fixture: `optional-plugins/maintenance-mode/tests/cases/` (maintenance-mode-001).
+
 ### Render hooks on search and tags (0.1.0 draft)
 - Change: spec/06 (An address with no page). The render hooks now run on `x/displays/search`, `x/displays/tags` and the other addresses the front end draws itself, with `page: null` and empty `content`. An announcement or the site's own CSS was missing when one was opened by its address (https://github.com/haxtheweb/issues/issues/3596).
 - Upgrade recipe: a render hook that reads `ctx.subject.page` returns early when it is null. Every plugin here already did.

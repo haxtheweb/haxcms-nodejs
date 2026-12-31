@@ -197,7 +197,7 @@ const PAGE_CONTENT_ADDRESS = "x/api/v1/plugins/content.html?page={id}";
  * Runs render.before and the head, content and body stages for one page.
  * @param {object} site the HAXCMSSite
  * @param {{ item: object, content: string, mode: "dynamic"|"preview"|"publish", user?: object|null }} page
- * @returns {Promise<null | { respond: string } | { content: string, finish: (html: string) => Promise<string> }>}
+ * @returns {Promise<null | { respond: string, status: number } | { content: string, finish: (html: string) => Promise<string> }>}
  *   null when no plugin runs (use core's output as it is); { respond } when a plugin answered with a finished
  *   document; otherwise the content to place in the shell and finish(html), which puts the head and body additions
  *   into the finished shell and runs render.after.
@@ -226,7 +226,7 @@ async function start(
     const before = await h.fire("render.before", c);
     if (before && typeof before.respond === "string") {
       await pluginSystem.settle(h);
-      return { respond: before.respond };
+      return { respond: before.respond, status: before.status || 200 };
     }
     if (before && wellFormed(before.subject)) {
       c = before.subject;

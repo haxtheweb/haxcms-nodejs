@@ -139,6 +139,24 @@ appModule.serverReady
     out.contentUnknown = (
       await request(port, "GET", contentUrl + "nope")
     ).status;
+    // a page that stands in for the real one is a 503 (haxtheweb/issues#3596)
+    const switchMaintenance = async (on) => {
+      await pluginSystem.enable(null, "maintenance-mode", { user: admin });
+      await pluginSystem.saveSettings(
+        null,
+        "maintenance-mode",
+        { on: on, message: "Back at five" },
+        { user: admin },
+      );
+      const page = await request(port, "GET", pageUrl);
+      return [
+        page.status,
+        page.headers["retry-after"] || "",
+        page.text.includes("Back at five"),
+      ];
+    };
+    out.maintenance = await switchMaintenance(true);
+    out.maintenanceOver = await switchMaintenance(false);
     const again = await HAXCMS.loadSite(SITE);
     again.manifest.items[0].metadata.published = false;
     await again.manifest.save();
