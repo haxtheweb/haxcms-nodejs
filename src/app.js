@@ -1871,6 +1871,7 @@ const appReady = systemStructureContext().then((site) => {
             path.join(publicDir, "index.html"),
             variantResponse.unpublished === true,
             requestPath,
+            variantResponse.frontEndRoute === true,
           );
           // injects a websocket for livereload support when developing custom components
           indexFile = injectLinkedDevDedupingFix(indexFile);
@@ -2216,6 +2217,7 @@ const appReady = systemStructureContext().then((site) => {
                 path.join(siteContext.siteDirectory, "index.html"),
                 variantResponse.unpublished === true,
                 siteSubPath,
+                variantResponse.frontEndRoute === true,
               );
               indexFile = injectLinkedDevDedupingFix(indexFile);
               indexFile = injectLinkedDevImportMap(indexFile);
@@ -4685,6 +4687,7 @@ async function tryServePageVariantRequest(
       canonicalPath: null,
       notFound: false,
       unpublished: true,
+      frontEndRoute: true,
     };
   }
   const explicitInfo = getExplicitVariantInfo(requestPath);
@@ -4886,6 +4889,7 @@ async function renderDynamicSiteIndexResponse(
   indexFilePath = "",
   noindex = false,
   siteRelativePath = "",
+  frontEndRoute = false,
 ) {
   let indexFile = fs.readFileSync(indexFilePath, "utf8");
   // The address a page names as its own (canonical, og:url, the URLs in its
@@ -4920,11 +4924,14 @@ async function renderDynamicSiteIndexResponse(
     pageContent = getPageMissShellMarkup();
   }
   // the site's plugins render with core (haxcms-plugins spec/06, lib/plugins/pluginRender.js): they may change the
-  // page content and add to head and body; a page miss or the site shell with no page runs no plugin
+  // page content and add to head and body. On an address the front end draws itself (search, tags) they run with no page
+  // (subject.page null), so an announcement or the site's own CSS is there too; a page miss or an unpublished page
+  // runs no plugin
   const rendered =
-    item && !pageMiss
+    (item || frontEndRoute) && !pageMiss
       ? await pluginRender.start(site, {
           item,
+          noPage: frontEndRoute,
           content: pageContent,
           mode: "dynamic",
           user: pluginRender.pageViewUser(HAXCMS, req),
