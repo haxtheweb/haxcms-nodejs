@@ -513,6 +513,9 @@ async function afterRelease(fn) {
 
 module.exports = {
   transaction,
+  // the same lock on a file of the caller's: one holder, and one left by a
+  // crash is taken over
+  fileTransaction: transactionAt,
   systemTransaction,
   lockPathFor,
   systemLockPathFor,

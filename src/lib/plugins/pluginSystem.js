@@ -607,6 +607,80 @@ async function systemHost({ root, user = null } = {}) {
   return h.forUser(user);
 }
 
+/**
+ * Reads which scheduled jobs are on (spec/06, Scheduled jobs), for the scheduler (scheduler.js), without building an
+ * engine for each site: the enabled ids and those plugins' manifests. What it returns is called with a site
+ * ({ siteDirectory, id }) for its site-scope jobs, or null for the system-scope ones. A manifest is read once.
+ */
+function scheduleReader(root) {
+  if (process.env.HAXCMS_PLUGINS === "off") {
+    return () => [];
+  }
+  const haxRoot = haxRootOf(root);
+  const config = configDirOf(root);
+  const manifests = new Map();
+  const manifestAt = (dir) => {
+    if (!manifests.has(dir)) {
+      let m = null;
+      try {
+        m = YAML.parse(fs.readFileSync(path.join(dir, "plugin.yaml"), "utf8"));
+      } catch {
+        m = null;
+      }
+      manifests.set(dir, m && typeof m === "object" ? m : {});
+    }
+    return manifests.get(dir);
+  };
+  const system = pluginDirsFor(null, haxRoot);
+  return (site) => {
+    const { dirs, dev } = site ? pluginDirsFor(site, haxRoot) : system;
+    const on = enabledFor(site, config, dev);
+    const ids = new Set(on.enabled);
+    if (site) {
+      for (const id of sitePluginList.carried(site, dirs, on.blocked).enabled) {
+        ids.add(id);
+      }
+    }
+    const out = [];
+    for (const id of ids) {
+      // the last folder is the one that runs: a site's copy wins over the system's
+      const found = dirs.filter((d) => path.basename(d.path) === id).pop();
+      const schedules = found ? manifestAt(found.path).schedules : null;
+      for (const s of Array.isArray(schedules) ? schedules : []) {
+        if ((s.scope === "system") === !site) {
+          out.push({ plugin: id, id: s.id, cron: s.cron, timeout: s.timeout });
+        }
+      }
+    }
+    return out;
+  };
+}
+
+/**
+ * Run one scheduled job now, in a site or (site null) the system, with no user (spec/13). `lastRun` is what the hooks
+ * are told about the time before. Answers what the engine does: { status, body }.
+ */
+async function runSchedule(
+  site,
+  pluginId,
+  jobId,
+  lastRun = null,
+  { root } = {},
+) {
+  const h = site ? await host(site, { root }) : await systemHost({ root });
+  h.lastRuns = { [`${pluginId}:${jobId}`]: lastRun ?? null };
+  try {
+    return await h.runSchedule(pluginId, jobId);
+  } finally {
+    await settle(h);
+  }
+}
+
+/** A plugin was turned on or off: the scheduler reads again which jobs there are. */
+function schedulesChanged(root) {
+  require("../scheduler.js").changed(configDirOf(root));
+}
+
 /** Forget cached engines (after plugins are installed, enabled or disabled). */
 function reset() {
   state.hosts.clear();
@@ -1435,6 +1509,7 @@ async function enable(site, id, opts = {}) {
     // every site's engine has to see the new system list
     reset();
   }
+  schedulesChanged(opts.root);
   const entry = await entryOf(site, id, opts);
   return {
     status: 200,
@@ -1501,6 +1576,7 @@ async function disable(site, id, opts = {}) {
     }
   }
   reset();
+  schedulesChanged(opts.root);
   const entry = await entryOf(site, id, opts);
   return {
     status: 200,
@@ -1689,6 +1765,8 @@ module.exports = {
   saveSettings,
   host,
   systemHost,
+  scheduleReader,
+  runSchedule,
   reset,
   before,
   after,

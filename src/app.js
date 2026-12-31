@@ -2734,6 +2734,8 @@ if (server) {
     },
   );
   server.on("close", stopUploadTempSweeper);
+  // scheduled jobs run on a timer while the server does (haxtheweb/issues#3581)
+  server.on("close", require("./lib/scheduler.js").start(HAXCMS));
   startServer(currentPort);
 }
 
