@@ -202,12 +202,15 @@ const PAGE_CONTENT_ADDRESS = "x/api/v1/plugins/content.html?page={id}";
  *   document; otherwise the content to place in the shell and finish(html), which puts the head and body additions
  *   into the finished shell and runs render.after.
  */
-async function start(site, { item, content, mode, user = null }) {
+async function start(
+  site,
+  { item, content, mode, user = null, noPage = false },
+) {
   if (
     process.env.HAXCMS_PLUGINS === "off" ||
     !site ||
     !site.manifest ||
-    !item
+    (!item && !noPage)
   ) {
     return null;
   }
