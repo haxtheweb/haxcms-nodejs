@@ -29,6 +29,7 @@ import {
   realpathSync,
   existsSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -55,6 +56,17 @@ const { safeFetch } = safeFetchModule;
 const { sanitizeHTMLForStorage } = sanitizeContent;
 const { resolveContainedPath } = pathConfinement;
 
+// what a plugin is told about a file (spec/13, entities.list)
+const FILE_FIELDS = [
+  "uuid",
+  "path",
+  "name",
+  "mimetype",
+  "size",
+  "dateCreated",
+  "width",
+  "height",
+];
 // how long one hop of ctx.fetch may take (spec/13): core's own limit (15 s) unless the plugin asks, 2 minutes at most
 const MAX_FETCH_MS = 120000;
 export const fetchTimeout = (ms) =>
@@ -323,6 +335,52 @@ export class HaxcmsPluginHost extends MemoryBackend {
       }
     }
     this.hydratePluginRecords();
+  }
+  /**
+   * File records (haxcms-plugins spec/13, entities.list): the site's file index as it is, by uuid. Only read: the
+   * folder is not looked through and a missing or broken index is an empty one, so listing files never writes.
+   * Security (file fields): only what the spec names is handed over, not the addresses and server paths the index may
+   * also hold. Mirrors haxcms-php HAXCMSPluginHost::fileRecords.
+   */
+  fileRecords() {
+    if (!this.haxSite) return {};
+    const index = join(this.site.path, "files", "files.json");
+    let stamp = "";
+    try {
+      const s = statSync(index);
+      stamp = `${s.mtimeMs}-${s.size}-${s.ino}`;
+    } catch {
+      return {};
+    }
+    if (this.fileIndex && this.fileIndex.stamp === stamp)
+      return this.fileIndex.records;
+    const records = {};
+    try {
+      const { data } = JSON.parse(readFileSync(index, "utf8"));
+      for (const f of data && Array.isArray(data.files) ? data.files : []) {
+        if (!f || typeof f.uuid !== "string" || !f.uuid) continue;
+        records[f.uuid] = Object.fromEntries(
+          FILE_FIELDS.filter((k) => f[k] !== undefined && f[k] !== null).map(
+            (k) => [k, f[k]],
+          ),
+        );
+      }
+    } catch {
+      /* the index is written again by core's own file list */
+    }
+    this.fileIndex = { stamp, records };
+    return records;
+  }
+  // core never seeds file records; a test case may, and the index wins
+  recordsOf(type) {
+    return type === "file"
+      ? { ...this.records.file, ...this.fileRecords() }
+      : super.recordsOf(type);
+  }
+  recordOf(type, id) {
+    return type === "file"
+      ? this.recordsOf(type)[id] || null
+      : super.recordOf(type, id);
   }
   /**
    * Plugin entity records (spec/04, Plugin entity storage) are what their declared store holds, not what an earlier
