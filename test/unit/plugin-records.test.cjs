@@ -172,3 +172,14 @@ test("PR-11 a record keeps the enable choices it was turned on with; disable cle
   });
   assert.equal(records.optionsOf(configDir, site, "remix-button"), null);
 });
+
+test("a static copy being built reads what the site it was copied from has on (haxtheweb/issues#3596)", async (t) => {
+  const { root, configDir, site } = setup(t);
+  await records.markEnabled(configDir, site, "poll", { version: "1.0.0" });
+  const copy = { siteDirectory: path.join(root, "one-static"), id: site.id };
+  fs.ensureDirSync(copy.siteDirectory);
+  // another folder with the same id has no records
+  assert.deepEqual(records.enabledIds(configDir, copy), []);
+  copy.recordsDirectory = site.siteDirectory;
+  assert.deepEqual(records.enabledIds(configDir, copy), ["poll"]);
+});

@@ -1612,7 +1612,13 @@ async function renderStaticPages(site, options = {}) {
   // the site's own address with a trailing "/", or "" when it is not known
   const siteUrl = domain === "" ? "" : trimTrailingSlashes(domain) + "/";
   const terms = remixTerms(site.manifest.license);
-  const tools = agentToolForms(basePath + "/" + SEARCH_ROUTE, siteUrl, terms);
+  // with no known address the copy may sit in any folder: the page's <base>
+  // says where
+  const tools = agentToolForms(
+    (domain === "" ? "." : basePath) + "/" + SEARCH_ROUTE,
+    siteUrl,
+    terms,
+  );
   // the same tools registered from a script the site serves itself; never
   // over a file the site already has
   let webmcp = "";

@@ -463,6 +463,50 @@ test("save stores a jpeg, applies configured quality, and renames collisions", a
   }
 });
 
+test("the upload quality turns a phone photo upright, and never grows a photo without metadata", async () => {
+  const mediaSettingsPath = path.join(configRoot, "settings", "media.json");
+  fs.ensureDirSync(path.join(configRoot, "settings"));
+  fs.writeJsonSync(mediaSettingsPath, { jpegQuality: 90 });
+  const photo = () =>
+    sharp({
+      create: {
+        width: 120,
+        height: 80,
+        channels: 3,
+        noise: { type: "gaussian", mean: 128, sigma: 30 },
+      },
+    }).jpeg({ quality: 20 });
+  try {
+    const small = path.join(uploadDir, "already-small.jpg");
+    await photo().toFile(small);
+    const bytes = fs.readFileSync(small);
+    const kept = await new HAXCMSFile().save(
+      { path: small, originalname: "already-small.jpg" },
+      site,
+    );
+    assert.deepEqual(
+      fs.readFileSync(path.join(siteDir, "files", kept.data.file.name)),
+      bytes,
+    );
+    const phone = path.join(uploadDir, "phone.jpg");
+    await photo().withMetadata({ orientation: 6 }).toFile(phone);
+    const turned = await new HAXCMSFile().save(
+      { path: phone, originalname: "phone.jpg" },
+      site,
+    );
+    const stored = await sharp(
+      fs.readFileSync(path.join(siteDir, "files", turned.data.file.name)),
+    ).metadata();
+    // rewritten though it grew: its metadata may hold a location
+    assert.deepEqual(
+      [stored.width, stored.height, stored.exif],
+      [80, 120, undefined],
+    );
+  } finally {
+    fs.removeSync(mediaSettingsPath);
+  }
+});
+
 test("save follows Accepted formats: an unchosen images-only list is the default, a chosen one says what is off", async () => {
   const mediaSettingsPath = path.join(configRoot, "settings", "media.json");
   fs.ensureDirSync(path.join(configRoot, "settings"));

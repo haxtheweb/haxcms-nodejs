@@ -772,9 +772,11 @@ async function convertImageToJpg(
   const normalizedQuality = normalizeJpegQualityValue(jpegQuality);
   const outputQuality =
     normalizedQuality !== null ? normalizedQuality : DEFAULT_JPEG_QUALITY;
-  await pipeline
+  // a JPG is converted onto itself, which sharp refuses to do file to file
+  const buffer = await pipeline
     .jpeg({ quality: outputQuality, mozjpeg: true })
-    .toFile(outputPath);
+    .toBuffer();
+  await fs.writeFile(outputPath, buffer);
 }
 
 // eslint-disable-next-line no-unused-vars -- unused; kept until the owner confirms it is dead
@@ -1139,7 +1141,9 @@ async function rotateImageInPlace(sourcePath, rotation = 90) {
     : normalizedRotation;
   const temporaryPath = getTemporaryImagePath(sourcePath, "rotate");
   try {
+    // turned from the way it is shown, not the way a phone stored it
     const rotatedBuffer = await sharp(sourcePath)
+      .autoOrient()
       .rotate(rotationValue)
       .toBuffer();
     await fs.writeFile(temporaryPath, rotatedBuffer);

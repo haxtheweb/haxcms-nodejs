@@ -649,6 +649,12 @@ test("a hostile single-segment site redirect cannot leave this host", async () =
   }
 });
 
+test("/favicon.ico answers the icon, for pages that name none", async () => {
+  const icon = await request("GET", runtime.baseUrl + "/favicon.ico", {});
+  assert.equal(icon.status, 200);
+  assert.match(icon.headers["content-type"], /^image\//);
+});
+
 test("site static files serve with content types", async () => {
   const manifest = await request(
     "GET",

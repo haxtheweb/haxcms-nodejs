@@ -2675,6 +2675,12 @@ const appReady = systemStructureContext().then((site) => {
   });
   // can't do this for a site context
   if (!site) {
+    // pages with no icon of their own (the one-time sign-in link's) ask for
+    // it here; haxcms-php has the file in its root
+    app.get("/favicon.ico", requestRateLimiter, function (req, res) {
+      res.type("image/x-icon");
+      res.sendFile(path.join(__dirname, "favicon.ico"));
+    });
     // catch anything called on homepage that doens't match and ensure it still goes through so that it 404s correctly
     app.get("*", requestRateLimiter, function (req, res, next) {
       if (

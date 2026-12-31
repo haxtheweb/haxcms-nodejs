@@ -7,10 +7,6 @@
 // is asserted with characterization comments where it is a known bug.
 //
 // Documented latent behaviors:
-//   - KNOWN BUG: convert-jpg on an already-.jpg source rejects inside sharp
-//     (same input/output path) with a non-status error, so the route answers
-//     the generic 500. Asserted here at the performFileOperation level; the
-//     handler-level 500 is asserted in files-routes-handlers.test.cjs.
 //   - rotate-90 on a truncated (header-valid, data-broken) JPEG leaks the raw
 //     sharp/vips message through the 500 response (createStatusError copies
 //     e.message for internal errors with a status).
@@ -456,36 +452,19 @@ describe("files routes — latent behaviors", () => {
     assert.notEqual(res.body.data.message, "Unable to complete file operation");
   });
 
-  test("KNOWN BUG: convert-jpg on a .jpg source rejects inside sharp", async (t) => {
+  test("convert-jpg on a .jpg source re-encodes it in place", async (t) => {
     const site = await makeTempSite(t);
-    await makeRealJpeg(
-      path.join(site.siteDirectory, "files", "already.jpg"),
-      40,
+    const file = path.join(site.siteDirectory, "files", "already.jpg");
+    await makeRealJpeg(file, 40, 40);
+    const before = fs.readFileSync(file);
+    const result = await performFileOperation(
+      site,
+      "files/already.jpg",
+      { operation: "convert-jpg" },
       40,
     );
-    // Characterization: getUniqueJpgOutputPaths maps an already-.jpg source
-    // to an in-place re-encode (same input and output path), and sharp
-    // refuses to read and write the same file, so performFileOperation
-    // rejects with a NON-status error — the route then answers the generic
-    // 500 'Unable to complete file operation' (asserted in
-    // files-routes-handlers.test.cjs). If this fails after a route fix,
-    // update it to the fixed contract.
-    await assert.rejects(
-      () =>
-        performFileOperation(
-          site,
-          "files/already.jpg",
-          { operation: "convert-jpg" },
-          90,
-        ),
-      function (err) {
-        return (
-          err instanceof Error &&
-          err.status === undefined &&
-          err.message === "Cannot use same file for input and output"
-        );
-      },
-    );
+    assert.equal(result.data.file.path, "files/already.jpg");
+    assert.notDeepEqual(fs.readFileSync(file), before);
   });
 
   test("upsertFileRecordInDataStore answers null for a path with no file on disk", async (t) => {
