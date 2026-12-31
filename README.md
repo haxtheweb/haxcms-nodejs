@@ -62,6 +62,18 @@ Visit http://localhost:3000 if it doesn't automatically open
 
 Sign-in links, and plugins that write to a site's owner, need a mail server. [EMAIL.md](EMAIL.md) says how to set one up, and which DNS records (SPF, DKIM and DMARC) keep messages out of spam.
 
+### Scheduled jobs
+
+Plugins can have jobs that run on a schedule, such as deleting old form submissions. They run while the server does, so there is nothing to set up. Times are in the server's time zone (`TZ`).
+
+To run them from cron instead, set `"scheduler": { "automatic": false }` in `config.json` and add a line like this for the user the server runs as:
+
+```
+*/5 * * * * cd /path/to/haxcms && node node_modules/@haxtheweb/haxcms-nodejs/dist/runSchedules.js
+```
+
+Add `--list` to see every job and when it is next due.
+
 ### Embedding (`HAXCMS_EMBEDDED`)
 
 - `HAXCMS_EMBEDDED=1` is for hosting haxcms-nodejs inside another runtime, such
