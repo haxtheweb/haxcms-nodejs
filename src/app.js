@@ -1748,156 +1748,153 @@ const appReady = systemStructureContext().then((site) => {
         },
       );
     }
-    app.use(
-      "/",
-      requestRateLimiter,
-      asyncMiddleware(async (req, res, next) => {
-        setApiCorsHeaders(req, res);
-        res.setHeader("Content-Type", "application/json");
-        // Security (SEC-ROUTE): which branch a request takes is decided from its
-        // path only; a query string cannot route a request to the raw static
-        // file branch.
-        const staticRoutePath = getRequestPathWithoutQuery(req.url);
-        const pageOwnsPath =
-          (staticRoutePath.includes("/pages/") ||
-            staticRoutePath.includes("/files/")) &&
-          !staticRoutePath.includes("/x/") &&
-          requestPathIsPageSlug(await currentSingleSite(), req.url);
-        if (req.url.includes("/system/api/") || isSiteApiRequestPath(req.url)) {
-          next();
+    const serveSingleSite = asyncMiddleware(async (req, res, next) => {
+      setApiCorsHeaders(req, res);
+      res.setHeader("Content-Type", "application/json");
+      // Security (SEC-ROUTE): which branch a request takes is decided from its
+      // path only; a query string cannot route a request to the raw static
+      // file branch.
+      const staticRoutePath = getRequestPathWithoutQuery(req.url);
+      const pageOwnsPath =
+        (staticRoutePath.includes("/pages/") ||
+          staticRoutePath.includes("/files/")) &&
+        !staticRoutePath.includes("/x/") &&
+        requestPathIsPageSlug(await currentSingleSite(), req.url);
+      if (req.url.includes("/system/api/") || isSiteApiRequestPath(req.url)) {
+        next();
+      }
+      // previous will catch as json, undo that
+      else if (
+        !staticRoutePath.includes("/custom/build/") &&
+        (staticRoutePath.includes("/build/") ||
+          staticRoutePath.includes("wc-registry.json") ||
+          staticRoutePath.includes("build.js") ||
+          staticRoutePath.includes("build-haxcms.js"))
+      ) {
+        if (rejectStaticWriteMethod(req, res)) {
+          return;
         }
-        // previous will catch as json, undo that
-        else if (
-          !staticRoutePath.includes("/custom/build/") &&
-          (staticRoutePath.includes("/build/") ||
-            staticRoutePath.includes("wc-registry.json") ||
-            staticRoutePath.includes("build.js") ||
-            staticRoutePath.includes("build-haxcms.js"))
-        ) {
-          if (rejectStaticWriteMethod(req, res)) {
-            return;
-          }
-          setStaticContentTypeWithCharset(res, req.url.split("?")[0], null);
-          serveBuildAssetFile(req, res, path.join(__dirname, "/public"));
-        } else if (
-          !pageOwnsPath &&
-          !staticRoutePath.includes("/x/") &&
-          (staticRoutePath.includes("custom/build") ||
-            staticRoutePath.includes("/theme/") ||
-            staticRoutePath.includes("/assets/") ||
-            staticRoutePath.includes("/manifest.json") ||
-            staticRoutePath.includes("/robots.txt") ||
-            staticRoutePath.includes("/llms.txt") ||
-            staticRoutePath.includes("/rss.xml") ||
-            staticRoutePath.includes("/atom.xml") ||
-            staticRoutePath.includes("/sitemap.xml") ||
-            staticRoutePath.includes("/sitemap-index.xml") ||
-            staticRoutePath.includes("/.well-known/") ||
-            staticRoutePath.includes("/files/") ||
-            staticRoutePath.includes("/pages/") ||
-            staticRoutePath.includes("/site.json") ||
-            staticRoutePath.includes("/lunrSearchIndex.json") ||
-            staticRoutePath.includes("/service-worker.js") ||
-            staticRoutePath.includes("/offline.html") ||
-            staticRoutePath.includes("/browserconfig.xml") ||
-            staticRoutePath.includes("/push-manifest.json"))
-        ) {
-          if (rejectStaticWriteMethod(req, res)) {
-            return;
-          }
-          if (!setWellKnownContentType(res, req.url)) {
-            setStaticContentTypeWithCharset(res, req.url.split("?")[0]);
-          }
-          const singleSiteFilePath = decodeStaticRequestPath(
-            req.url.split("?")[0],
-          );
-          // site.json is answered from its compressed copy when possible
-          if (
-            await compressedFileCache.trySend(
-              req,
-              res,
-              publicDir,
-              singleSiteFilePath,
-            )
-          ) {
-            return;
-          }
-          res.sendFile(
-            singleSiteFilePath,
-            getStaticSendFileOptions(publicDir, req.url),
-          );
-        } else {
-          const site = await currentSingleSite();
-          const requestPath = getRequestPathWithoutQuery(req.url);
-          let variantResponse = {
-            served: false,
-            item: null,
-            canonicalPath: null,
-            notFound: false,
-          };
-          if (requestPath.indexOf("/x/api") !== 0) {
-            variantResponse = await tryServePageVariantRequest(
-              req,
-              res,
-              site,
-              requestPath,
-              "",
-            );
-            if (variantResponse.served) {
-              return;
-            }
-            if (variantResponse.item && variantResponse.canonicalPath) {
-              setPageAlternateHeaders(
-                res,
-                site,
-                variantResponse.item,
-                variantResponse.canonicalPath,
-              );
-            }
-          }
-          const pageMiss = variantResponse.notFound === true;
-          if (pageMiss) {
-            res.status(404);
-          }
-          // all page calls just go to the index and the front end will render them
+        setStaticContentTypeWithCharset(res, req.url.split("?")[0], null);
+        serveBuildAssetFile(req, res, path.join(__dirname, "/public"));
+      } else if (
+        !pageOwnsPath &&
+        !staticRoutePath.includes("/x/") &&
+        (staticRoutePath.includes("custom/build") ||
+          staticRoutePath.includes("/theme/") ||
+          staticRoutePath.includes("/assets/") ||
+          staticRoutePath.includes("/manifest.json") ||
+          staticRoutePath.includes("/robots.txt") ||
+          staticRoutePath.includes("/llms.txt") ||
+          staticRoutePath.includes("/rss.xml") ||
+          staticRoutePath.includes("/atom.xml") ||
+          staticRoutePath.includes("/sitemap.xml") ||
+          staticRoutePath.includes("/sitemap-index.xml") ||
+          staticRoutePath.includes("/.well-known/") ||
+          staticRoutePath.includes("/files/") ||
+          staticRoutePath.includes("/pages/") ||
+          staticRoutePath.includes("/site.json") ||
+          staticRoutePath.includes("/lunrSearchIndex.json") ||
+          staticRoutePath.includes("/service-worker.js") ||
+          staticRoutePath.includes("/offline.html") ||
+          staticRoutePath.includes("/browserconfig.xml") ||
+          staticRoutePath.includes("/push-manifest.json"))
+      ) {
+        if (rejectStaticWriteMethod(req, res)) {
+          return;
+        }
+        if (!setWellKnownContentType(res, req.url)) {
           setStaticContentTypeWithCharset(res, req.url.split("?")[0]);
-          if (pageOwnsPath) {
-            // a page under a "files" slug is a page, not an upload of unknown type
-            res.setHeader("Content-Type", "text/html");
+        }
+        const singleSiteFilePath = decodeStaticRequestPath(
+          req.url.split("?")[0],
+        );
+        // site.json is answered from its compressed copy when possible
+        if (
+          await compressedFileCache.trySend(
+            req,
+            res,
+            publicDir,
+            singleSiteFilePath,
+          )
+        ) {
+          return;
+        }
+        res.sendFile(
+          singleSiteFilePath,
+          getStaticSendFileOptions(publicDir, req.url),
+        );
+      } else {
+        const site = await currentSingleSite();
+        const requestPath = getRequestPathWithoutQuery(req.url);
+        let variantResponse = {
+          served: false,
+          item: null,
+          canonicalPath: null,
+          notFound: false,
+        };
+        if (requestPath.indexOf("/x/api") !== 0) {
+          variantResponse = await tryServePageVariantRequest(
+            req,
+            res,
+            site,
+            requestPath,
+            "",
+          );
+          if (variantResponse.served) {
+            return;
           }
-          try {
-            let indexFile = await renderDynamicSiteIndexResponse(
-              req,
+          if (variantResponse.item && variantResponse.canonicalPath) {
+            setPageAlternateHeaders(
+              res,
               site,
               variantResponse.item,
               variantResponse.canonicalPath,
-              pageMiss,
-              path.join(publicDir, "index.html"),
-              variantResponse.unpublished === true,
-              requestPath,
-              variantResponse.frontEndRoute === true,
             );
-            // injects a websocket for livereload support when developing custom components
-            indexFile = injectLinkedDevDedupingFix(indexFile);
-            indexFile = injectLinkedDevImportMap(indexFile);
-            indexFile = injectDevReloadScript(indexFile, currentPort);
-            // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
-            // (last so it covers all injected inline scripts too).
-            indexFile = injectNonce(indexFile, req.haxcmsCspNonce);
-            setUncachedResponseHeaders(res, req);
-            res.send(indexFile);
-          } catch (e) {
-            console.warn(
-              "Runtime injection failed for single-site index, falling back to static delivery:",
-              e,
-            );
-            // Security (SEC-HEADERS): stamp the static fallback with the nonce too so its
-            // inline scripts still execute under the nonce CSP.
-            sendNonceIndex(res, req, path.join(publicDir, "index.html"));
           }
         }
-      }),
-    );
+        const pageMiss = variantResponse.notFound === true;
+        if (pageMiss) {
+          res.status(404);
+        }
+        // all page calls just go to the index and the front end will render them
+        setStaticContentTypeWithCharset(res, req.url.split("?")[0]);
+        if (pageOwnsPath) {
+          // a page under a "files" slug is a page, not an upload of unknown type
+          res.setHeader("Content-Type", "text/html");
+        }
+        try {
+          let indexFile = await renderDynamicSiteIndexResponse(
+            req,
+            site,
+            variantResponse.item,
+            variantResponse.canonicalPath,
+            pageMiss,
+            path.join(publicDir, "index.html"),
+            variantResponse.unpublished === true,
+            requestPath,
+            variantResponse.frontEndRoute === true,
+          );
+          // injects a websocket for livereload support when developing custom components
+          indexFile = injectLinkedDevDedupingFix(indexFile);
+          indexFile = injectLinkedDevImportMap(indexFile);
+          indexFile = injectDevReloadScript(indexFile, currentPort);
+          // Security (SEC-HEADERS): stamp inline scripts with the per-request CSP nonce
+          // (last so it covers all injected inline scripts too).
+          indexFile = injectNonce(indexFile, req.haxcmsCspNonce);
+          setUncachedResponseHeaders(res, req);
+          res.send(indexFile);
+        } catch (e) {
+          console.warn(
+            "Runtime injection failed for single-site index, falling back to static delivery:",
+            e,
+          );
+          // Security (SEC-HEADERS): stamp the static fallback with the nonce too so its
+          // inline scripts still execute under the nonce CSP.
+          sendNonceIndex(res, req, path.join(publicDir, "index.html"));
+        }
+      }
+    });
+    app.use("/", requestRateLimiter, serveSingleSite);
   } else {
     HAXCMS.runtimeServerMode = "multisite";
     if (process.env.NODE_ENV === "development") {
