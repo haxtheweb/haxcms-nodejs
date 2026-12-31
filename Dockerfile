@@ -36,8 +36,8 @@ WORKDIR /app
 # directory to the non-root `node` user so the app never runs as root and can
 # still write new sites at runtime.
 RUN chown node:node /app \
-    && mkdir -p /app/_sites \
-    && chown node:node /app/_sites \
+    && mkdir -p /app/_sites /app/_archived \
+    && chown node:node /app/_sites /app/_archived \
     && mkdir -p /home/node/.haxcmsconfig \
     && chown node:node /home/node/.haxcmsconfig
 
@@ -59,6 +59,10 @@ ENV NODE_ENV=production
 # directory is pre-owned by `node` so a fresh anonymous volume starts writable
 # by the non-root process.
 VOLUME /app/_sites
+# Archived sites are kept the same way, or they go with the container the next
+# time it is replaced. A volume of its own means an archive copies across
+# filesystems (src/lib/moveFolder.js).
+VOLUME /app/_archived
 
 # Security (SEC-DEPLOY): runtime config + secrets. With cwd=/app and no
 # /app/_config (excluded by .dockerignore), src/lib/discoverConfigPath.js

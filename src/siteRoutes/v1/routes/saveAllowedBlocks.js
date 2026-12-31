@@ -1,5 +1,6 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
+const { frontEndFor } = require("../../../lib/plugins/pluginFrontEnd.js");
 const {
   platformAllows,
   featureDisabledResponse,
@@ -84,6 +85,27 @@ async function saveAllowedBlocks(req, res) {
     if (Array.isArray(req.body.platform.allowedBlocks)) {
       const wcMap = HAXCMS.getWCRegistryJson(site);
 
+      // what the site has stored already: the Blocks screen sends it back, also
+      // when the plugin a block came from is gone since
+      const storedPlatform =
+        site.manifest && site.manifest.metadata
+          ? site.manifest.metadata.platform
+          : null;
+      const storedTags =
+        storedPlatform && Array.isArray(storedPlatform.allowedBlocks)
+          ? storedPlatform.allowedBlocks
+          : [];
+      // the blocks of the site's plugins, read once and only when a tag is not
+      // one of core's
+      let pluginTags = null;
+      const isPluginTag = async (tag) => {
+        if (pluginTags === null) {
+          const fe = await frontEndFor(HAXCMS, req, site);
+          pluginTags = (fe && fe.registry) || {};
+        }
+        return Object.prototype.hasOwnProperty.call(pluginTags, tag);
+      };
+
       const cleanAllowedBlocks = [];
       for (const [index, tag] of req.body.platform.allowedBlocks.entries()) {
         if (typeof tag !== "string") {
@@ -108,11 +130,15 @@ async function saveAllowedBlocks(req, res) {
           return;
         }
 
-        // Allow basic HTML primitives (no dash) OR web components found in wc-registry
+        // Allow basic HTML primitives (no dash), web components found in
+        // wc-registry, blocks the site already has, OR blocks its plugins add
         const isHtmlTag =
           /^[a-z][a-z0-9]*$/.test(cleanTag) && !cleanTag.includes("-");
         const isRegisteredWc =
-          !isHtmlTag && wcMap && typeof wcMap[cleanTag] !== "undefined";
+          !isHtmlTag &&
+          ((wcMap && typeof wcMap[cleanTag] !== "undefined") ||
+            storedTags.includes(cleanTag) ||
+            (await isPluginTag(cleanTag)));
 
         if (!isHtmlTag && !isRegisteredWc) {
           res.status(400).json({

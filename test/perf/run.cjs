@@ -7,7 +7,8 @@
 //
 // commands
 //   all         memory + load + outline on one fixture (default)
-//   memory      reader and editor navigation churn, then idle
+//   memory      reader and editor navigation churn, then idle; then edit mode
+//               and the settings screens opened and closed
 //   lighthouse  cold page loads, phone and desktop (+ Lighthouse when installed)
 //   outline     open the outline designer as an editor
 //   scale       the above at several site sizes, with a growth report
@@ -50,6 +51,7 @@ const {
   siteBaseUrl,
 } = require("./fixture.cjs");
 const { runMemoryScenario } = require("./memory.cjs");
+const { runScreensScenario } = require("./screens.cjs");
 const { runLighthouse, runLoadScenario } = require("./load.cjs");
 const { runOutlineScenario } = require("./outline.cjs");
 const { formatResultsMarkdown, formatScaleMarkdown } = require("./report.cjs");
@@ -63,6 +65,7 @@ const PROFILES = {
   full: {
     reader: { visits: 240, idleSeconds: 60 },
     editor: { visits: 100, idleSeconds: 30 },
+    screens: { opens: 8 },
     loadRuns: 3,
     formFactors: ["mobile", "desktop"],
     pages: ["home", "deep"],
@@ -70,6 +73,7 @@ const PROFILES = {
   short: {
     reader: { visits: 40, idleSeconds: 15 },
     editor: { visits: 20, idleSeconds: 10 },
+    screens: { opens: 3 },
     loadRuns: 1,
     formFactors: ["mobile"],
     pages: ["deep"],
@@ -142,6 +146,15 @@ async function startServer(argv) {
       stop: async function () {},
     };
   }
+  // the harness boots in a folder of its own, where a relative path would point
+  // nowhere and the server would quietly serve the bundled front end instead
+  if (process.env.HAXCMS_WEBCOMPONENTS_ROOT) {
+    const root = path.resolve(process.env.HAXCMS_WEBCOMPONENTS_ROOT);
+    if (!fs.existsSync(root)) {
+      throw new Error("HAXCMS_WEBCOMPONENTS_ROOT does not exist: " + root);
+    }
+    process.env.HAXCMS_WEBCOMPONENTS_ROOT = root;
+  }
   // the e2e harness owns isolated server boot (temp root, real auth)
   const harness = require("../e2e/helpers/harness.cjs");
   const runtime = await harness.setupE2ERuntime();
@@ -185,6 +198,19 @@ async function runMemory(browser, server, fixture, profile, scenarios) {
     visits: profile.editor.visits,
     idleSeconds: profile.editor.idleSeconds,
     editor: true,
+    credentials: server.credentials,
+  });
+  log(
+    "memory: edit mode and settings screens, " +
+      profile.screens.opens +
+      " opens each",
+  );
+  scenarios["screens." + fixture.name] = await runScreensScenario(browser, {
+    baseUrl: server.baseUrl,
+    sitesDir: server.sitesDir,
+    site: fixture.name,
+    items: fixture.items,
+    opens: profile.screens.opens,
     credentials: server.credentials,
   });
 }

@@ -106,7 +106,7 @@ function budgetsForProfile(file, profile) {
 
 // Which command produces a budget key's scenario.
 function commandForKey(key) {
-  if (/^(reader|editor)\./.test(key)) {
+  if (/^(reader|editor|screens)\./.test(key)) {
     return "memory";
   }
   if (/^outline\./.test(key)) {

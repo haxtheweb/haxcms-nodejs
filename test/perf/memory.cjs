@@ -372,4 +372,4 @@ async function runMemoryScenario(browser, opts) {
   }
 }
 
-module.exports = { runMemoryScenario, visitOrder, PAGE_PROBES };
+module.exports = { runMemoryScenario, loginInPage, visitOrder, PAGE_PROBES };

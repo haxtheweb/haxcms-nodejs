@@ -12,7 +12,7 @@ the outline designer, on seeded fixture sites of any size.
 ## Quick start
 
 ```bash
-npm run perf:memory -- --short      # ~1.5 min: leaks per visit, reader + editor
+npm run perf:memory -- --short      # ~5 min: leaks per visit and per opened screen
 npm run perf:lighthouse -- --short  # ~1 min: cold load on a throttled phone
 npm run perf:check                  # ~10 min: everything, compared to budgets.json
 npm run perf:scale -- --sizes 100,500,1000   # growth with page count
@@ -25,14 +25,14 @@ auth) and builds the fixture site in it, then throws it away.
 
 ## Commands
 
-| command         | what it does                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `all` (default) | site + memory + lighthouse + outline on one fixture                                                |
-| `memory`        | client-side navigation churn as a reader, then as an editor (edit mode every 5th visit), then idle |
-| `lighthouse`    | cold loads, phone (4x CPU, slow 4G) and desktop, home and deep page                                |
-| `outline`       | log in and open the outline designer (Site settings > Structure)                                   |
-| `scale`         | site + reader memory + load + outline at each of `--sizes`, with a growth report                   |
-| `site`          | only build the fixture (use with `--base-url` to keep it on a dev server)                          |
+| command         | what it does                                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `all` (default) | site + memory + lighthouse + outline on one fixture                                                                                                            |
+| `memory`        | client-side navigation churn as a reader, then as an editor (edit mode every 5th visit), then idle; then edit mode and the settings screens, opened and closed |
+| `lighthouse`    | cold loads, phone (4x CPU, slow 4G) and desktop, home and deep page                                                                                            |
+| `outline`       | log in and open the outline designer (Site settings > Structure)                                                                                               |
+| `scale`         | site + reader memory + load + outline at each of `--sizes`, with a growth report                                                                               |
+| `site`          | only build the fixture (use with `--base-url` to keep it on a dev server)                                                                                      |
 
 Options: `--short` (fewer visits, one load run), `--size <n>` (default 500),
 `--sizes a,b,c`, `--check`, `--out`, `--report`, `--base-url`,
@@ -74,6 +74,23 @@ sample; growth is over the measured visits after 10 warmup visits:
 - `idleRequests`, `idleTimers`, `idleGrowthKB`: work done while nobody touches
   the tab
 - `navMsMedian`: click to page content in the store; `navTimeouts` must be 0
+
+Edit mode and settings screens (`screens.<fixture>`): edit mode turned on and
+off on one page, then Blocks, Features, Editor and Structure each opened and
+closed, after two opens to warm up:
+
+- `<screen>NodesPerOpen`, `<screen>ListenersPerOpen`: what is still held after
+  each close. A screen that lets go of itself sits near 0, whatever the size of
+  the site; up to about 100 nodes come and go with garbage collection
+- `screenFailures`: screens that did not open or close; must be 0
+
+A new settings screen goes in the `SCREENS` list in `screens.cjs`.
+
+The `screens` budgets were set on front end 26.12.2, before the leaks they
+measure were fixed, so they only stop those from getting worse. With the fixes,
+8 opens each on `perf500` left 0 to 38 nodes and no listeners per open: when
+that front end ships here, set every `NodesPerOpen` and `ListenersPerOpen`
+budget to `{ "max": 0 }` with its slack.
 
 Load (`mobile.deep.<fixture>` etc.), median of the runs, cold cache:
 `lcpMs`, `fcpMs`, `blockingMs` (long tasks after FCP, minus 50 ms each),
