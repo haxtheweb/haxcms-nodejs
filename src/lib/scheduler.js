@@ -15,6 +15,7 @@
 //   check reads. Without it the plan is made again.
 // - state.json { plannedAt, jobs }: for each job when it is next due, when it
 //   last ran and how that went.
+// - changed    there when the plan has to be made again.
 // - run.lock   held by the one run there is at a time.
 //
 // Invariants:
@@ -30,8 +31,11 @@
 //   next run;
 // - a job in a site holds that site's write lock, so it never collides with
 //   someone saving. A site that is busy is tried again at the next run;
-// - which jobs exist is read at least once an hour, and right after a plugin
-//   is turned on or off.
+// - which jobs exist is read at least once an hour, and right after changed()
+//   was called: a plugin was turned on or off, or core has something to do. A
+//   call while a run is going is not lost;
+// - a job of core's that has nothing to do is not there (`when`), so it never
+//   wakes an install up.
 
 const fs = require("fs");
 const path = require("path");
@@ -50,7 +54,7 @@ const LATE_MS = 60 * MINUTE_MS;
 const SITE_WAIT_MS = 5000;
 const ERROR_MAX = 300;
 
-// jobs core runs itself: id -> { cron, run }
+// jobs core runs itself: id -> { cron, run, title, when }
 const coreJobs = new Map();
 // jobs that went over their time and have not ended yet
 const stillRunning = new Set();
@@ -62,12 +66,16 @@ let running = false;
  * @param {string} id
  * @param {string} cron five-field cron expression
  * @param {function(object): Promise<void>} run gets the HAXCMS object
+ * @param {object} [more]
+ * @param {string} [more.title] what it does, in English
+ * @param {function(object): boolean} [more.when] whether there is anything
+ *   for it to do; without it the job is always there
  */
-function registerJob(id, cron, run) {
+function registerJob(id, cron, run, more = {}) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id) || nextCron(cron, 0) === null) {
     throw new Error("a core job needs an id and a cron expression");
   }
-  coreJobs.set(id, { cron, run });
+  coreJobs.set(id, { cron, run, title: more.title || "", when: more.when });
 }
 
 const folderOf = (haxcms) => path.join(haxcms.configDirectory, "schedules");
@@ -87,16 +95,23 @@ function writeJson(file, value) {
   fs.renameSync(temp, file);
 }
 
+const isWanted = (haxcms, job) => !!job && (!job.when || job.when(haxcms));
+
 /** Whether there may be something to run: one small file is read. */
 function isDue(haxcms, now = Date.now()) {
+  if (fs.existsSync(path.join(folderOf(haxcms), "changed"))) {
+    return true;
+  }
   const due = readJson(path.join(folderOf(haxcms), "due.json"));
   return !due || !Number.isFinite(due.at) || due.at <= now;
 }
 
-/** Read again which jobs there are at the next check: a plugin was turned on or off. */
+/** Read again which jobs there are at the next check: a plugin was turned on or off, or core has something to do. */
 function changed(configDirectory) {
   try {
-    fs.unlinkSync(path.join(configDirectory, "schedules", "due.json"));
+    fs.writeFileSync(path.join(configDirectory, "schedules", "changed"), "", {
+      mode: 0o600,
+    });
   } catch {
     // nothing was planned yet
   }
@@ -144,6 +159,9 @@ function jobsOf(haxcms) {
   const pluginSystem = require("./plugins/pluginSystem.js");
   const out = {};
   for (const [id, job] of coreJobs) {
+    if (!isWanted(haxcms, job)) {
+      continue;
+    }
     out[`core:${id}`] = { scope: "core", job: id, cron: job.cron };
   }
   const add = (prefix, site, schedules) => {
@@ -221,7 +239,11 @@ async function loadSite(haxcms, job) {
 // run one job. Resolves to { ran, busy, error }
 async function runJob(haxcms, key, job) {
   if (job.scope === "core") {
-    await coreJobs.get(job.job).run(haxcms);
+    const found = coreJobs.get(job.job);
+    if (!isWanted(haxcms, found)) {
+      return { ran: false };
+    }
+    await found.run(haxcms);
     return { ran: true };
   }
   const pluginSystem = require("./plugins/pluginSystem.js");
@@ -314,8 +336,12 @@ async function runLocked(haxcms, folder, clock, budget, opts, result) {
   if (!state.jobs || typeof state.jobs !== "object") {
     state.jobs = {};
   }
+  const marker = path.join(folder, "changed");
   const fresh =
-    !opts.plan && readJson(files.due) && started - state.plannedAt < PLAN_MS;
+    !opts.plan &&
+    !fs.existsSync(marker) &&
+    readJson(files.due) &&
+    started - state.plannedAt < PLAN_MS;
   // a run that dies is not started again within the minute
   writeJson(files.due, { at: started + MINUTE_MS });
   for (const job of Object.values(state.jobs)) {
@@ -326,6 +352,8 @@ async function runLocked(haxcms, folder, clock, budget, opts, result) {
     }
   }
   if (!fresh) {
+    // before the jobs are read, so a change that comes meanwhile is seen next time
+    fs.rmSync(marker, { force: true });
     plan(haxcms, state, started);
   }
   const waiting = Object.keys(state.jobs)
@@ -383,6 +411,9 @@ async function runLocked(haxcms, folder, clock, budget, opts, result) {
         result.ran.push(key);
       }
       job.next = nextCron(job.cron, ended);
+      if (job.scope === "core" && !isWanted(haxcms, coreJobs.get(job.job))) {
+        delete state.jobs[key];
+      }
     }
     writeJson(files.state, state);
     if (answer.late) {
@@ -430,6 +461,7 @@ function cronLine() {
 async function describe(haxcms, lang = "en", now = Date.now()) {
   const kept = readJson(path.join(folderOf(haxcms), "state.json"));
   if (
+    fs.existsSync(path.join(folderOf(haxcms), "changed")) ||
     !readJson(path.join(folderOf(haxcms), "due.json")) ||
     !kept ||
     !(now - kept.plannedAt < PLAN_MS)
@@ -461,7 +493,10 @@ async function describe(haxcms, lang = "en", now = Date.now()) {
         plugin: job.plugin || "",
         pluginTitle: said.title || job.plugin || "",
         job: job.job,
-        title: said.jobs[job.job] || job.job,
+        title:
+          said.jobs[job.job] ||
+          (job.scope === "core" && coreJobs.get(job.job)?.title) ||
+          job.job,
         cron: job.cron,
         next: job.next,
         last: job.last === undefined ? null : job.last,
@@ -502,3 +537,14 @@ module.exports = {
   start,
   coreJobs,
 };
+
+// mail from plugins that did not go out (mail.js), as long as there is any
+registerJob(
+  "mail",
+  "*/5 * * * *",
+  (haxcms) => require("./mail.js").sendQueued(haxcms),
+  {
+    title: "Send email that is waiting",
+    when: (haxcms) => require("./mail.js").hasQueued(haxcms),
+  },
+);

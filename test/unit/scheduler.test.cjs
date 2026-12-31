@@ -554,6 +554,48 @@ describe("the scheduler", () => {
     await saving;
   });
 
+  test("SCH-24 a core job is there only while it has something to do, and a change during a run is not lost", async () => {
+    let work = false;
+    let ran = 0;
+    scheduler.registerJob(
+      "sweep",
+      "*/5 * * * *",
+      () => {
+        ran += 1;
+        work = false;
+        if (ran === 1) {
+          // more to do turns up while the run is going
+          work = true;
+          scheduler.changed(HAXCMS.configDirectory);
+        }
+      },
+      { title: "Sweep up", when: () => work },
+    );
+    await run();
+    assert.deepEqual(kept("state.json").jobs, {});
+    now += 6 * MINUTE;
+    assert.equal(scheduler.isDue(HAXCMS, now), false, "it wakes nobody up");
+    work = true;
+    scheduler.changed(HAXCMS.configDirectory);
+    assert.equal(scheduler.isDue(HAXCMS, now), true);
+    await run();
+    assert.equal(ran, 0, "it waits for its time");
+    now = job("core:sweep").next;
+    assert.equal(
+      (await scheduler.describe(HAXCMS, "en", now)).jobs[0].title,
+      "Sweep up",
+    );
+    await run();
+    assert.equal(ran, 1);
+    assert.equal(scheduler.isDue(HAXCMS, now), true, "the change was seen");
+    await run();
+    now = job("core:sweep").next;
+    await run();
+    assert.deepEqual([ran, kept("state.json").jobs], [2, {}]);
+    // asked for although nothing is left to do
+    assert.equal((await run({ only: "core:sweep" })).unknown, true);
+  });
+
   test("SCH-18 a run that is going answers busy, and HAXiam has no such routes", async () => {
     let end;
     scheduler.registerJob(
