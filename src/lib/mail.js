@@ -625,6 +625,8 @@ function queued(haxcms) {
 
 const isOver = (name, now) => now - Number(name.slice(0, 13)) > QUEUE_MS;
 
+let inOrder = 0;
+
 /** Keep a message for the scheduler to try again. @returns {boolean} whether it was kept */
 function queue(haxcms, message) {
   const folder = queueFolder(haxcms);
@@ -642,8 +644,14 @@ function queue(haxcms, message) {
       console.error("HAXCMS: too many messages are waiting to be sent");
       return false;
     }
+    // messages of the same moment stay in order
+    inOrder = (inOrder + 1) % 0x100000000;
+    const order = inOrder.toString(16).padStart(8, "0");
     writeFileAtomic(
-      path.join(folder, `${now}-${crypto.randomBytes(8).toString("hex")}.json`),
+      path.join(
+        folder,
+        `${now}-${order}${crypto.randomBytes(4).toString("hex")}.json`,
+      ),
       JSON.stringify({ message: message }),
       0o600,
       0o700,
