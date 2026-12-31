@@ -10,6 +10,7 @@
 
 const fs = require("fs");
 const { HAXCMS } = require("./lib/HAXCMS.js");
+const mail = require("./lib/mail.js");
 const scheduler = require("./lib/scheduler.js");
 
 // files root makes here are ones the server can't change
@@ -43,6 +44,8 @@ async function main() {
   }
   // cron waits for nobody, so it may take longer than the timer does
   const result = await scheduler.runDue(HAXCMS, { budget: 10 * 60 * 1000 });
+  // what jobs send goes out behind them, and ending the process would lose it
+  await mail.whenSent();
   if (args.has("--json")) {
     console.log(JSON.stringify(result));
   }
