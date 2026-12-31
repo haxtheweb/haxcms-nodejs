@@ -129,6 +129,7 @@ const {
   guardApiRouteHandler,
 } = require("./lib/routeHandlerError.js");
 const coreLog = require("./lib/coreLog.js");
+const { asyncMiddleware } = require("./lib/asyncMiddleware.js");
 const { registryMethod } = require("./lib/routeMethod.js");
 const { apiMessageCodesMiddleware } = require("./lib/apiMessageCodes.js");
 const { setUncachedResponseHeaders } = require("./lib/responseCache.js");
@@ -1747,7 +1748,7 @@ const appReady = systemStructureContext().then((site) => {
         },
       );
     }
-    app.use("/", requestRateLimiter, async (req, res, next) => {
+    const serveSingleSite = asyncMiddleware(async (req, res, next) => {
       setApiCorsHeaders(req, res);
       res.setHeader("Content-Type", "application/json");
       // Security (SEC-ROUTE): which branch a request takes is decided from its
@@ -1893,6 +1894,7 @@ const appReady = systemStructureContext().then((site) => {
         }
       }
     });
+    app.use("/", requestRateLimiter, serveSingleSite);
   } else {
     HAXCMS.runtimeServerMode = "multisite";
     if (process.env.NODE_ENV === "development") {
@@ -1976,7 +1978,7 @@ const appReady = systemStructureContext().then((site) => {
       app.get(
         `/${HAXCMS.sitesDirectory}/:site/.well-known/appspecific/com.chrome.devtools.json`,
         requestRateLimiter,
-        async (req, res) => {
+        asyncMiddleware(async (req, res) => {
           const siteContext = await HAXCMS.loadSite(req.params.site);
           if (siteContext && siteContext.siteDirectory) {
             res.setHeader("Content-Type", "application/json");
@@ -1989,7 +1991,7 @@ const appReady = systemStructureContext().then((site) => {
           } else {
             res.status(404).end();
           }
-        },
+        }),
       );
     }
     // sites need rewriting to work with PWA routes without failing file location
@@ -1997,7 +1999,7 @@ const appReady = systemStructureContext().then((site) => {
     app.use(
       `/${HAXCMS.sitesDirectory}/`,
       requestRateLimiter,
-      async (req, res, next) => {
+      asyncMiddleware(async (req, res, next) => {
         const multisiteRequestPath = getRequestPathWithoutQuery(req.url);
         if (multisiteRequestPath === "/" || multisiteRequestPath === "") {
           // Security (SEC-ROUTE): no open redirect; the target is always the
@@ -2251,7 +2253,7 @@ const appReady = systemStructureContext().then((site) => {
           }
           sendNonceIndex(res, req, fallbackIndexPath);
         }
-      },
+      }),
     );
     // published directory route if it exists
     app.use(

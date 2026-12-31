@@ -1316,7 +1316,7 @@ class HAXCMSSite {
         });
         return;
       }
-      await this.rebuildManagedFiles();
+      await this.rebuildManagedFiles({ onLoad: true });
       await this.rebuildPluginFiles();
       await this.gitCommit(
         "Managed files upgraded: legacy bootstrap",
@@ -1404,7 +1404,7 @@ class HAXCMSSite {
       }
       managedFilesCurrentCache.set(cacheKey, fingerprint);
       // rebuildManagedFiles() stamps "done" when it completes
-      await this.rebuildManagedFiles();
+      await this.rebuildManagedFiles({ onLoad: true });
       await this.rebuildPluginFiles();
       await this.gitCommit("Managed files refreshed", "upgradeManagedFiles");
       return true;
@@ -1413,10 +1413,92 @@ class HAXCMSSite {
     }
   }
   /**
-   * Reprocess the files that twig helps set in their static
-   * form that the user is not in control of.
+   * The full address this site's managed files already carry (the API catalog's
+   * anchor, else the sitemap line in robots.txt), or "" when there is none
+   * that ends in this site's own path.
    */
-  async rebuildManagedFiles() {
+  getManagedFilesAddress() {
+    const candidates = [];
+    try {
+      const catalog = JSON.parse(
+        fs.readFileSync(
+          path.join(this.siteDirectory, ".well-known", "api-catalog"),
+          "utf8",
+        ),
+      );
+      candidates.push(catalog.linkset[0].anchor);
+    } catch {
+      // no catalog yet, or one that is not ours to read
+    }
+    try {
+      const robots = fs.readFileSync(
+        path.join(this.siteDirectory, "robots.txt"),
+        "utf8",
+      );
+      const line = robots
+        .split("\n")
+        .find((l) => l.startsWith("Sitemap: ") && l.includes("sitemap.xml"));
+      if (line) {
+        candidates.push(new URL("./", line.substring(9).trim()).href);
+      }
+    } catch {
+      // no robots.txt, or no full address in it
+    }
+    for (const candidate of candidates) {
+      try {
+        const address = new URL(candidate);
+        if (
+          (address.protocol === "https:" || address.protocol === "http:") &&
+          address.username === "" &&
+          address.password === "" &&
+          address.pathname === this.getDefaultSiteBasePath()
+        ) {
+          return address.origin + address.pathname;
+        }
+      } catch {
+        // a path, not a full address
+      }
+    }
+    return "";
+  }
+  /**
+   * The address of this site for the files HAXcms writes into it (feeds, the
+   * sitemap, robots.txt, llms.txt, .well-known): its Domain setting, else the
+   * host of the request that saves it, else its path on this install.
+   *
+   * @param {object} options
+   * @param {boolean} options.onLoad a page view started this, not a save
+   * @returns {string}
+   */
+  getGeneratedFilesAddress(options = {}) {
+    if (this.manifest.metadata.site.domain) {
+      return this.manifest.metadata.site.domain;
+    }
+    const siteBasePath = this.getDefaultSiteBasePath();
+    // Security (SEC-HEADERS): anyone can view a page and choose the Host they
+    // send, so files a page view rebuilds never take their address from it.
+    // They keep the one they have, unless allowedHosts vouches for the Host.
+    if (options.onLoad === true && HAXCMS.getAllowedHosts().length === 0) {
+      return this.getManagedFilesAddress() || siteBasePath;
+    }
+    let fallbackDomain = HAXCMS.getDomain();
+    if (!fallbackDomain) {
+      return siteBasePath;
+    }
+    fallbackDomain = fallbackDomain.replace("iam.", "oer.");
+    if (!/^https?:\/\//.test(fallbackDomain)) {
+      fallbackDomain = "https://" + fallbackDomain;
+    }
+    return (
+      fallbackDomain.replace(/\/$/, "") + "/" + siteBasePath.replace(/^\//, "")
+    );
+  }
+  /**
+   * Reprocess the files that twig helps set in their static
+   * form that the user is not in control of. For options see
+   * getGeneratedFilesAddress().
+   */
+  async rebuildManagedFiles(options = {}) {
     let templates = this.getManagedTemplateFiles();
     // this can't be there by default since it's a dynamic file and we only
     // want to update this when we are refreshing the managed files directly
@@ -1448,30 +1530,11 @@ class HAXCMSSite {
     let licenseData = this.getLicenseData("all");
     let licenseLink = "";
     let licenseName = "";
-    let domain = null;
     if (this.manifest.license && licenseData[this.manifest.license]) {
       licenseLink = licenseData[this.manifest.license]["link"];
       licenseName = "License: " + licenseData[this.manifest.license]["name"];
     }
-    if (this.manifest.metadata.site.domain) {
-      domain = this.manifest.metadata.site.domain;
-    }
-    if (domain == null || domain == "") {
-      let fallbackDomain = HAXCMS.getDomain();
-      const siteBasePath = this.getDefaultSiteBasePath();
-      if (!fallbackDomain || fallbackDomain == "") {
-        domain = siteBasePath;
-      } else {
-        fallbackDomain = fallbackDomain.replace("iam.", "oer.");
-        if (!/^https?:\/\//.test(fallbackDomain)) {
-          fallbackDomain = "https://" + fallbackDomain;
-        }
-        domain =
-          fallbackDomain.replace(/\/$/, "") +
-          "/" +
-          siteBasePath.replace(/^\//, "");
-      }
-    }
+    let domain = this.getGeneratedFilesAddress(options);
     if (domain.substring(domain.length - 1) != "/") {
       domain += "/";
     }
@@ -1642,7 +1705,7 @@ class HAXCMSSite {
       }
     }
     try {
-      await this.writeAlternateFormats("llms");
+      await this.writeAlternateFormats("llms", options);
     } catch {
       // intentionally ignored
     }
@@ -2348,31 +2411,12 @@ class HAXCMSSite {
   /**
    * The files updateAlternateFormats() writes, without telling plugins.
    * rebuildManagedFiles() uses this for llms.txt, so one save does not fire
-   * the rebuild hooks an extra time.
+   * the rebuild hooks an extra time. For options see
+   * getGeneratedFilesAddress().
    */
-  async writeAlternateFormats(format = null) {
+  async writeAlternateFormats(format = null, options = {}) {
     let rss = new FeedMe();
-    let domain = null;
-    if (this.manifest.metadata.site.domain) {
-      domain = this.manifest.metadata.site.domain;
-    }
-    if (domain == null || domain == "") {
-      // mirror PHP fallback behavior for generated feeds
-      let fallbackDomain = HAXCMS.getDomain();
-      const siteBasePath = this.getDefaultSiteBasePath();
-      if (!fallbackDomain || fallbackDomain == "") {
-        domain = siteBasePath;
-      } else {
-        fallbackDomain = fallbackDomain.replace("iam.", "oer.");
-        if (!/^https?:\/\//.test(fallbackDomain)) {
-          fallbackDomain = "https://" + fallbackDomain;
-        }
-        domain =
-          fallbackDomain.replace(/\/$/, "") +
-          "/" +
-          siteBasePath.replace(/^\//, "");
-      }
-    }
+    const domain = this.getGeneratedFilesAddress(options);
     if (format == null || format == "rss") {
       try {
         fs.writeFileSync(
@@ -6944,7 +6988,16 @@ class HAXCMSClass {
    * Load a site off the file system with option to create
    */
   async loadSite(name, create = false, domain = null, build = null) {
-    let tmpname = decodeURIComponent(name);
+    let tmpname = name;
+    try {
+      tmpname = decodeURIComponent(name);
+    } catch (e) {
+      // a name that cannot be decoded names no site
+      if (!create) {
+        return false;
+      }
+      throw e;
+    }
     tmpname = this.cleanTitle(tmpname, false);
     // check if this exists, load but fallback for creating on the fly
     let singleSiteTest = await systemStructureContext();
@@ -6957,6 +7010,19 @@ class HAXCMSClass {
         .isDirectory() &&
       !create
     ) {
+      // a folder with no site.json (an empty one, a half-removed site) is not
+      // a site
+      if (
+        !fs.existsSync(
+          path.join(
+            this.HAXCMS_ROOT + this.sitesDirectory,
+            tmpname,
+            SITE_FILE_NAME,
+          ),
+        )
+      ) {
+        return false;
+      }
       let site = new HAXCMSSite();
       try {
         await site.load(

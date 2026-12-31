@@ -63,7 +63,7 @@ async function revalidate(req) {
   return res;
 }
 
-function assertFreshToken(res) {
+function assertUsableToken(res) {
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.equal(res.body.status, 200);
   assert.equal(typeof res.body.jwt, "string", "a token string, not a boolean");
@@ -73,21 +73,40 @@ function assertFreshToken(res) {
 }
 
 describe("login revalidate (PHP parity)", () => {
-  test("a valid body jwt with no bearer header answers 200 with a fresh token", async () => {
-    assertFreshToken(
+  // Security (SEC-SESSION): only session/refresh extends a session
+  test("revalidate answers the token it was given, so it never extends a session", async () => {
+    const jwt = JWT.sign(
+      Object.assign(HAXCMS.decodeJWT(HAXCMS.getJWT(ACTIVE_USER)), {
+        exp: Math.floor(Date.now() / 1000) + 60,
+      }),
+      HAXCMS.privateKey + HAXCMS.salt,
+    );
+    for (const req of [
+      { body: { jwt: jwt } },
+      { query: { jwt: jwt } },
+      { body: { jwt: " " }, headers: { authorization: "Bearer " + jwt } },
+    ]) {
+      const res = await revalidate(req);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.jwt, jwt);
+    }
+  });
+
+  test("a valid body jwt with no bearer header answers 200 with a token", async () => {
+    assertUsableToken(
       await revalidate({ body: { jwt: HAXCMS.getJWT(ACTIVE_USER) } }),
     );
   });
 
-  test("a valid query jwt answers 200 with a fresh token", async () => {
-    assertFreshToken(
+  test("a valid query jwt answers 200 with a token", async () => {
+    assertUsableToken(
       await revalidate({ query: { jwt: HAXCMS.getJWT(ACTIVE_USER) } }),
     );
   });
 
   test("a valid bearer header with a matching body jwt still answers a token string", async () => {
     const jwt = HAXCMS.getJWT(ACTIVE_USER);
-    assertFreshToken(
+    assertUsableToken(
       await revalidate({
         body: { jwt: jwt },
         headers: { authorization: "Bearer " + jwt },
@@ -107,7 +126,7 @@ describe("login revalidate (PHP parity)", () => {
 
   test("a whitespace-only body jwt falls back to the bearer header", async () => {
     // PHP only swaps in the body jwt when it is non-blank after trim
-    assertFreshToken(
+    assertUsableToken(
       await revalidate({
         body: { jwt: "   " },
         headers: { authorization: "Bearer " + HAXCMS.getJWT(ACTIVE_USER) },

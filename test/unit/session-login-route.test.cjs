@@ -14,7 +14,7 @@
 //   - JWT revalidate (body / query `jwt`): 200 for a valid bearer, 401 for a
 //     forged one
 //   - no credentials at all: 401 envelope
-// Revalidate decodes the body / query jwt and answers a fresh token, as
+// Revalidate decodes the body / query jwt and answers that token, as
 // haxcms-php does.
 //
 // Parity: haxcms-php carries a test under the same name for the same route.
@@ -357,8 +357,8 @@ describe("auth: session/login contract — JWT revalidate and no credentials", (
     assert.equal(res.statusCode, 200);
   });
 
-  // parity with haxcms-php login.php: a fresh token string, not a boolean
-  test("revalidate returns a fresh JWT string", async () => {
+  // parity with haxcms-php login.php: a token string, not a boolean
+  test("revalidate returns a JWT string", async () => {
     const jwt = HAXCMS.getJWT(ACTIVE_USER);
     const res = fakeRes();
     await loginRoute(
