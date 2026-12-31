@@ -23,7 +23,10 @@ const messages = require("./mailMessages.json");
 //     subject is refused, so no header can be added.
 //   - Every link starts with the address saved here, never the request's Host.
 //   - Sending is limited per recipient and for the whole install, and the log
-//     that counts it holds no address, only a keyed hash.
+//     that counts it holds no address, only a keyed hash. What plugins send is
+//     counted apart, so they can never use up the room sign-in links need.
+//   - A plugin's message goes to addresses from its saved settings: its engine
+//     (ctx.mail) checks that, and only hands over plain text.
 
 const MAIL_KEY = "mail";
 const SECURITY = ["starttls", "tls", "none"];
@@ -31,6 +34,9 @@ const TIMEOUT_MS = 15000;
 const WINDOW_SECONDS = 15 * 60;
 const PER_RECIPIENT = 3;
 const PER_INSTALL = 60;
+// what plugins send, counted apart from HAXcms's own messages
+const PLUGIN_PER_RECIPIENT = 10;
+const PLUGIN_PER_INSTALL = 60;
 const EMAIL =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
@@ -220,6 +226,7 @@ function takeTurn(haxcms, kind, to, now) {
     .createHmac("sha256", haxcms.privateKey + haxcms.salt)
     .update("haxcms-mail-log\n" + kind + "\n" + String(to).toLowerCase())
     .digest("base64url");
+  const plugin = kind === "plugin";
   try {
     return reauthentication.withStoreLock(haxcms, function () {
       const logPath = getLogPath(haxcms);
@@ -234,12 +241,19 @@ function takeTurn(haxcms, kind, to, now) {
         (s) => s && Number.isInteger(s.at) && s.at > seconds - WINDOW_SECONDS,
       );
       if (
-        sent.length >= PER_INSTALL ||
-        sent.filter((s) => s.who === who).length >= PER_RECIPIENT
+        sent.filter((s) => !!s.plugin === plugin).length >=
+          (plugin ? PLUGIN_PER_INSTALL : PER_INSTALL) ||
+        sent.filter((s) => s.who === who).length >=
+          (plugin ? PLUGIN_PER_RECIPIENT : PER_RECIPIENT)
       ) {
         return false;
       }
-      sent.push({ at: seconds, who: who });
+      sent.push(
+        Object.assign(
+          { at: seconds, who: who },
+          plugin ? { plugin: true } : {},
+        ),
+      );
       writeFileAtomic(logPath, JSON.stringify({ sent: sent }), 0o600, 0o700);
       return true;
     });
@@ -257,6 +271,41 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+function htmlPage(subject, body) {
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' +
+    escapeHtml(subject) +
+    '</title></head><body style="font-family:sans-serif;font-size:16px;line-height:1.5">' +
+    body +
+    "</body></html>"
+  );
+}
+
+/**
+ * A plugin's message: its text as it is, and an HTML part made from it. An
+ * empty line starts a paragraph; a line that is only a web address is a link.
+ */
+function composeText(subject, text) {
+  const body = text.replace(/^\n+/, "").replace(/(?<!\n)\n+$/, "");
+  const html = body
+    .split(/\n{2,}/)
+    .map((paragraph) => {
+      const lines = paragraph.split("\n").map((line) => {
+        const escaped = escapeHtml(line);
+        return /^https?:\/\/[\x21-\x7e]+$/.test(line)
+          ? '<a href="' + escaped + '">' + escaped + "</a>"
+          : escaped;
+      });
+      return "<p>" + lines.join("<br>") + "</p>";
+    })
+    .join("");
+  return {
+    subject: subject,
+    text: body + "\n",
+    html: htmlPage(subject, html),
+  };
+}
+
 /** One of the messages in mailMessages.json, filled in. */
 function compose(kind, values) {
   const fill = (text) =>
@@ -269,10 +318,8 @@ function compose(kind, values) {
   return {
     subject: fill(messages[kind].subject),
     text: lines.map(fill).join("\n\n") + "\n",
-    html:
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' +
-      escapeHtml(fill(messages[kind].subject)) +
-      '</title></head><body style="font-family:sans-serif;font-size:16px;line-height:1.5">' +
+    html: htmlPage(
+      fill(messages[kind].subject),
       lines
         .map((line) => {
           const text = escapeHtml(fill(line));
@@ -285,8 +332,8 @@ function compose(kind, values) {
                 "</p>"
             : "<p>" + text + "</p>";
         })
-        .join("") +
-      "</body></html>",
+        .join(""),
+    ),
   };
 }
 
@@ -364,10 +411,21 @@ async function send(haxcms, kind, to, values = {}) {
   if (!takeTurn(haxcms, kind, to)) {
     return { ok: false, reason: "limit" };
   }
+  return hand(
+    settings,
+    (site) => {
+      const filled = typeof values === "function" ? values() : values;
+      return compose(kind, Object.assign({ site: site }, filled));
+    },
+    to,
+  );
+}
+
+/** Give one message to the server. Never throws. */
+async function hand(settings, composed, to, replyTo) {
   const site = siteLabel(settings.address);
   try {
-    const filled = typeof values === "function" ? values() : values;
-    const message = compose(kind, Object.assign({ site: site }, filled));
+    const message = composed(site);
     if (CONTROL.test(message.subject)) {
       return { ok: false, reason: "refused" };
     }
@@ -379,7 +437,7 @@ async function send(haxcms, kind, to, values = {}) {
           address: settings.fromAddress,
         },
         to: { name: "", address: to },
-        replyTo: settings.replyTo || undefined,
+        replyTo: replyTo || settings.replyTo || undefined,
         headers: { "Auto-Submitted": "auto-generated" },
       }),
     );
@@ -389,6 +447,98 @@ async function send(haxcms, kind, to, values = {}) {
     console.error("HAXCMS: a message could not be sent (" + reason + ")");
     return { ok: false, reason: reason };
   }
+}
+
+/**
+ * A site's address on this install, or the install's own (no name): from the
+ * mail settings, never the request. "" when mail is not set up. A server that
+ * serves one site has no folder in its address.
+ */
+function siteAddress(haxcms, name) {
+  const address = isAvailable(haxcms) ? readSettings(haxcms).address : "";
+  const single = haxcms.runtimeServerMode
+    ? haxcms.runtimeServerMode === "single-site"
+    : haxcms.operatingContext === "single";
+  return address === "" || !name || single
+    ? address
+    : address +
+        (haxcms.sitesDirectory || "_sites") +
+        "/" +
+        encodeURIComponent(name) +
+        "/";
+}
+
+// messages plugins handed over, sent one after another
+let later = [];
+let sending = null;
+
+/**
+ * Send a plugin's message once the request that caused it has been answered.
+ * @param {object} message plugin, to, subject, text, replyTo; checked by the
+ *   plugin engine (spec/13 section 4b), checked again here
+ */
+function sendLater(haxcms, message) {
+  later.push([haxcms, message]);
+  if (!sending) {
+    sending = new Promise((resolve) => setImmediate(resolve)).then(sendWaiting);
+  }
+}
+
+/** Send what is waiting. A server that can't be reached is tried once, not once for each message. */
+async function sendWaiting() {
+  try {
+    while (later.length > 0) {
+      const now = later;
+      later = [];
+      for (const [haxcms, message] of now) {
+        const r = await sendForPlugin(haxcms, message);
+        if (!r.ok) {
+          console.error(
+            "HAXCMS: a message from the plugin " +
+              String(message.plugin).replace(/[^a-z0-9-]/g, "") +
+              " was not sent (" +
+              r.reason +
+              ")",
+          );
+        }
+        if (["connect", "tls", "auth"].includes(r.reason)) {
+          break;
+        }
+      }
+    }
+  } finally {
+    sending = null;
+  }
+}
+
+/** Resolves once every message handed over so far was sent or given up on. */
+async function whenSent() {
+  while (sending) {
+    await sending;
+  }
+}
+
+/** One message of a plugin's, now. Never throws. Answers as send() does. */
+async function sendForPlugin(haxcms, message) {
+  const settings = readSettings(haxcms);
+  if (!isOffered(haxcms) || !isSetUp(settings)) {
+    return { ok: false, reason: "off" };
+  }
+  if (
+    !isEmail(message.to) ||
+    (message.replyTo !== "" && !isEmail(message.replyTo))
+  ) {
+    return { ok: false, reason: "recipient" };
+  }
+  if (!takeTurn(haxcms, "plugin", message.to)) {
+    return { ok: false, reason: "limit" };
+  }
+  return hand(
+    settings,
+    () => composeText(message.subject, message.text),
+    message.to,
+    message.replyTo,
+  );
 }
 
 module.exports = {
@@ -405,4 +555,7 @@ module.exports = {
   readSettings,
   saveSettings,
   send,
+  sendLater,
+  siteAddress,
+  whenSent,
 };

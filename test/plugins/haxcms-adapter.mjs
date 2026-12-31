@@ -18,7 +18,7 @@ const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 let n = 0;
 
 // options of a case this adapter can set up (haxcms-plugins harness/run-cases.mjs)
-export const supports = ["hasUrl"];
+export const supports = ["hasUrl", "mail"];
 
 export async function createBackend(opts = {}) {
   // site: null is the system engine (spec/13 section 8b): no site, a store root of its own

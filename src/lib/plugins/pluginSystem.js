@@ -510,6 +510,21 @@ function systemSites() {
   };
 }
 
+/**
+ * What ctx.mail sends through (spec/13 section 4b): the install's mail settings and this site's address on the
+ * install (mail.js). It is read when a plugin asks, so mail set up later works at once.
+ */
+function mailService() {
+  // required lazily: HAXCMS.js requires the modules that require this one
+  const haxcms = () => require("../HAXCMS.js").HAXCMS;
+  const mail = () => require("../mail.js");
+  return {
+    isReady: () => mail().isAvailable(haxcms()),
+    base: (name) => mail().siteAddress(haxcms(), name),
+    send: (message) => mail().sendLater(haxcms(), message),
+  };
+}
+
 /** The engine itself for a site or (site null) the system, cached. Requests never work on this directly. */
 async function rootHost(site, root) {
   const haxRoot = haxRootOf(root);
@@ -527,6 +542,7 @@ async function rootHost(site, root) {
       liveExec: true,
       target: target(),
       sites: site ? null : systemSites(),
+      mail: mailService(),
       hydrate: false,
     });
     h.providedModules = state.provided;
@@ -1668,6 +1684,7 @@ module.exports = {
   operation,
   outlineChanges,
   listening,
+  mailService,
   settings,
   saveSettings,
   host,
