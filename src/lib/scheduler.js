@@ -36,6 +36,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { clientSafeErrorDetail } = require("./clientErrorMessage.js");
 const { nextCron } = require("./cron.js");
 const siteWriteLock = require("./siteWriteLock.js");
 
@@ -410,18 +411,15 @@ function status(haxcms, now = Date.now()) {
   return { jobs, behind: jobs.some((job) => now - job.next > LATE_MS) };
 }
 
-const quoted = (text) =>
-  /^[\w@+=:,./-]+$/.test(text)
-    ? text
-    : `'${text.replace(/'/g, "'\\''").replace(/%/g, "\\%")}'`;
-
-/** The crontab line that runs the jobs here, or "" where there is no cron. */
+/**
+ * The crontab line that runs the jobs here, or "" where there is no cron.
+ * Security (SEC-ROUTE): no answer names the server's folders, so whoever adds
+ * the line puts theirs in.
+ */
 function cronLine() {
-  if (process.platform === "win32" || process.versions.electron) {
-    return "";
-  }
-  const script = path.join(__dirname, "..", "runSchedules.js");
-  return `*/5 * * * * cd ${quoted(process.cwd())} && ${quoted(process.execPath)} ${quoted(script)}`;
+  return process.platform === "win32" || process.versions.electron
+    ? ""
+    : "*/5 * * * * cd /path/to/haxcms && node node_modules/@haxtheweb/haxcms-nodejs/dist/runSchedules.js";
 }
 
 /**
@@ -469,7 +467,7 @@ async function describe(haxcms, lang = "en", now = Date.now()) {
         last: job.last === undefined ? null : job.last,
         ok: job.ok === undefined ? null : job.ok,
         ms: job.ms === undefined ? null : job.ms,
-        error: job.error || "",
+        error: job.error ? clientSafeErrorDetail(job.error) : "",
         fails: job.fails || 0,
       };
     }),

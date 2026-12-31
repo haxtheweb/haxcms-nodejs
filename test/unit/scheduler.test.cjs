@@ -482,7 +482,7 @@ describe("the scheduler", () => {
         '{ id: breaks, cron: "0 5 * * *", handler: breaks }',
       ],
       `async tidy(ctx) { note("tidy", ctx); },
-       async breaks() { throw new Error("no luck"); }`,
+       async breaks() { throw new Error("no luck in ${base}/x.json"); }`,
     );
     const locales = path.join(PLUGINS, "named/registries/locales");
     fs.mkdirSync(locales, { recursive: true });
@@ -504,7 +504,8 @@ describe("the scheduler", () => {
       [data.start, data.behind, data.timeZone],
       ["timer", false, "America/New_York"],
     );
-    assert.match(data.cronLine, /^\*\/5 \* \* \* \* cd .+runSchedules\.js$/);
+    assert.match(data.cronLine, /^\*\/5 .+ cd \/path\/to\/haxcms && node /);
+    assert.equal(JSON.stringify(data).includes(base), false);
     assert.deepEqual(global.haxSchedulerRuns, []);
     const [tidy, breaks] = data.jobs;
     assert.deepEqual(
@@ -532,7 +533,10 @@ describe("the scheduler", () => {
     assert.equal(data.jobs[1].last, null);
     [status, data] = await ask(runSchedule, { job: "site/one:named:breaks" });
     assert.deepEqual([status, data.outcome], [200, "failed"]);
-    assert.deepEqual([data.jobs[1].error, data.jobs[1].fails], ["no luck", 1]);
+    assert.deepEqual(
+      [data.jobs[1].error, data.jobs[1].fails],
+      ["no luck in [path]", 1],
+    );
     for (const job of ["site/one:named:other", "", 7, undefined, "__proto__"]) {
       [status] = await ask(runSchedule, { job });
       assert.equal(status, 404, String(job));
