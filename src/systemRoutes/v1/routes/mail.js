@@ -69,7 +69,7 @@ const removeMail = forSignedIn(async function (req, res, user) {
 
 const testMail = forSignedIn(async function (req, res, user) {
   const to = testAddress(user);
-  const sent = await mail.send(HAXCMS, "test", to);
+  const sent = await mail.send(HAXCMS, "test", to, {}, mail.languageOf(req));
   return sent.ok
     ? res.json({ status: 200, data: { sentTo: to } })
     : mailFailure(res, sent.reason);
@@ -95,9 +95,11 @@ function requestMagicLink(req, res, next) {
       message: "If that account has an email address, a link is on its way",
     },
   });
-  return accountEmail.sendLink(HAXCMS, username).catch(() => {
-    console.error("HAXCMS: a sign-in link could not be sent");
-  });
+  return accountEmail
+    .sendLink(HAXCMS, username, mail.languageOf(req))
+    .catch(() => {
+      console.error("HAXCMS: a sign-in link could not be sent");
+    });
 }
 
 module.exports = { getMail, removeMail, requestMagicLink, saveMail, testMail };

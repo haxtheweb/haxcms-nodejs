@@ -602,6 +602,59 @@ describe("a sign-in link by email", () => {
     );
   });
 
+  test("messages are in the language of whoever asked, else English", async (t) => {
+    const sent = setup(t);
+    await save(SETTINGS);
+    const inLanguage = (req, language) => {
+      req.headers["accept-language"] = language;
+      return req;
+    };
+    const test = (language) =>
+      call(mailRoutes.testMail, inLanguage(request(), language));
+    await test("fr-CA,fr;q=0.9,en;q=0.8");
+    assert.equal(sent[0].subject, "Message de test de hax.example.test/web");
+    assert.match(sent[0].html, /<html lang="fr" dir="ltr">/);
+    // the first one HAXcms has; a name that is no language is never a path
+    await test("../en, xx-YY, " + "a".repeat(40) + ", he;q=0.1");
+    assert.match(sent[1].html, /<html lang="he" dir="rtl">/);
+    await test("*");
+    assert.match(sent[2].html, /<html lang="en" dir="ltr">/);
+    await call(
+      accountRoutes.setEmail,
+      inLanguage(request({ email: "me@example.test" }, "user.email"), "de"),
+    );
+    assert.match(sent[3].subject, /^[0-9]{6} ist Ihr Code/);
+    await call(accountRoutes.verifyEmail, request({ code: codeIn(sent[3]) }));
+    await call(mailRoutes.requestMagicLink, {
+      protocol: "https",
+      headers: { host: HOST, "accept-language": "ja" },
+      body: { username: USER },
+    });
+    assert.match(sent[4].text, /サインイン/);
+    assert.match(sent[4].text, /^https:\S+magic-link\?token=\S+$/m);
+  });
+
+  test("every language has every message, with the same blanks", () => {
+    const folder = path.join(__dirname, "../../src/lib/mailMessages");
+    const read = (file) =>
+      JSON.parse(fs.readFileSync(path.join(folder, file), "utf8"));
+    const blanks = (text) => (text.match(/\{\w+\}/g) || []).sort().join();
+    const shape = (all) =>
+      Object.entries(all).map(([kind, m]) => [
+        kind,
+        blanks(m.subject),
+        m.lines.map((line) =>
+          /^\{(link|code)\}$/.test(line) ? line : [blanks(line)],
+        ),
+      ]);
+    const english = shape(read("en.json"));
+    const files = fs.readdirSync(folder);
+    assert.equal(files.length, 103);
+    for (const file of files) {
+      assert.deepEqual(shape(read(file)), english, file);
+    }
+  });
+
   test("the answer is the same for anyone", async (t) => {
     const sent = setup(t);
     await save(SETTINGS);
