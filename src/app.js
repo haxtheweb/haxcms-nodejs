@@ -4938,6 +4938,11 @@ async function renderDynamicSiteIndexResponse(
         })
       : null;
   if (rendered && typeof rendered.respond === "string") {
+    // a page standing in for the real one for a while (haxcms-plugins spec/06)
+    if (rendered.status === 503 && req.res) {
+      req.res.status(503);
+      req.res.setHeader("Retry-After", "3600");
+    }
     return rendered.respond;
   }
   indexFile = replaceSiteBuilderContent(

@@ -1087,7 +1087,12 @@ describe("files routes — updateFile", () => {
     const heavyPath = path.join(site.siteDirectory, "files", "heavy.jpg");
     const defaultPath = path.join(site.siteDirectory, "files", "default.jpg");
     await sharp({
-      create: { width: 120, height: 120, channels: 3, background: "red" },
+      create: {
+        width: 120,
+        height: 120,
+        channels: 3,
+        noise: { type: "gaussian", mean: 128, sigma: 40 },
+      },
     })
       .jpeg({ quality: 100 })
       .toFile(heavyPath);
@@ -1124,6 +1129,40 @@ describe("files routes — updateFile", () => {
     assert.deepEqual(site.commits.slice(1), [
       "File compressed (medium): files/default.jpg",
     ]);
+  });
+
+  test("compress leaves an image alone when the result would not be smaller", async (t) => {
+    // haxtheweb/issues#3596: it used to be written back larger
+    const site = await makeTempSite(t);
+    const filePath = path.join(site.siteDirectory, "files", "small.jpg");
+    fs.ensureDirSync(path.dirname(filePath));
+    await sharp({
+      create: { width: 80, height: 80, channels: 3, background: "red" },
+    })
+      .jpeg({ quality: 1, mozjpeg: true })
+      .toFile(filePath);
+    const before = fs.readFileSync(filePath);
+    const dataStore = new FilesDataStore(site);
+    const record = await dataStore.buildFileRecordFromDisk("files/small.jpg");
+    dataStore.upsertRecord(record);
+    mockSite(t, site);
+    const res = stubRes();
+    await updateFile(
+      makeReq({
+        params: { fileUuid: record.uuid },
+        body: { operation: "compress", level: "light" },
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(fs.readFileSync(filePath), before);
+    assert.deepEqual(site.commits, []);
+    assert.deepEqual(
+      fs
+        .readdirSync(path.dirname(filePath))
+        .filter((name) => name !== "files.json"),
+      ["small.jpg"],
+    );
   });
 
   test("duplicate copies to a -copy path and indexes the new record", async (t) => {
@@ -1258,7 +1297,12 @@ describe("files routes — updateFile", () => {
     fs.ensureDirSync(path.join(site.siteDirectory, "files"));
     const filePath = path.join(site.siteDirectory, "files", "q.jpg");
     await sharp({
-      create: { width: 120, height: 120, channels: 3, background: "red" },
+      create: {
+        width: 120,
+        height: 120,
+        channels: 3,
+        noise: { type: "gaussian", mean: 128, sigma: 40 },
+      },
     })
       .jpeg({ quality: 100 })
       .toFile(filePath);

@@ -1716,6 +1716,39 @@ test("getSiteMetadata writes an absolute canonical and og:url or none", async ()
   assert.ok(
     metadata.includes('property="og:url" content="https://unit.example/about"'),
   );
+  // a Domain with a folder keeps it, whatever folder this install uses
+  // (haxtheweb/issues#3596)
+  for (const own of [
+    "https://unit.example/blog",
+    "https://unit.example/blog/",
+  ]) {
+    site.manifest.metadata.site.domain = own;
+    const inFolder = await site.getSiteMetadata(
+      page,
+      "",
+      "",
+      "/_sites/unit-website/about",
+    );
+    assert.ok(
+      inFolder.includes(
+        '<link rel="canonical" href="https://unit.example/blog/about" />',
+      ),
+    );
+    assert.equal(inFolder.indexOf("unit.example/_sites"), -1);
+  }
+  // and one without a folder never gets this install's
+  site.manifest.metadata.site.domain = "https://unit.example";
+  const atRoot = await site.getSiteMetadata(
+    page,
+    "",
+    "",
+    site.getDefaultSiteBasePath() + "about",
+  );
+  assert.ok(
+    atRoot.includes(
+      '<link rel="canonical" href="https://unit.example/about" />',
+    ),
+  );
   site.manifest.metadata.site.domain = domain;
 });
 

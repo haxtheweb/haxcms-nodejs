@@ -78,6 +78,12 @@ test("the live page route runs the site's render hooks once a plugin is enabled"
     assert.doesNotMatch(r.content.text, /<html|<script/);
     assert.deepEqual(r.search, [200, true], "plugins run on search and tags");
     assert.deepEqual(r.missing, [404, false], "a missing page runs none");
+    assert.deepEqual(
+      r.maintenance,
+      [503, "3600", true],
+      "maintenance says come back later",
+    );
+    assert.deepEqual(r.maintenanceOver, [200, "", false]);
     assert.equal(r.contentUnknown, 404);
     assert.equal(r.contentUnpublished, 404, "visitors can't read it here");
   } finally {

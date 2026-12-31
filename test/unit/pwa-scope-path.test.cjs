@@ -142,3 +142,36 @@ describe('getServiceWorkerScript — vanity domain scope', () => {
     assert.ok(script.indexOf('sitePath') === -1)
   })
 })
+
+describe('getServedBasePath — the address a page was opened at', () => {
+  // haxtheweb/issues#3596: with a Domain set, a page opened at its address on
+  // this install must keep that folder as its base, or nothing on it loads
+  const domain = 'https://example.org/blog'
+
+  test('at its address on this install -> that folder', () => {
+    const site = makeSite({ basePath: '/_sites/', name: 'cafe', domain })
+    for (const req of [
+      { originalUrl: '/_sites/cafe/about?x=1' },
+      { url: '/_sites/cafe/' },
+    ]) {
+      assert.equal(site.getServedBasePath(req), '/_sites/cafe/')
+    }
+  })
+
+  test('at its own domain, or outside a request -> the domain root', () => {
+    const site = makeSite({ basePath: '/_sites/', name: 'cafe', domain })
+    for (const req of [
+      null,
+      { originalUrl: '/about' },
+      { originalUrl: '/_sites/cafeteria/about' },
+      { originalUrl: '/about?next=/_sites/cafe/' },
+    ]) {
+      assert.equal(site.getServedBasePath(req), '/')
+    }
+  })
+
+  test('no Domain -> the folder on this install', () => {
+    const site = makeSite({ basePath: '/_sites/', name: 'cafe' })
+    assert.equal(site.getServedBasePath(null), '/_sites/cafe/')
+  })
+})

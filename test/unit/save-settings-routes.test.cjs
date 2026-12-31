@@ -755,8 +755,9 @@ describe("saveSeoSettings", () => {
     assert.equal(manifest.metadata.site.settings.publishPagesOn, false);
     assert.deepEqual(manifest.saveCalls, [false]);
     assert.equal(site.calls.rebuildManagedFiles, 1);
-    // this save rebuilds only managed files, so it tells plugins itself
-    assert.equal(site.calls.rebuildPluginFiles, 1);
+    // the feeds and the sitemap carry the Domain (haxtheweb/issues#3596);
+    // writing them tells the plugins too
+    assert.equal(site.calls.updateAlternateFormats, 1);
     assert.equal(site.calls.gitCommits.length, 2);
   });
 

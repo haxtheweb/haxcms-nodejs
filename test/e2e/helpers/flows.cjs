@@ -46,6 +46,9 @@ const SITE_URL_DIR = "_sites";
 // the server runs in this process
 const IN_PROCESS_SERVER = true;
 
+// how the server reaches a test's own mail server, and where that listens
+const TEST_MAIL = { host: "127.0.0.1", listen: "127.0.0.1" };
+
 // this backend's copy of the plugin spec (haxcms-plugins), for specs that
 // use its sample files: src/lib/plugins/spec
 const PLUGIN_SPEC_DIR = path.join(
@@ -1530,6 +1533,7 @@ async function waitForViewTransitions(page, timeoutMs) {
 
 module.exports = {
   PLUGIN_SPEC_DIR,
+  TEST_MAIL,
   waitForViewTransitions,
   createSiteViaApi,
   IN_PROCESS_SERVER,

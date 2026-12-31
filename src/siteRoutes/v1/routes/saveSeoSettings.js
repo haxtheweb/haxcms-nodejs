@@ -5,6 +5,9 @@ const {
   applyForm,
 } = require("../../../lib/siteSettings.js");
 const {
+  rebuildAlternateFormatsLogged,
+} = require("../../../lib/rebuildAlternateFormatsLogged.js");
+const {
   platformAllows,
   featureDisabledResponse,
 } = require("../../../lib/platformFeatures.js");
@@ -174,7 +177,9 @@ async function saveSeoSettings(req, res) {
     await pluginSave.after();
     // rebuild managed files after manifest changes that may affect generated output
     await site.rebuildManagedFiles();
-    await site.rebuildPluginFiles();
+    // the feeds and the sitemap carry the Domain and title set here
+    // (haxtheweb/issues#3596); this writes the plugins' own files too
+    await rebuildAlternateFormatsLogged(site, "saveSeoSettings");
     await site.gitCommit("Managed files updated");
     await site.gitCommit("SEO settings updated");
 
