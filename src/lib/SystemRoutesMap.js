@@ -1,6 +1,7 @@
 const sessionRoutes = require("../systemRoutes/v1/session.js");
 const accountRoutes = require("../systemRoutes/v1/routes/account.js");
 const mailRoutes = require("../systemRoutes/v1/routes/mail.js");
+const scheduleRoutes = require("../systemRoutes/v1/routes/schedules.js");
 const lifecycleRoutes = require("../systemRoutes/v1/lifecycle.js");
 const archivedSitesRoutes = require("../systemRoutes/v1/routes/archivedSites.js");
 const notificationsRoutes = require("../systemRoutes/v1/routes/notifications.js");
@@ -245,6 +246,18 @@ addRouteHandler(
   "post",
   "configuration/mail/test",
   mailRoutes.testMail,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "get",
+  "configuration/schedules",
+  scheduleRoutes.getSchedules,
+);
+addRouteHandler(
+  SystemRoutesMap,
+  "post",
+  "configuration/schedules/run",
+  scheduleRoutes.runSchedule,
 );
 addRouteHandler(
   SystemRoutesMap,
@@ -761,6 +774,8 @@ const SystemV1AdminRoutes = [
   "configuration/performance",
   "configuration/mail",
   "configuration/mail/test",
+  "configuration/schedules",
+  "configuration/schedules/run",
   "configuration/schema-files/operations",
   "themes",
   "languages",
