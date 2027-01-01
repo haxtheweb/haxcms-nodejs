@@ -25,6 +25,7 @@ const {
 } = require("./managedFiles.js");
 const { resolveContainedPath, hasTraversal } = require("./pathConfinement.js");
 const contentDerivedCache = require("./contentDerivedCache.js");
+const { installAccount } = require("./installAccount.js");
 
 // site directory => { tail, waiting }: the git pushes queued for that site
 // (haxtheweb/issues#3293). Invariant: pushes to one site run one after
@@ -5965,31 +5966,39 @@ class HAXCMSClass {
     };
   }
   /**
-   * No .user yet and no runtime credentials: seed an admin with a secure
-   * random password, store only its scrypt hash in .user and hand the
-   * plaintext off once (announceSeededCredentials).
+   * No .user yet and no runtime credentials: seed the account the server was
+   * given for its first start (lib/installAccount.js), else an admin with a
+   * secure random password. Only the scrypt hash is stored in .user; a random
+   * password is handed off once (announceSeededCredentials).
    */
   seedDefaultUser() {
+    const given = this.isCLI() ? null : installAccount();
     // create a default user with secure random password
-    const seededPassword = this.generateSecurePassword();
+    const seededPassword = given
+      ? given.password
+      : this.generateSecurePassword();
+    const seededName = given ? given.name : "admin";
     // Security (SEC-INSTALL): store a scrypt hash, never the plaintext. The
     // plaintext is handed off once below (SEC-DEPLOY: 0600 file, stderr only
     // on a TTY) so the admin can capture it; only the hash is persisted to
     // .user. Mirrors PHP install.php:360.
     const seededHash = this.hashPassword(seededPassword);
     this.superUser = {
-      name: "admin",
+      name: seededName,
       password: seededHash,
     };
     this.user = {
-      name: "admin",
+      name: seededName,
       password: seededHash,
     };
     this.writeSecretFile(
       path.join(this.configDirectory, ".user"),
       JSON.stringify(this.user, null, 2),
     );
-    if (!this.isCLI()) {
+    if (given) {
+      // Security (SEC-INSTALL): says nothing of what the environment held
+      console.error("HAXcms: set up, with the account it was given.");
+    } else if (!this.isCLI()) {
       this.announceSeededCredentials(this.user.name, seededPassword);
     }
   }
