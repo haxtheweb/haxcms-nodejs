@@ -8,7 +8,9 @@ const reauthentication = require("./reauthentication.js");
 const { getLanguage } = require("./languageRegistry.js");
 
 // Mail delivery (haxtheweb/issues#3579): one SMTP server for the install,
-// set in system settings, and one way to send through it.
+// set in system settings, and one way to send through it. An administrator can
+// pick a plugin that sends through a service of its own instead
+// (mail.transport, haxcms-plugins spec/13 section 4c).
 // Parity with haxcms-php system/backend/php/lib/HAXCMSMail.php.
 //
 // Security (SEC-MAIL): the rules this file keeps.
@@ -31,6 +33,12 @@ const { getLanguage } = require("./languageRegistry.js");
 //     config and tried again by the scheduler, for three days at most and
 //     never more than 200 at a time. HAXcms's own messages are not kept: a
 //     sign-in link expires, and nobody waits for it later.
+//   - A plugin sends mail only when an administrator picked it, behind the same
+//     fresh sign-in check as the server. With it off, nothing is sent: the
+//     server saved earlier does not take its place.
+//   - The hooks plugins listen to are fired for plugins' messages alone, never
+//     for HAXcms's own, which hold sign-in links and codes, and do not say who
+//     a message goes to.
 
 const MAIL_KEY = "mail";
 const SECURITY = ["starttls", "tls", "none"];
@@ -53,7 +61,13 @@ const SERVER_TROUBLE = {
   connect: "the mail server could not be reached",
   tls: "the mail server could not be reached over a secure connection",
   auth: "the mail server refused the user name or password",
+  service: "the plugin that sends mail could not send it",
 };
+const PLUGIN_TIMEOUT_MS = 30000;
+// what a plugin may write (spec/13 section 4b)
+const SUBJECT_MAX = 300;
+const TEXT_MAX = 50000;
+const TEXT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 const EMAIL =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
 const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
@@ -80,6 +94,8 @@ function readSettings(haxcms) {
     fromName: "",
     replyTo: "",
     address: "",
+    // the plugin that sends instead of the server above, or ""
+    transport: "",
   };
   let saved = null;
   try {
@@ -92,11 +108,22 @@ function readSettings(haxcms) {
     : empty;
 }
 
+/** The plugins mail can be sent through (mail.transport): { id, title }. */
+function transports() {
+  // required lazily: the plugin system requires this file
+  return require("./plugins/pluginSystem.js").systemImplementers(
+    "mail.transport",
+  );
+}
+
+// with the picked plugin off, mail is off: nothing takes its place
 function isSetUp(settings) {
   return (
-    settings.host !== "" &&
     settings.fromAddress !== "" &&
-    settings.address !== ""
+    settings.address !== "" &&
+    (settings.transport === ""
+      ? settings.host !== ""
+      : transports().some((one) => one.id === settings.transport))
   );
 }
 
@@ -113,6 +140,7 @@ function describe(haxcms) {
   return Object.assign(settings, {
     hasPassword: hasPassword,
     ready: isOffered(haxcms) && isSetUp(settings),
+    transports: transports(),
   });
 }
 
@@ -140,11 +168,28 @@ function cleanAddress(value) {
   return url.origin + url.pathname.replace(/\/+$/, "") + "/";
 }
 
+/** The field that is wrong about who messages come from, or null. Cleans the address. */
+function checkSender(next) {
+  if (!isEmail(next.fromAddress)) {
+    return { field: "fromAddress" };
+  }
+  if (next.fromName === null) {
+    return { field: "fromName" };
+  }
+  if (next.replyTo !== "" && !isEmail(next.replyTo)) {
+    return { field: "replyTo" };
+  }
+  next.address = cleanAddress(next.address || "");
+  return next.address === "" ? { field: "address" } : null;
+}
+
 /**
- * Check what someone wants to save against what is saved.
+ * Check what someone wants to save against what is saved. With a plugin
+ * picked, what is saved about the mail server stays as it is.
+ * @param {string[]} [pick] the plugins that can be picked
  * @returns {{settings: object}|{field: string}} the field that is wrong
  */
-function checkSettings(input, current) {
+function checkSettings(input, current, pick = []) {
   const given = input && typeof input === "object" ? input : {};
   const text = (name, max) => {
     const value = name in given ? given[name] : current[name];
@@ -163,7 +208,17 @@ function checkSettings(input, current) {
     fromName: text("fromName", 120),
     replyTo: text("replyTo", 254),
     address: text("address", 500),
+    transport: text("transport", 100),
   };
+  if (next.transport !== "" && !pick.includes(next.transport)) {
+    return { field: "transport" };
+  }
+  if (next.transport !== "") {
+    for (const name of ["host", "port", "security", "username", "password"]) {
+      next[name] = current[name];
+    }
+    return checkSender(next) || { settings: next };
+  }
   if (next.host === null || !HOST.test(next.host)) {
     return { field: "host" };
   }
@@ -176,18 +231,9 @@ function checkSettings(input, current) {
   if (next.username === null) {
     return { field: "username" };
   }
-  if (!isEmail(next.fromAddress)) {
-    return { field: "fromAddress" };
-  }
-  if (next.fromName === null) {
-    return { field: "fromName" };
-  }
-  if (next.replyTo !== "" && !isEmail(next.replyTo)) {
-    return { field: "replyTo" };
-  }
-  next.address = cleanAddress(next.address || "");
-  if (next.address === "") {
-    return { field: "address" };
+  const sender = checkSender(next);
+  if (sender) {
+    return sender;
   }
   // the saved password only ever goes to the server it was entered for
   const sameServer =
@@ -405,6 +451,8 @@ function compose(kind, values, language) {
   };
 }
 
+const messageId = () => crypto.randomBytes(16).toString("hex");
+
 /** How the person's site is named in a message: its host and path. */
 function siteLabel(address) {
   return address.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -467,7 +515,7 @@ function reasonFor(error) {
  *   only called once the message may be sent
  * @param {string} language what to write it in (languageOf)
  * @returns {Promise<{ok: boolean, reason: string}>} reason is "" | off |
- *   recipient | limit | auth | tls | refused | connect
+ *   recipient | limit | auth | tls | refused | connect | service
  */
 async function send(haxcms, kind, to, values = {}, language = "en") {
   const settings = readSettings(haxcms);
@@ -490,21 +538,72 @@ async function send(haxcms, kind, to, values = {}, language = "en") {
   );
 }
 
-/** Give one message to the server. Never throws. */
-async function hand(settings, composed, to, replyTo) {
+/**
+ * Give one message to the plugin an administrator picked. The answers it may
+ * give are in spec/13 section 4c of haxcms-plugins.
+ * @returns {Promise<{ok: boolean, reason: string, notNow?: boolean}>}
+ */
+async function handToPlugin(id, message) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), PLUGIN_TIMEOUT_MS);
+  });
+  let answer = null;
+  try {
+    answer = await Promise.race([
+      require("./plugins/pluginSystem.js").sendMailThrough(id, message),
+      late,
+    ]);
+  } catch {
+    answer = null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (answer?.ok === true) {
+    return { ok: true, reason: "" };
+  }
+  const reason = ["limit", "refused"].includes(answer?.error)
+    ? answer.error
+    : "service";
+  console.error("HAXCMS: a message could not be sent (" + reason + ")");
+  return Object.assign(
+    { ok: false, reason: reason },
+    reason === "refused" && answer.notNow === true ? { notNow: true } : {},
+  );
+}
+
+/**
+ * Give one message to the server, or to the plugin that sends instead. Never
+ * throws.
+ * @param {string} [id] the same when the message is tried again
+ */
+async function hand(settings, composed, to, replyTo, id = messageId()) {
   const site = siteLabel(settings.address);
   try {
     const message = composed(site);
     if (CONTROL.test(message.subject)) {
       return { ok: false, reason: "refused" };
     }
+    const from = {
+      name: settings.fromName || site,
+      address: settings.fromAddress,
+    };
+    if (settings.transport !== "") {
+      return await handToPlugin(settings.transport, {
+        id: id,
+        to: to,
+        from: from,
+        replyTo: replyTo || settings.replyTo || "",
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+        headers: { "Auto-Submitted": "auto-generated" },
+      });
+    }
     await deliver(
       settings,
       Object.assign(message, {
-        from: {
-          name: settings.fromName || site,
-          address: settings.fromAddress,
-        },
+        from: from,
         to: { name: "", address: to },
         replyTo: replyTo || settings.replyTo || undefined,
         headers: { "Auto-Submitted": "auto-generated" },
@@ -568,19 +667,84 @@ async function sendWaiting() {
       let down = false;
       for (const [haxcms, message] of now) {
         if (down) {
-          queue(haxcms, message);
+          if (!queue(haxcms, message)) {
+            await settled(message, "full");
+          }
           continue;
         }
         const r = await sendForPlugin(haxcms, message);
         down = r.reason in SERVER_TROUBLE;
-        if (!r.ok) {
-          const kept = canWait(r) && queue(haxcms, message);
-          logNotSent(message, r.reason, kept);
+        if (r.ok) {
+          await settled(message, "");
+          continue;
+        }
+        const waits = canWait(r);
+        const kept = waits && queue(haxcms, message);
+        logNotSent(message, r.reason, kept);
+        if (!kept) {
+          await settled(message, waits ? "full" : r.reason);
         }
       }
     }
   } finally {
     sending = null;
+  }
+}
+
+/**
+ * Let plugins change a plugin's message or stop it, once, before the first
+ * try. What they may not change, or change to something that can't be sent,
+ * stays as it was. `message` itself is changed, so a message that has to wait
+ * is kept that way.
+ * @returns {Promise<boolean>} false when it is not to be sent
+ */
+async function prepare(message) {
+  const { plugin, subject, text, replyTo, language } = message;
+  let next;
+  try {
+    next = await require("./plugins/pluginSystem.js").fireMail(
+      "mail.before.send",
+      Object.assign(
+        { plugin: plugin, subject: subject, text: text, replyTo: replyTo },
+        language ? { language: language } : {},
+      ),
+    );
+  } catch {
+    next = message;
+  }
+  if (!next) {
+    return false;
+  }
+  if (
+    typeof next.subject === "string" &&
+    next.subject.trim() !== "" &&
+    !CONTROL.test(next.subject) &&
+    Buffer.byteLength(next.subject) <= SUBJECT_MAX &&
+    typeof next.text === "string" &&
+    next.text.trim() !== "" &&
+    !TEXT_CONTROL.test(next.text) &&
+    Buffer.byteLength(next.text) <= TEXT_MAX &&
+    (next.replyTo === "" || isEmail(next.replyTo))
+  ) {
+    message.subject = next.subject;
+    message.text = next.text;
+    message.replyTo = next.replyTo;
+  }
+  message.id = messageId();
+  return true;
+}
+
+/** Tell plugins what became of a plugin's message. @param {string} reason why it was given up on, or "" when it was sent */
+async function settled(message, reason) {
+  try {
+    await require("./plugins/pluginSystem.js").fireMail("mail.after.send", {
+      plugin: message.plugin,
+      subject: message.subject,
+      sent: reason === "",
+      reason: reason,
+    });
+  } catch {
+    // the message itself is done with
   }
 }
 
@@ -692,16 +856,27 @@ async function sendQueued(haxcms, now = Date.now()) {
     }
     const message = kept && kept.message;
     if (!message || typeof message !== "object" || isOver(name, now)) {
+      fs.rmSync(file, { force: true });
       if (message) {
         logNotSent(message, "after three days", false);
+        await settled(message, "expired");
       }
-      fs.rmSync(file, { force: true });
       continue;
     }
     if (kept.next > now) {
       continue;
     }
+    const isNew = !message.id;
     const r = await sendForPlugin(haxcms, message);
+    if (isNew && message.id && !r.ok) {
+      // plugins heard about it; the next try starts from what they left
+      writeFileAtomic(
+        file,
+        JSON.stringify(Object.assign(kept, { message: message })),
+        0o600,
+        0o700,
+      );
+    }
     if (r.reason in SERVER_TROUBLE) {
       throw new Error(SERVER_TROUBLE[r.reason]);
     }
@@ -723,10 +898,11 @@ async function sendQueued(haxcms, now = Date.now()) {
       );
       continue;
     }
+    fs.rmSync(file, { force: true });
     if (!r.ok) {
       logNotSent(message, r.reason, false);
     }
-    fs.rmSync(file, { force: true });
+    await settled(message, r.ok ? "" : r.reason);
   }
 }
 
@@ -752,11 +928,15 @@ async function sendForPlugin(haxcms, message) {
   if (!takeTurn(haxcms, "plugin", message.to)) {
     return { ok: false, reason: "limit" };
   }
+  if (!message.id && !(await prepare(message))) {
+    return { ok: false, reason: "vetoed" };
+  }
   return hand(
     settings,
     () => composeText(message.subject, message.text, message.language),
     message.to,
     message.replyTo,
+    message.id,
   );
 }
 
@@ -779,5 +959,6 @@ module.exports = {
   sendLater,
   sendQueued,
   siteAddress,
+  transports,
   whenSent,
 };

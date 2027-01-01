@@ -668,6 +668,72 @@ function scheduleReader(root) {
 }
 
 /**
+ * The plugins on for the whole HAXcms that implement a core contract, from
+ * their manifests: no engine is built. For a contract an administrator picks
+ * one for (mail.transport, spec/13 section 4c).
+ * @returns {{id: string, title: string}[]}
+ */
+function systemImplementers(contract, root) {
+  if (process.env.HAXCMS_PLUGINS === "off") {
+    return [];
+  }
+  const { dirs, dev } = pluginDirsFor(null, haxRootOf(root));
+  const out = [];
+  for (const id of enabledFor(null, configDirOf(root), dev).enabled) {
+    const found = dirs.filter((d) => path.basename(d.path) === id).pop();
+    let m = null;
+    try {
+      m = YAML.parse(
+        fs.readFileSync(path.join(found.path, "plugin.yaml"), "utf8"),
+      );
+    } catch {
+      continue;
+    }
+    const named = (Array.isArray(m?.implements) ? m.implements : []).some(
+      (e) => (typeof e === "string" ? e : e?.name) === contract,
+    );
+    if (named) {
+      out.push({ id: id, title: String(m.title || id) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Send one message through the plugin an administrator picked. Answers what
+ * the plugin did, or null when it is not active or failed.
+ */
+async function sendMailThrough(id, message, root) {
+  if (process.env.HAXCMS_PLUGINS === "off" || !(await engineAvailable())) {
+    return null;
+  }
+  const h = await systemHost({ root });
+  try {
+    const answers = await h.callContract("mail.transport", "send", message, {
+      only: id,
+    });
+    return answers.length ? answers[0].result : null;
+  } finally {
+    await settle(h);
+  }
+}
+
+/**
+ * Let plugins hear about a plugin's message (spec/13 section 4c). Answers the
+ * subject they leave, or null when one vetoed it.
+ * @param {string} name mail.before.send | mail.after.send
+ */
+async function fireMail(name, subject, root) {
+  const h = await hookHost(null, { root });
+  if (!h) {
+    return subject;
+  }
+  const r = await h.fire(name, subject);
+  await settle(h);
+  return r.veto ? null : r.subject || subject;
+}
+
+/**
  * What a plugin and its scheduled jobs are called, in a language. A job goes
  * by its title, else by its id.
  * @param {string} dir the plugin's folder
@@ -1804,6 +1870,9 @@ module.exports = {
   outlineChanges,
   listening,
   mailService,
+  systemImplementers,
+  sendMailThrough,
+  fireMail,
   settings,
   saveSettings,
   host,

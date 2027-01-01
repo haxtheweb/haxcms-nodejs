@@ -874,3 +874,240 @@ describe("where nothing changes", () => {
     });
   }
 });
+
+// ---------- through a plugin (mail.transport) ----------
+
+describe("through a plugin", () => {
+  // what the transport plugin was handed, what it answers, what the hooks heard and do
+  let service;
+
+  /** Two plugins on for the whole HAXcms: one that sends, one that listens. */
+  function withPlugins(t) {
+    const base = path.join(tempRoot, "plugins-" + counter);
+    service = globalThis.haxMailService = {
+      got: [],
+      answer: { ok: true },
+      heard: [],
+      before: null,
+    };
+    const make = (id, uuid, more, code) => {
+      const dir = path.join(base, "dev", id);
+      fs.mkdirSync(path.join(dir, "src/nodejs"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "plugin.yaml"),
+        `specVersion: "0.1.0"
+id: ${id}
+uuid: ${uuid}
+title: The ${id}
+description: Test.
+version: 0.1.0
+runtimes: [nodejs]
+entry: { nodejs: src/nodejs/index.js }
+${more}`,
+      );
+      fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+      fs.writeFileSync(path.join(dir, "src/nodejs/index.js"), code);
+    };
+    make(
+      "fx-service",
+      "2c0a3b52-52d5-4d8f-9a53-0a3f1a4c7d21",
+      "implements: [mail.transport]\n",
+      `export default { contracts: { "mail.transport": { async send(ctx, m) {
+        const s = globalThis.haxMailService;
+        s.got.push(m);
+        if (s.answer === "throws") throw new Error("no");
+        return s.answer;
+      } } } };`,
+    );
+    make(
+      "fx-ears",
+      "2c0a3b52-52d5-4d8f-9a53-0a3f1a4c7d22",
+      "hooks:\n  - { name: mail.before.send }\n  - { name: mail.after.send }\n",
+      `const s = () => globalThis.haxMailService;
+      export default { hooks: {
+        "mail.before.send": async (ctx) => {
+          s().heard.push(["before", ctx.subject]);
+          const todo = s().before;
+          return todo === "veto" ? ctx.veto("no") : todo ? { ...ctx.subject, ...todo } : undefined;
+        },
+        "mail.after.send": async (ctx) => { s().heard.push(["after", ctx.subject]); },
+      } };`,
+    );
+    const was = process.env.HAXCMS_PLUGIN_DIRS;
+    process.env.HAXCMS_PLUGIN_DIRS = path.join(base, "dev");
+    pluginSystem.reset();
+    t.after(() => {
+      if (was === undefined) {
+        delete process.env.HAXCMS_PLUGIN_DIRS;
+      } else {
+        process.env.HAXCMS_PLUGIN_DIRS = was;
+      }
+      pluginSystem.reset();
+    });
+  }
+  const heard = (which) =>
+    service.heard.filter((one) => one[0] === which).map((one) => one[1]);
+  const note = (more = {}) => ({
+    plugin: "forms",
+    to: "ada@example.test",
+    subject: "Hi",
+    text: "Hello",
+    replyTo: "",
+    ...more,
+  });
+
+  test("an administrator picks the plugin that sends", async (t) => {
+    const sent = setup(t);
+    withPlugins(t);
+    await save(SETTINGS);
+    let { data } = (await call(mailRoutes.getMail, request())).body;
+    assert.equal(data.transport, "");
+    assert.deepEqual(data.transports, [
+      { id: "fx-service", title: "The fx-service" },
+    ]);
+    // only one that is offered, and only with a fresh sign-in check
+    for (const transport of ["fx-ears", "nobody", "../x", 7]) {
+      const no = await save({ ...SETTINGS, transport });
+      assert.equal(no.statusCode, 400);
+      assert.equal(no.body.data.field, "transport");
+    }
+    assert.equal((await save({ transport: "fx-service" }, "")).statusCode, 403);
+    // the server's fields are not looked at, and stay
+    const yes = await save({
+      ...SETTINGS,
+      transport: "fx-service",
+      host: "",
+      port: 0,
+      password: "",
+    });
+    assert.equal(yes.statusCode, 200, JSON.stringify(yes.body));
+    data = yes.body.data;
+    assert.deepEqual(
+      [data.transport, data.host, data.hasPassword, data.ready],
+      ["fx-service", SETTINGS.host, true, true],
+    );
+
+    // core's own message goes through it, and no hook hears of it
+    assert.equal((await call(mailRoutes.testMail, request())).statusCode, 200);
+    assert.equal(sent.length, 0);
+    const [got] = service.got;
+    assert.deepEqual(Object.keys(got).sort(), [
+      "from",
+      "headers",
+      "html",
+      "id",
+      "replyTo",
+      "subject",
+      "text",
+      "to",
+    ]);
+    assert.deepEqual(
+      [got.to, got.from, got.replyTo, got.headers],
+      [
+        "hax@example.test",
+        { name: "Our HAX", address: "hax@example.test" },
+        "",
+        { "Auto-Submitted": "auto-generated" },
+      ],
+    );
+    assert.ok(!JSON.stringify(got).includes(SECRET));
+    assert.deepEqual(service.heard, []);
+    service.answer = { error: "auth" };
+    const no = await call(mailRoutes.testMail, request());
+    assert.equal(no.statusCode, 502);
+    assert.equal(
+      no.body.data.message,
+      "The plugin that sends mail could not send it",
+    );
+
+    // with the plugin off nothing is sent, not even over the server saved before
+    delete process.env.HAXCMS_PLUGIN_DIRS;
+    pluginSystem.reset();
+    data = (await call(mailRoutes.getMail, request())).body.data;
+    assert.equal(data.ready, false);
+    assert.equal(
+      (await mail.send(HAXCMS, "test", "ada@example.test")).reason,
+      "off",
+    );
+    assert.equal(sent.length, 0);
+    // back to the server
+    const back = await save({ ...SETTINGS, transport: "", password: "" });
+    assert.equal(back.statusCode, 200);
+    assert.equal(back.body.data.ready, true);
+  });
+
+  test("a message that waits is handed over again with the same id", async (t) => {
+    setup(t);
+    withPlugins(t);
+    await save(SETTINGS);
+    await save({ ...SETTINGS, transport: "fx-service" });
+    service.before = { text: "Hi from the hook" };
+    for (const answer of ["throws", { error: "connect" }, null, { error: 1 }]) {
+      service.answer = answer;
+      mail.sendLater(HAXCMS, note());
+      await mail.whenSent();
+    }
+    assert.equal(service.got.length, 4);
+    assert.deepEqual(heard("after"), [], "it still waits");
+    service.answer = { ok: true };
+    await mail.sendQueued(HAXCMS);
+    assert.equal(service.got.length, 8);
+    const ids = service.got.map((m) => m.id);
+    assert.deepEqual(ids.slice(0, 4), ids.slice(4));
+    assert.equal(new Set(ids).size, 4);
+    assert.equal(heard("before").length, 4, "heard once, before the first try");
+    assert.equal(service.got[7].text, "Hi from the hook\n");
+    assert.deepEqual(
+      heard("after").map((one) => one.sent),
+      [true, true, true, true],
+    );
+    assert.equal(mail.hasQueued(HAXCMS), false);
+  });
+
+  test("plugins can change or stop a plugin's message, but not who gets it", async (t) => {
+    const sent = setup(t);
+    withPlugins(t);
+    await save(SETTINGS);
+    const send = async (before) => {
+      service.before = before;
+      sent.length = 0;
+      mail.sendLater(HAXCMS, note());
+      await mail.whenSent();
+      return sent;
+    };
+    await send({
+      subject: "New words",
+      to: "eve@example.test",
+      plugin: "other",
+      replyTo: "bo@example.test",
+    });
+    assert.deepEqual(
+      [sent[0].subject, sent[0].to.address, sent[0].replyTo],
+      ["New words", "ada@example.test", "bo@example.test"],
+    );
+    assert.ok(!JSON.stringify(service.heard).includes("ada@example.test"));
+    assert.deepEqual(heard("after")[0], {
+      plugin: "forms",
+      subject: "New words",
+      sent: true,
+      reason: "",
+    });
+    // what can't be sent changes nothing
+    for (const wrong of [
+      { subject: "a\nBcc: eve@example.test" },
+      { subject: " " },
+      { text: ["x"] },
+      { replyTo: "nobody" },
+      { text: "x".repeat(50001) },
+    ]) {
+      assert.equal((await send(wrong))[0].subject, "Hi");
+    }
+    service.heard = [];
+    assert.equal((await send("veto")).length, 0);
+    assert.deepEqual(
+      [heard("after")[0].sent, heard("after")[0].reason],
+      [false, "vetoed"],
+    );
+    assert.equal(mail.hasQueued(HAXCMS), false);
+  });
+});

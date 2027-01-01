@@ -41,6 +41,7 @@ const saveMail = forSignedIn(async function (req, res, user) {
       ? req.body.mailSettings
       : null,
     mail.readSettings(HAXCMS),
+    mail.transports().map((one) => one.id),
   );
   // said before the nonce is used up, so it can be corrected and sent again
   if (checked.field) {
