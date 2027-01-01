@@ -475,9 +475,11 @@ function activity(h, text) {
 /**
  * A site that lists a plugin missing or not running here (a site moved between a server and the browser, or a
  * plugin removed since): one warning per plugin in the log (spec/13 section 7a, spec/14), once per engine load.
- * Haxcms-php writes the same words (HAXCMSPluginSystem::siteListWarnings).
+ * Haxcms-php writes the same words (HAXCMSPluginSystem::siteListWarnings). A command has no server, so a plugin that
+ * needs one is never active there, and each static build would say so of a site that is fine.
  */
 function siteListWarnings(h, site, own) {
+  const command = target() === "cli";
   const name =
     (site.manifest &&
       site.manifest.metadata &&
@@ -495,7 +497,7 @@ function siteListWarnings(h, site, own) {
     } else if (Array.isArray(p.limited) && p.limited.length) {
       state = "limited";
     }
-    if (state) {
+    if (state && !(command && ["inactive", "limited"].includes(state))) {
       // a log entry, not an API message: it is never sent to a client
       const text = `site ${name} lists the plugin ${id}, which is ${state} here`;
       h.log.push({ level: "warn", plugin: "core", message: text });

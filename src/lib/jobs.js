@@ -26,6 +26,7 @@ const crypto = require("crypto");
 const EntityRegistry = require("./EntityRegistry.js");
 const ConfigStorage = require("./ConfigStorage.js");
 const { systemTransaction } = require("./siteWriteLock.js");
+const { matchApiMessage } = require("./apiMessageCodes.js");
 
 const LIMITS = Object.freeze({
   workingPerOwner: 2,
@@ -114,6 +115,12 @@ const iso = (ms) => new Date(ms).toISOString();
 const ms = (value) => (value ? Date.parse(value) : NaN);
 const isFinished = (record) => FINISHED.indexOf(record.state) !== -1;
 
+/** What a job's error is in every language: the shared code of its message. */
+function errorCodeOf(error) {
+  const found = typeof error === "string" ? matchApiMessage(error) : null;
+  return found ? { errorCode: found.code, errorParams: found.params } : {};
+}
+
 /** The job as a client sees it: no owner, input or heartbeat. */
 function view(id, record) {
   return {
@@ -125,6 +132,7 @@ function view(id, record) {
     progress: record.progress == null ? null : record.progress,
     result: record.result == null ? null : record.result,
     error: record.error == null ? null : record.error,
+    ...errorCodeOf(record.error),
     cancelRequested: record.cancelRequested === true,
     createdAt: record.createdAt,
     startedAt: record.startedAt == null ? null : record.startedAt,

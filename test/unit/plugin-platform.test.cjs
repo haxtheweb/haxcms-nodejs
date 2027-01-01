@@ -1833,6 +1833,36 @@ describe("the log reaches a log sink, from plugins and from core", () => {
     );
   });
 
+  test("a command says nothing of a plugin that only needs a server", (t) => {
+    const was = process.env.HAXCMS_TARGET;
+    t.after(() => {
+      if (was === undefined) {
+        delete process.env.HAXCMS_TARGET;
+      } else {
+        process.env.HAXCMS_TARGET = was;
+      }
+    });
+    const warnings = (target) => {
+      process.env.HAXCMS_TARGET = target;
+      const h = {
+        log: [],
+        get: (id) =>
+          ({
+            comments: { status: "inactive" },
+            part: { status: "active", limited: [{ key: "x" }] },
+          })[id],
+      };
+      pluginSystem.siteListWarnings(h, { name: "s" }, [
+        "comments",
+        "part",
+        "gone",
+      ]);
+      return h.log.map((e) => e.message.replace(/.*plugin /, ""));
+    };
+    assert.deepEqual(warnings("cli"), ["gone, which is not installed here"]);
+    assert.equal(warnings("server").length, 3);
+  });
+
   test("core's entries name files inside the HAXcms root, never by absolute path", () => {
     const coreLog = require("../../src/lib/coreLog.js");
     const { HAXCMS } = require("../../src/lib/HAXCMS.js");

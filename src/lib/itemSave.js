@@ -100,7 +100,7 @@ function problemWith(name, kind, value) {
     return "A page title is required";
   }
   if (kind === "slug" && (value ?? "").trim() === "") {
-    return "slug can't be blank";
+    return "The address can't be blank";
   }
   if (
     kind === "image" &&
@@ -135,7 +135,7 @@ function checkParent(items, page, parent) {
   if (!byId.has(parent)) {
     throw new ItemSaveError(
       400,
-      "parent must be a page in this site",
+      "The parent page must be a page in this site",
       "parent",
     );
   }
@@ -190,7 +190,7 @@ function planMove(items, page, changes) {
   const move = { operation: "setParent", parent };
   if (hasOwn(changes, "order")) {
     if (!Number.isInteger(changes.order) || changes.order < 0) {
-      refuse("order must be a whole number, 0 or more", "order");
+      refuse("The position must be a whole number, 0 or more", "order");
     }
     move.order = changes.order;
     if (!moved) {
@@ -261,7 +261,7 @@ function planItemSave(items, page, changes, cleanSlug) {
     if (kind === "slug") {
       const slug = cleanSlug(value);
       if (slug === "") {
-        throw new ItemSaveError(400, "slug can't be blank", name);
+        throw new ItemSaveError(400, "The address can't be blank", name);
       }
       checkSlug(items, page, slug);
     }

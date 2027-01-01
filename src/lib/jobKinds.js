@@ -91,7 +91,7 @@ jobs.registerKind("site-export", {
     await ctx.step("collect");
     const format = String((input && input.format) || "");
     if (EXPORT_FORMATS.indexOf(format) === -1) {
-      throw new jobs.JobError("This export format is not supported.");
+      throw new jobs.JobError(`Unsupported export format "${format}"`);
     }
     const siteName = String((input && input.siteName) || "");
     const site = siteName ? await HAXCMS.loadSite(siteName) : null;
