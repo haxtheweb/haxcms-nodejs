@@ -1,9 +1,8 @@
 "use strict";
 
 // Reading and editing a site over real HTTP, in each way haxcms-nodejs is
-// deployed: the one site of a server (haxtheweb/issues#2910), one of many, and
-// one tenant's in HAXiam, each at a web root, in a folder or on a vanity
-// domain. What someone saves shows where visitors are, stays in that site, and
+// deployed: the one site of a server (haxtheweb/issues#2910) and one of many,
+// each at a web root, in a folder or on a vanity domain. What someone saves shows where visitors are, stays in that site, and
 // is all there in the site's static copy, which has no server behind it.
 // haxcms-php has the same in tests/Unit/EditingDeploymentTest.php.
 
@@ -108,13 +107,14 @@ const LAYOUTS = {
   "many sites": { kind: "many" },
   "many sites, on a vanity domain": { kind: "many", at: "/" },
   "many sites, in a folder of a website": { kind: "many", at: "/courses/a/" },
-  HAXiam: { kind: "HAXiam" },
-  "HAXiam, on a vanity domain": { kind: "HAXiam", at: "/" },
 };
+// HAXiam runs on haxcms-php only. A config.json that says it here is a
+// mistake, and then nobody saves
+const HAXIAM = { kind: "HAXiam" };
 
 /** Start a HAXcms of this layout; `site` is the folder, `url` where it is. */
 async function deploy(t, name) {
-  const { kind, at } = LAYOUTS[name];
+  const { kind, at } = LAYOUTS[name] || HAXIAM;
   const base = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "haxcms-editing-")),
   );
@@ -141,7 +141,6 @@ async function deploy(t, name) {
       path.join(config, "config.json"),
       JSON.stringify(kind === "HAXiam" ? { iam: true } : {}),
     );
-    // every tenant of a HAXiam has the same keys
     for (const key of ["SALT.txt", ".pk", ".rpk"]) {
       fs.writeFileSync(path.join(config, key), key + "-of-this-install");
     }
@@ -341,25 +340,6 @@ for (const name of Object.keys(LAYOUTS)) {
       assert.notEqual(there["x-haxcms-site-token"], mine);
       tries["a token for another site"] = there;
     }
-    if (at.kind === "HAXiam") {
-      // signed in, in a space with the same keys, but it is not their space
-      const space = path.join(at.base, "users/other");
-      at.install(space);
-      writeSite(path.join(space, "_sites/demo"));
-      const { port } = await run(t, space, at.envFor(space, "other"), [
-        "serve",
-      ]);
-      const origin = `http://127.0.0.1:${port}/`;
-      const other = await signIn(origin, origin + "_sites/demo/", "other");
-      tries["another tenant"] = other;
-      const own = await ask(
-        origin + "_sites/demo/x/api/v1/content/item-child",
-        "PATCH",
-        other,
-        edit("theirs"),
-      );
-      assert.equal(own.status, 200, own.text);
-    }
     for (const [who, headers] of Object.entries(tries)) {
       const answer = await ask(
         at.url + "x/api/v1/content/item-child",
@@ -413,3 +393,22 @@ for (const name of Object.keys(LAYOUTS)) {
     assert.equal(fs.existsSync(path.join(at.site, "second")), false);
   });
 }
+
+test("set to HAXiam, which only haxcms-php runs: every save is refused", async (t) => {
+  const at = await deploy(t, "HAXiam");
+  const before = fs.readFileSync(at.site + "/site.json", "utf8");
+  const me = await signIn(at.origin, at.direct, at.user);
+  for (const [method, route, body] of [
+    ["PATCH", "content/item-child", edit("not here")],
+    ["POST", "items", { node: { title: "Third", location: "third" } }],
+    ["PATCH", "site/settings", { settings: { title: "Renamed" } }],
+  ]) {
+    const answer = await ask(at.url + "x/api/v1/" + route, method, me, body);
+    assert.equal(answer.status, 403, `${route}: ${answer.text}`);
+  }
+  assert.equal(fs.readFileSync(at.site + "/site.json", "utf8"), before);
+  assert.equal(
+    fs.readFileSync(at.site + "/pages/child/index.html", "utf8"),
+    "<p>body of child</p>",
+  );
+});
