@@ -9,6 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
 const lineage = require("./lineage.js");
+const { singleSiteFolder } = require("./singleSite.js");
 
 // the site it was remixed from (haxtheweb/issues#2743), for the Workbench's
 // site card: the last lineage entry's title, source, author and license.
@@ -34,7 +35,15 @@ function remixedFrom(site, siteFolder) {
 
 function readSiteRecord(haxcms, folderName) {
   const sitesRoot = path.join(haxcms.HAXCMS_ROOT, haxcms.sitesDirectory);
-  const siteFolder = path.join(sitesRoot, folderName);
+  return readRecordIn(
+    haxcms,
+    folderName,
+    path.join(sitesRoot, folderName),
+    `${haxcms.basePath}${haxcms.sitesDirectory}/${folderName}/`,
+  );
+}
+
+function readRecordIn(haxcms, folderName, siteFolder, address) {
   let stat;
   try {
     stat = fs.statSync(siteFolder);
@@ -61,8 +70,8 @@ function readSiteRecord(haxcms, folderName) {
   ) {
     return null;
   }
-  site.location = `${haxcms.basePath}${haxcms.sitesDirectory}/${folderName}/`;
-  site.slug = `${haxcms.basePath}${haxcms.sitesDirectory}/${folderName}/`;
+  site.location = address;
+  site.slug = address;
   site.metadata.pageCount = site.items.length;
   const pageCheck = pageCheckStatus.summarize(
     pageCheckStatus.readRecord(haxcms.configDirectory, site.id),
@@ -87,6 +96,17 @@ function readSiteRecord(haxcms, folderName) {
 }
 
 function listSiteRecords(haxcms) {
+  // a server of one site: that site, where this server is
+  const oneSite = singleSiteFolder(haxcms);
+  if (oneSite !== "") {
+    const only = readRecordIn(
+      haxcms,
+      path.basename(oneSite),
+      oneSite,
+      haxcms.basePath,
+    );
+    return only ? [only] : [];
+  }
   const sitesRoot = path.join(haxcms.HAXCMS_ROOT, haxcms.sitesDirectory);
   if (!fs.existsSync(sitesRoot)) {
     fs.mkdirSync(sitesRoot);

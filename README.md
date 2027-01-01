@@ -74,6 +74,16 @@ To run them from cron instead, set `"scheduler": { "automatic": false }` in `con
 
 **System Settings, Scheduled jobs** lists every job, how it last went and when it is next due, and runs one when you ask. The script does the listing with `--list`.
 
+### One site at the web root
+
+Started in a site's own folder (the one with `site.json`), HAXcms serves that
+site at `/`, with its editor and the whole site API. There is no list of sites:
+**System Settings** in your user menu opens `/system/workbench/`, for email,
+plugins and scheduled jobs. Turn on the login link (**Site Settings, SEO**) to
+sign in from any page. Settings and passwords are kept outside the site, in a
+`_config` folder next to it or in your home folder. haxcms-php does the same
+when **One site** is chosen in its installer.
+
 ### Embedding (`HAXCMS_EMBEDDED`)
 
 - `HAXCMS_EMBEDDED=1` is for hosting haxcms-nodejs inside another runtime, such

@@ -759,3 +759,72 @@ test("a plugin's files are served while it is on and gone once it is off", async
   assert.equal((await request("GET", baseUrl + "/day.ics", {})).status, 404);
   assert.equal(fs.existsSync(path.join(runtimeRoot, "day.ics")), false);
 });
+
+// haxtheweb/issues#2910: a site at the root has no list of sites in front of
+// it, so the system's own screens have a page of their own, and there is
+// never a second site. haxcms-php answers the same (SingleSiteTest).
+const loginAndTokens = async (baseUrl) => {
+  const login = await axios.post(baseUrl + "/system/api/v1/session/login", {
+    username: TEST_USER_NAME,
+    password: TEST_USER_PASSWORD,
+  });
+  const headers = { authorization: "Bearer " + login.data.jwt };
+  const script = await request(
+    "GET",
+    baseUrl + "/system/api/v1/session/connection-settings",
+    { headers: Object.assign({ referer: baseUrl + "/about" }, headers) },
+  );
+  const settings = JSON.parse(
+    /window\.appSettings =(\{.*\});/.exec(script.bodyText)[1],
+  );
+  headers["X-HAXCMS-User-Token"] = settings.userToken;
+  return { headers, settings };
+};
+
+test("one site: the editor is sent to the system's screens", async () => {
+  const baseUrl = await baseUrlPromise;
+  const { settings } = await loginAndTokens(baseUrl);
+  assert.equal(settings.singleSite, true);
+  assert.equal(settings.backLink, "/system/workbench/?admin=admin");
+  assert.equal(settings.siteApiBasePath, "/x/api");
+  assert.equal(settings.siteRename, undefined);
+  for (const address of [
+    "/system/workbench/",
+    "/system/workbench?admin=admin",
+  ]) {
+    const page = await request("GET", baseUrl + address);
+    assert.equal(page.status, 200, address);
+    assert.match(page.bodyText, /<app-hax single-site="\/" base-path="\/"/);
+    assert.match(
+      page.headers["content-security-policy"],
+      /frame-ancestors 'self'/,
+    );
+    assert.match(page.headers["content-type"], /text\/html/);
+  }
+  const site = await request("GET", baseUrl + "/about");
+  assert.equal(site.bodyText.indexOf("single-site="), -1);
+});
+
+test("one site: the list is that site, and no second one is made", async () => {
+  const baseUrl = await baseUrlPromise;
+  const { headers } = await loginAndTokens(baseUrl);
+  const api = baseUrl + "/system/api/v1/";
+  const list = await axios.get(api + "sites", { headers });
+  assert.deepEqual(
+    list.data.data.items.map((site) => [site.id, site.location, site.slug]),
+    [["single-site", "/", "/"]],
+  );
+  const refused = {
+    sites: { site: { name: "second" } },
+    "sites/runtime/clone": { site: { name: "runtime" } },
+  };
+  for (const route of Object.keys(refused)) {
+    const answer = await axios.post(api + route, refused[route], {
+      headers,
+      validateStatus: () => true,
+    });
+    assert.equal(answer.status, 409, route);
+    assert.match(answer.data.data.message, /holds one site/);
+  }
+  assert.equal(fs.existsSync(path.join(runtimeRoot, "_sites")), false);
+});

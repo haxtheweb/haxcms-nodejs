@@ -1,4 +1,5 @@
 const { HAXCMS, sanitizeGitCommitMessage } = require("../../../lib/HAXCMS.js");
+const { refuseSecondSite } = require("../../../lib/singleSite.js");
 const GitPlus = require("../../../lib/GitPlus.js");
 const { formatCommitMessage } = require("../../../lib/commitContext.js");
 const JSONOutlineSchemaItem = require("../../../lib/JSONOutlineSchemaItem.js");
@@ -641,6 +642,9 @@ function hasValidCreateSiteUserToken(_req) {
  */
 async function createSite(req, res) {
   if (hasValidCreateSiteRequestToken(req) && hasValidCreateSiteUserToken(req)) {
+    if (refuseSecondSite(HAXCMS, res)) {
+      return;
+    }
     // the site to make is an object, and build, when sent, is one too: any
     // other shape is answered 400 before anything is made (same in
     // haxcms-php createSite)

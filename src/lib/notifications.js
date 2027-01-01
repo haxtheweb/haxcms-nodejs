@@ -36,6 +36,7 @@
 const fs = require("fs");
 const path = require("path");
 const pageCheckStatus = require("./pageCheckStatus.js");
+const { singleSiteFolder } = require("./singleSite.js");
 const insightsStore = require("./insightsStore.js");
 const linkRecord = require("./linkRecord.js");
 const pluginSystem = require("./plugins/pluginSystem.js");
@@ -604,8 +605,22 @@ function tipOfTheDay(items, now = new Date()) {
   return items[h % items.length];
 }
 
-/** your sites, by folder name: [{ name, site }], site being its site.json */
+/**
+ * your sites, by folder name: [{ name, site, address }], site being its
+ * site.json and address where it is on this server
+ */
 function readSites(HAXCMS) {
+  const oneSite = singleSiteFolder(HAXCMS);
+  if (oneSite !== "") {
+    try {
+      const site = JSON.parse(fs.readFileSync(path.join(oneSite, "site.json")));
+      return site && typeof site === "object" && site.id
+        ? [{ name: path.basename(oneSite), site, address: HAXCMS.basePath }]
+        : [];
+    } catch {
+      return [];
+    }
+  }
   const dir = path.join(HAXCMS.HAXCMS_ROOT, HAXCMS.sitesDirectory);
   if (!fs.existsSync(dir)) {
     return [];
@@ -622,7 +637,11 @@ function readSites(HAXCMS) {
       continue;
     }
     if (site && typeof site === "object" && site.id) {
-      sites.push({ name, site });
+      sites.push({
+        name,
+        site,
+        address: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/`,
+      });
     }
   }
   return sites;
@@ -632,7 +651,7 @@ function readSites(HAXCMS) {
 function pageCheckSource(ctx) {
   const HAXCMS = ctx.HAXCMS;
   const items = [];
-  for (const { name, site } of readSites(HAXCMS)) {
+  for (const { name, site, address } of readSites(HAXCMS)) {
     const summary = pageCheckStatus.summarize(
       pageCheckStatus.readRecord(HAXCMS.configDirectory, site.id),
       site.items,
@@ -660,7 +679,7 @@ function pageCheckSource(ctx) {
       dismiss: "snooze",
       action: {
         type: "link",
-        href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/`,
+        href: address,
       },
     });
   }
@@ -676,7 +695,7 @@ function stalePagesSource(ctx) {
   const HAXCMS = ctx.HAXCMS;
   const when = ctx.now instanceof Date ? ctx.now.getTime() : Date.now();
   const items = [];
-  for (const { name, site } of readSites(HAXCMS)) {
+  for (const { name, site, address } of readSites(HAXCMS)) {
     const { settings } = insightsStore.readRecord(
       HAXCMS.configDirectory,
       site.id,
@@ -707,7 +726,7 @@ function stalePagesSource(ctx) {
       dismiss: "snooze",
       action: {
         type: "link",
-        href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/?admin=reports-freshness`,
+        href: `${address}?admin=reports-freshness`,
       },
     });
   }
@@ -722,7 +741,7 @@ function stalePagesSource(ctx) {
 function brokenLinksSource(ctx) {
   const HAXCMS = ctx.HAXCMS;
   const items = [];
-  for (const { name, site } of readSites(HAXCMS)) {
+  for (const { name, site, address } of readSites(HAXCMS)) {
     const { settings } = insightsStore.readRecord(
       HAXCMS.configDirectory,
       site.id,
@@ -755,7 +774,7 @@ function brokenLinksSource(ctx) {
       dismiss: "snooze",
       action: {
         type: "link",
-        href: `${HAXCMS.basePath}${HAXCMS.sitesDirectory}/${name}/?admin=reports-links`,
+        href: `${address}?admin=reports-links`,
       },
     });
   }
