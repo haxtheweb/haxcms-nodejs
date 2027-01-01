@@ -693,6 +693,32 @@ describe("saveSeoSettings", () => {
     );
   });
 
+  // "Show a login link" is opt in (haxtheweb/issues#2345). Parity:
+  // haxcms-php OperationsAppearanceSeoSettingsTest.php
+  test("the login link turns on and off, and is left alone when not sent", async (t) => {
+    const site = makeFakeSite();
+    mockSiteAuth(t, site);
+    const save = async (form) => {
+      await saveSeoSettings(
+        siteReq(Object.assign({ site: { name: "demo" } }, form)),
+        stubRes(),
+      );
+      return site.manifest.metadata.site?.settings?.loginLink;
+    };
+    assert.equal(await save({ seo: { gaID: "" } }), undefined);
+    assert.equal(await save({ seo: { loginLink: true } }), true);
+    assert.equal(await save({ seo: { gaID: "" } }), true);
+    assert.equal(
+      await save({
+        manifest: {
+          seo: { "manifest.metadata.site.settings.loginLink": "false" },
+        },
+      }),
+      false,
+    );
+    assert.equal(await save({ seo: { loginLink: "maybe" } }), false);
+  });
+
   test("a valid author+seo payload writes every field and saves", async (t) => {
     const site = makeFakeSite();
     mockSiteAuth(t, site);

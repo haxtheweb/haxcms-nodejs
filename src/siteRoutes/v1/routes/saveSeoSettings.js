@@ -43,6 +43,7 @@ const SEO_FORM_SEO = {
   lang: ["lang", "manifest.metadata.site.settings.lang"],
   gaID: ["gaID", "manifest.metadata.site.settings.gaID"],
   private: ["private", "manifest.metadata.site.settings.private"],
+  loginLink: ["loginLink", "manifest.metadata.site.settings.loginLink"],
   canonical: ["canonical", "manifest.metadata.site.settings.canonical"],
   pathauto: ["pathauto", "manifest.metadata.site.settings.pathauto"],
   publishPagesOn: [
