@@ -59,6 +59,17 @@ test("index.php always tells the front end a site API is there", () => {
   assert.equal((php.match(/globalThis\.HAXCMSSiteApi=true;/g) || []).length, 1);
 });
 
+// this folder is the master of haxcms-php's copy: a release copies it over, so
+// what is only changed there is lost
+test("index.php says where people sign in, when that is somewhere else", () => {
+  const source = fs.readFileSync(path.join(SITE, "index.php"), "utf8");
+  assert.match(source, /getSiteSignInUrl\(basename\(__DIR__\)\)/);
+  assert.match(
+    source,
+    /globalThis\.HAXCMSSignIn=' \. json_encode\(\$haxSignIn, JSON_HEX_TAG/,
+  );
+});
+
 test("the static copies never claim a site API", () => {
   for (const file of ["index.html", "ghpages.html"]) {
     const html = fs.readFileSync(path.join(SITE, file), "utf8");
