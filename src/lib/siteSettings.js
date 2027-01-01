@@ -146,6 +146,14 @@ const FIELDS = {
     rule: "flag",
     form: "seoManifest",
   },
+  // absent means off: a visitor sees a "Log in" link only where the site's
+  // owner asked for one (haxtheweb/issues#2345)
+  loginLink: {
+    at: SETTINGS,
+    key: "loginLink",
+    rule: "flag",
+    form: "seoManifest",
+  },
   // absent means on (siteRedirects.js)
   recordRedirects: {
     at: SETTINGS,
