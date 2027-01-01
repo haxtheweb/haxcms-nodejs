@@ -5996,7 +5996,8 @@ class HAXCMSClass {
       JSON.stringify(this.user, null, 2),
     );
     if (given) {
-      console.error(`HAXcms: set up, with the account ${seededName}.`);
+      // Security (SEC-INSTALL): says nothing of what the environment held
+      console.error("HAXcms: set up, with the account it was given.");
     } else if (!this.isCLI()) {
       this.announceSeededCredentials(this.user.name, seededPassword);
     }

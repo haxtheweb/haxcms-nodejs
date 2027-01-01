@@ -62,7 +62,7 @@ describe("the account given for the first start", () => {
       good: true,
       suggested: "jo@example.test",
     });
-    assert.match(first.said, /set up, with the account jo\./);
+    assert.match(first.said, /set up, with the account it was given/);
     const user = fs.readJsonSync(path.join(dir, "_config", ".user"));
     assert.match(user.password, /^scrypt\$/);
     assert.equal(
