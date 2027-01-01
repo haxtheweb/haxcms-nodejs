@@ -13,8 +13,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
 
-let away = Number(process.env.HAX_TEST_LATER || 0);
 const realNow = Date.now;
+// The clock starts at the next full hour. The plugin's jobs are hourly, so a
+// test started at 12:58 would otherwise cross into 13:00 and see them run twice.
+const HOUR = 3600000;
+let away = HOUR - (realNow() % HOUR) + Number(process.env.HAX_TEST_LATER || 0);
 Date.now = () => realNow() + away;
 
 // the timers the server starts, so the test can turn them
