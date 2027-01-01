@@ -305,10 +305,11 @@ describe("site export as a job", () => {
       )
     ).job;
     jobs.runLater(store, [a.id]);
-    assert.equal(
-      (await settle(a.id, "ada")).error,
-      "This export format is not supported.",
-    );
+    // with the code and params every language's text is found by
+    const unknown = await settle(a.id, "ada");
+    assert.equal(unknown.error, 'Unsupported export format "rtf"');
+    assert.equal(unknown.errorCode, "EXPORT_FORMAT_UNSUPPORTED");
+    assert.deepEqual(unknown.errorParams, { format: "rtf" });
     const b = (
       await store.start(
         "site-export",

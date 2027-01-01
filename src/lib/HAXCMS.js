@@ -7354,8 +7354,21 @@ class HAXCMSClass {
     }
     const tenantUser = this.getIAMTenantUserName(req);
     const pathUser = this.getRequestPathUserName(req);
-    // If both are present they must agree.
-    if (tenantUser && pathUser && tenantUser !== pathUser) {
+    // If both are present they must agree. In a space served on its own
+    // (HAXCMS_ROOT is users/<name>) a site's address starts with the sites
+    // folder, which names no one: the space's own name is what counts.
+    const ownSpace = /\/users\/[^/]+/.test(
+      String(this.HAXCMS_ROOT || "").replace(/\\/g, "/"),
+    );
+    const sitesFolder =
+      pathUser === "sites" ||
+      pathUser === this.generateMachineName(String(this.sitesDirectory || ""));
+    if (
+      tenantUser &&
+      pathUser &&
+      tenantUser !== pathUser &&
+      !(ownSpace && sitesFolder)
+    ) {
       return deny;
     }
     const rawAuthenticated = this.getRequestAuthenticatedUserName(req);

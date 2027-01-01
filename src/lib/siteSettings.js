@@ -280,7 +280,7 @@ function checked(site, name, input) {
       const code = normalizeLicenseValue(stripTags(text));
       return code
         ? { value: code }
-        : refuse("license must be a license on the list");
+        : refuse("The license must be one on the list");
     }
     case "email": {
       const email = stripTags(text).trim().replace(/ *@ */, "@");
@@ -291,7 +291,7 @@ function checked(site, name, input) {
         return { keep: true };
       }
       if (email.length > 254 || !EMAIL.test(email)) {
-        refuse(`${name} must be an email address`);
+        refuse("That is not an email address");
       }
       return { value: email };
     }
@@ -307,7 +307,7 @@ function checked(site, name, input) {
       );
       if (FIELDS[name].rule === "logo") {
         if (!address || isUnsafeRelativePath(address)) {
-          refuse("logo must be a file in the site or a web address");
+          refuse("The logo must be a file in this site or a web address");
         }
       } else if (!address) {
         refuse(
@@ -322,7 +322,7 @@ function checked(site, name, input) {
       // also written to the CNAME file, so only URL characters are kept
       const domain = sanitizeURLValue(sanitizeURLChars(text), "");
       return text !== "" && domain === ""
-        ? refuse("domain must be a web address")
+        ? refuse("The domain must be a web address")
         : answer(domain);
     }
     case "page": {
@@ -334,7 +334,7 @@ function checked(site, name, input) {
         : [];
       return items.some((item) => item && item.id === text)
         ? { value: text }
-        : refuse("homePageId must be a page in this site");
+        : refuse("The home page must be a page in this site");
     }
     case "flag": {
       const flag = asFlag(input);

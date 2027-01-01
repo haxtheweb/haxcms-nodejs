@@ -392,3 +392,52 @@ test("401/403/405 messages passed to status helpers all have a code", () => {
     "auth-status messages without a code:\n" + missing.join("\n"),
   );
 });
+
+test("what a page, a setting or a job is refused for has a code, in the old and the new words", () => {
+  for (const [message, code, params] of [
+    ["Another page already has this address", "PAGE_ADDRESS_TAKEN"],
+    [
+      "A page can't be placed under itself or a page below it",
+      "PAGE_UNDER_ITSELF",
+    ],
+    ["The parent page must be a page in this site", "PAGE_PARENT_INVALID"],
+    ["parent must be a page in this site", "PAGE_PARENT_INVALID"],
+    ["The address can't be blank", "PAGE_ADDRESS_REQUIRED"],
+    ["slug can't be blank", "PAGE_ADDRESS_REQUIRED"],
+    ["The position must be a whole number, 0 or more", "PAGE_POSITION_INVALID"],
+    [
+      "hideInMenu must be true or false",
+      "VALUE_NOT_FLAG",
+      { name: "hideInMenu" },
+    ],
+    ["tags must be text or a list of text", "VALUE_NOT_TEXT", { name: "tags" }],
+    ["The home page must be a page in this site", "HOME_PAGE_INVALID"],
+    ["homePageId must be a page in this site", "HOME_PAGE_INVALID"],
+    ["The license must be one on the list", "LICENSE_INVALID"],
+    ["The logo must be a file in this site or a web address", "LOGO_INVALID"],
+    ["The domain must be a web address", "DOMAIN_INVALID"],
+    ["That is not an email address", "EMAIL_INVALID"],
+    [
+      "This site credits work it was remixed from, so attribution stays on",
+      "ATTRIBUTION_REQUIRED",
+    ],
+    ["This HAXcms holds one site, and it already has it.", "ONE_SITE_ONLY"],
+    ["This site could not be found.", "SITE_NOT_FOUND"],
+    ["The export came back empty.", "EXPORT_FAILED"],
+    [
+      'Unsupported export format "odt"',
+      "EXPORT_FORMAT_UNSUPPORTED",
+      { format: "odt" },
+    ],
+  ]) {
+    const found = matchApiMessage(message);
+    assert.ok(found, message);
+    assert.equal(found.code, code, message);
+    assert.deepEqual(found.params, params || {}, message);
+  }
+  // a Kit's choice keeps its own code
+  assert.equal(
+    matchApiMessage('Choice "x" must be true or false').code,
+    "KIT_CHOICE_INVALID",
+  );
+});
