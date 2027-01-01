@@ -70,12 +70,13 @@ function hashCode(haxcms, user, email, code) {
 
 /**
  * HAXcms on Node.js has no installer to ask for an address in: whoever starts
- * it can give one beside HAXCMS_RUNTIME_USERNAME.
+ * it can give one beside HAXCMS_RUNTIME_USERNAME or HAXCMS_INSTALL_USERNAME.
  */
 function fromEnvironment() {
   const given = [
     globalThis.HAXCMS_RUNTIME_EMAIL,
     process.env.HAXCMS_RUNTIME_EMAIL,
+    process.env.HAXCMS_INSTALL_EMAIL,
   ].map((value) => (typeof value === "string" ? value.trim() : ""));
   return given.find(mail.isEmail) || "";
 }

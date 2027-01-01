@@ -103,9 +103,16 @@ mode `0600`, and the log shows only that file's path. The password is also
 echoed to the terminal when stderr is an interactive TTY, but never to piped
 or captured logs (Docker, systemd, CI). Log in, change the password, then
 delete `.initial-admin-password`. When `HAXCMS_RUNTIME_USERNAME` /
-`HAXCMS_RUNTIME_PASSWORD` are supplied (see below) those credentials are used
-instead: no admin is created, and no `.user` or password file is written. A
+`HAXCMS_RUNTIME_PASSWORD` are supplied those credentials are used
+instead, on every start, and can't be changed in HAXcms: no admin is created, and no `.user` or password file is written. A
 later start without them creates the admin then.
+
+To choose the account yourself and still be able to change its password, set
+`HAXCMS_INSTALL_PASSWORD` (at least 12 characters), or
+`HAXCMS_INSTALL_PASSWORD_FILE` for a file that holds it, with
+`HAXCMS_INSTALL_USERNAME` (`admin` unless given) and `HAXCMS_INSTALL_EMAIL`
+if you like. They are read once, while there is no account yet. A password that
+won't do stops the server with the reason.
 
 ### Ubuntu server
 
@@ -145,12 +152,12 @@ container re-creation, e.g.
 docker run -p 3000:3000 \
   -v haxcms-sites:/app/_sites -v haxcms-archived:/app/_archived \
   -v haxcms-config:/home/node/.haxcmsconfig \
-  -e HAXCMS_RUNTIME_USERNAME=admin -e HAXCMS_RUNTIME_PASSWORD='<strong secret>' \
-  -e HAXCMS_RUNTIME_EMAIL=you@example.com \
+  -e HAXCMS_INSTALL_USERNAME=admin -e HAXCMS_INSTALL_PASSWORD='<strong secret>' \
+  -e HAXCMS_INSTALL_EMAIL=you@example.com \
   haxcms-nodejs
 ```
 
-Without runtime credentials, read the seeded password with
+Without an account of your own, read the seeded password with
 `docker exec <container> cat /home/node/.haxcmsconfig/.initial-admin-password`.
 
 ### Production settings

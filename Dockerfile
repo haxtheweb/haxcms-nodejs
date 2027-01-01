@@ -76,9 +76,11 @@ VOLUME /home/node/.haxcmsconfig
 
 # Admin credentials. Either:
 #   - supply them at runtime (recommended; never bake them into the image):
-#       docker run -e HAXCMS_RUNTIME_USERNAME=admin \
-#                  -e HAXCMS_RUNTIME_PASSWORD='<strong secret>' ...
-#     (these override the stored .user for this process; see README), or
+#       docker run -e HAXCMS_INSTALL_USERNAME=admin \
+#                  -e HAXCMS_INSTALL_PASSWORD='<strong secret>' ...
+#     (read once, on the first start; the password can be changed in HAXcms.
+#     HAXCMS_RUNTIME_USERNAME / _PASSWORD override the account on every start
+#     instead; see README), or
 #   - let the first start seed an `admin` user with a random password. The
 #     password is NOT printed to the (non-TTY) container log; read it with
 #       docker exec <container> cat /home/node/.haxcmsconfig/.initial-admin-password
