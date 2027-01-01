@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { refuseSecondSite } = require("../../../lib/singleSite.js");
 const { moveFolder } = require("../../../lib/moveFolder.js");
 const { resolveContainedPath } = require("../../../lib/pathConfinement.js");
 const pageCheckStatus = require("../../../lib/pageCheckStatus.js");
@@ -191,6 +192,9 @@ async function restoreArchivedSite(req, res) {
   const found = await archivedFromRequest(req);
   if (!found) {
     return notFound(res);
+  }
+  if (refuseSecondSite(HAXCMS, res)) {
+    return;
   }
   const { archivedName, source, manifest } = found;
   let name = folderName(

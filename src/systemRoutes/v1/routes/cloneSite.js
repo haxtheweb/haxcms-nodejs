@@ -1,4 +1,5 @@
 const { HAXCMS } = require("../../../lib/HAXCMS.js");
+const { refuseSecondSite } = require("../../../lib/singleSite.js");
 // DRAFT plugin platform: site.before.duplicate / site.after.duplicate (spec/06)
 const pluginSystem = require("../../../lib/plugins/pluginSystem.js");
 const {
@@ -87,6 +88,9 @@ function replaceWithKnownPrefix(value, sourcePrefixes = [], targetPrefix = "") {
  * )
  */
 async function cloneSite(req, res) {
+  if (refuseSecondSite(HAXCMS, res)) {
+    return;
+  }
   let site = await HAXCMS.loadSite(req.body["site"]["name"]);
   const originalSiteName = site.manifest.metadata.site.name;
 

@@ -106,6 +106,7 @@ const {
 const {
   buildConnectionSettings,
 } = require("./systemRoutes/v1/routes/connectionSettings.js");
+const { isWorkbenchPath, stampSingleSite } = require("./lib/singleSite.js");
 const { isDashboardRoutePath } = require("./lib/dashboardRoutes.js");
 const { isInternalRoute } = require("./lib/internalRoutes.js");
 const { legacySlugMatches } = require("./lib/slugRules.js");
@@ -1138,6 +1139,11 @@ async function buildDashboardConnectionSettings(req) {
   return settings;
 }
 
+// the path a request asked for, from the web root
+function requestAddressPath(req) {
+  return getRequestPathWithoutQuery(req.originalUrl || req.url || "/");
+}
+
 // The dashboard page for a request: the base path it is served from, every
 // module app-hax loads before its first paint (lib/dashboardIndex.js) and its
 // connection settings. Returns the page and whether it carries tokens.
@@ -1152,6 +1158,9 @@ async function buildDashboardIndexHtml(req, absoluteFilePath) {
       "./",
     ),
   );
+  if (isWorkbenchPath(HAXCMS, requestAddressPath(req))) {
+    indexFile = stampSingleSite(indexFile, HAXCMS);
+  }
   let sensitive = false;
   try {
     const settings = await buildDashboardConnectionSettings(req);
@@ -1748,6 +1757,24 @@ const appReady = systemStructureContext().then((site) => {
         },
       );
     }
+    // the system's own screens, which a site at the root has no list of
+    // sites to reach them from (lib/singleSite.js)
+    app.use(requestRateLimiter, (req, res, next) => {
+      if (
+        (req.method !== "GET" && req.method !== "HEAD") ||
+        !isWorkbenchPath(HAXCMS, requestAddressPath(req))
+      ) {
+        next();
+        return;
+      }
+      limitDashboardFraming(res);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      sendDashboardIndex(
+        req,
+        res,
+        path.join(__dirname, "public", "index.html"),
+      ).catch(next);
+    });
     const serveSingleSite = asyncMiddleware(async (req, res, next) => {
       setApiCorsHeaders(req, res);
       res.setHeader("Content-Type", "application/json");

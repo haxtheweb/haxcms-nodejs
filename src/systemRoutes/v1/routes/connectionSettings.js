@@ -1,4 +1,8 @@
 const { HAXCMS, systemStructureContext } = require("../../../lib/HAXCMS.js");
+const {
+  isSingleSiteServer,
+  workbenchPath,
+} = require("../../../lib/singleSite.js");
 const fs = require("fs");
 const path = require("path");
 const url = require("url");
@@ -343,6 +347,12 @@ async function buildConnectionSettings(req, referer) {
       headers: appStoreHeaders,
     },
   });
+  // one site at the web root: the editor's user menu links to the system's
+  // screens instead of a list of sites. Same as haxcms-php.
+  if (isSingleSiteServer(HAXCMS)) {
+    returnDataObj.singleSite = true;
+    returnDataObj.backLink = workbenchPath(HAXCMS) + "?admin=admin";
+  }
   // haxtheweb/issues#3508: a host whose user scope is one folder for every
   // user (HAXiam, until haxtheweb/issues#2479) refuses entity scope=user;
   // saying so here lets the editor skip that scope instead of asking and
