@@ -17,6 +17,8 @@ const reauthentication = require("./reauthentication.js");
 //   - Until a new address is confirmed, the one before it stays in use.
 //   - Asking for a link never says whether there is such an account or
 //     address, and the link is only ever in the message.
+//   - The address given while installing is only suggested: nobody was signed
+//     in yet, so nothing is sent to it until its owner asks for a code.
 //   - Kept in _config/settings/accountEmail.json, private system config.
 
 const CODE_SECONDS = 15 * 60;
@@ -66,14 +68,34 @@ function hashCode(haxcms, user, email, code) {
     .digest("base64url");
 }
 
-/** @returns {{email: string, pending: string}} "" where there is none */
+/**
+ * HAXcms on Node.js has no installer to ask for an address in: whoever starts
+ * it can give one beside HAXCMS_RUNTIME_USERNAME.
+ */
+function fromEnvironment() {
+  const given = [
+    globalThis.HAXCMS_RUNTIME_EMAIL,
+    process.env.HAXCMS_RUNTIME_EMAIL,
+  ].map((value) => (typeof value === "string" ? value.trim() : ""));
+  return given.find(mail.isEmail) || "";
+}
+
+/**
+ * Suggested is the address given while installing (haxcms-php's installer
+ * keeps it here) or starting HAXcms, until one is confirmed.
+ * @returns {{email: string, pending: string, suggested: string}} "" where there is none
+ */
 function describe(haxcms, user, now) {
   const mine = load(haxcms).get(user) || {};
   const waiting =
     mine.pending && mine.pending.expiresAt > nowInSeconds(now)
       ? mine.pending.email
       : "";
-  return { email: mine.email || "", pending: waiting };
+  return {
+    email: mine.email || "",
+    pending: waiting,
+    suggested: mine.email ? "" : mine.suggested || fromEnvironment(),
+  };
 }
 
 /** Send a code to a new address, in the asker's language. @returns {Promise<object>} mail.send's */

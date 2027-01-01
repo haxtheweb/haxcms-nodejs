@@ -923,10 +923,79 @@ async function jobsSource(ctx) {
   return list.map(jobItem).filter(Boolean);
 }
 
+/**
+ * core: what is left to do before the person can get a sign-in link by email
+ * (haxtheweb/issues#3335). Silent where mail is not set up and nobody gave an
+ * address, and everywhere their organization signs them in (HAXiam).
+ */
+function accountEmailSource(ctx) {
+  const accountEmail = require("./accountEmail.js");
+  const magicLinks = require("./magicLinks.js");
+  const mail = require("./mail.js");
+  const reauthentication = require("./reauthentication.js");
+  const HAXCMS = ctx.HAXCMS;
+  if (
+    !ctx.user ||
+    !reauthentication.isAvailable(HAXCMS) ||
+    !magicLinks.isMagicLinkEnabled(HAXCMS)
+  ) {
+    return [];
+  }
+  const account = accountEmail.describe(HAXCMS, ctx.user);
+  const asked = account.suggested !== "" || account.pending !== "";
+  const ready = mail.isAvailable(HAXCMS);
+  if (account.email !== "" || (!ready && !asked)) {
+    return [];
+  }
+  const item = {
+    id: "address",
+    kind: "status",
+    severity: "info",
+    icon: "communication:email",
+    // set up, confirm and add are three different questions
+    fingerprint: !ready ? "set-up" : asked ? "confirm" : "add",
+    dismiss: asked ? "snooze" : "forever",
+  };
+  if (!ready) {
+    return [
+      {
+        ...item,
+        title: "Set up email",
+        description:
+          "HAX can then send you a sign-in link if you forget your password.",
+        i18n: { title: "setUpEmail", description: "yourEmailDescription" },
+        action: {
+          type: "program",
+          program: "systemSettings",
+          args: { panel: "mail" },
+        },
+      },
+    ];
+  }
+  return [
+    {
+      ...item,
+      title: asked ? "Confirm your email address" : "Add your email address",
+      description:
+        "HAX can then send you a sign-in link if you forget your password.",
+      i18n: {
+        title: asked ? "confirmYourEmail" : "addYourEmail",
+        description: "yourEmailDescription",
+      },
+      action: {
+        type: "program",
+        program: "mySettings",
+        args: { view: "signin" },
+      },
+    },
+  ];
+}
+
 /** core's own sources, in the order the bell lists them */
 function coreSources() {
   return new Map([
     ["core.jobs", jobsSource],
+    ["core.account-email", accountEmailSource],
     ["core.page-check", pageCheckSource],
     ["core.stale-pages", stalePagesSource],
     ["core.broken-links", brokenLinksSource],

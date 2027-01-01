@@ -136,6 +136,7 @@ docker run -p 3000:3000 \
   -v haxcms-sites:/app/_sites -v haxcms-archived:/app/_archived \
   -v haxcms-config:/home/node/.haxcmsconfig \
   -e HAXCMS_RUNTIME_USERNAME=admin -e HAXCMS_RUNTIME_PASSWORD='<strong secret>' \
+  -e HAXCMS_RUNTIME_EMAIL=you@example.com \
   haxcms-nodejs
 ```
 
@@ -202,10 +203,13 @@ Runtime credential overrides are also supported in-process via globals:
 - `globalThis.HAXCMS_RUNTIME_CREDENTIALS = { username, password }`
 - `globalThis.HAXCMS_RUNTIME_USERNAME`
 - `globalThis.HAXCMS_RUNTIME_PASSWORD`
+- `globalThis.HAXCMS_RUNTIME_EMAIL`, optional: an email address to suggest in
+  My Settings. Nothing is sent to it until you confirm it there, so a forgotten
+  password can then be solved with an emailed sign-in link (see [EMAIL.md](EMAIL.md))
 
 When no `globalThis` override is set, the same `HAXCMS_RUNTIME_USERNAME` /
-`HAXCMS_RUNTIME_PASSWORD` values are also read from `process.env`, so they can
-be supplied as plain environment variables (e.g. Replit Secrets, Docker/host
+`HAXCMS_RUNTIME_PASSWORD` / `HAXCMS_RUNTIME_EMAIL` values are also read from
+`process.env`, so they can be supplied as plain environment variables (e.g. Replit Secrets, Docker/host
 env vars) instead of JS globals. `globalThis` values always take precedence
 over the environment when both are present.
 

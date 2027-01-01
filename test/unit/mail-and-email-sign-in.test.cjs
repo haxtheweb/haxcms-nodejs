@@ -29,6 +29,7 @@ const { HAXCMS } = require("../../src/lib/HAXCMS.js");
 const accountEmail = require("../../src/lib/accountEmail.js");
 const magicLinks = require("../../src/lib/magicLinks.js");
 const mail = require("../../src/lib/mail.js");
+const notifications = require("../../src/lib/notifications.js");
 const pluginSystem = require("../../src/lib/plugins/pluginSystem.js");
 const reauthentication = require("../../src/lib/reauthentication.js");
 const accountRoutes = require("../../src/systemRoutes/v1/routes/account.js");
@@ -664,6 +665,7 @@ describe("an account's email address", () => {
     assert.deepEqual(asked.body.data, {
       email: "",
       pending: "me@example.test",
+      suggested: "",
       mailReady: true,
     });
     const code = codeIn(sent[0]);
@@ -705,6 +707,99 @@ describe("an account's email address", () => {
     }
     assert.equal(accountEmail.confirm(HAXCMS, USER, code), false);
     assert.equal(accountEmail.describe(HAXCMS, USER).email, "old@example.test");
+  });
+});
+
+describe("an address given while installing", () => {
+  const bell = async (user = USER) =>
+    (
+      await notifications.collectNotifications({
+        HAXCMS,
+        user,
+        now: new Date(),
+      })
+    )
+      .filter((item) => item.source === "core.account-email")
+      .map(({ title, dismiss, action }) => [
+        title,
+        dismiss,
+        action.program,
+        Object.values(action.args)[0],
+      ]);
+  function startedWith(t, email) {
+    const before = process.env.HAXCMS_RUNTIME_EMAIL;
+    process.env.HAXCMS_RUNTIME_EMAIL = email;
+    t.after(() => {
+      if (before === undefined) {
+        delete process.env.HAXCMS_RUNTIME_EMAIL;
+      } else {
+        process.env.HAXCMS_RUNTIME_EMAIL = before;
+      }
+    });
+  }
+
+  test("is suggested, gets nothing by itself, and the bell says what is left to do", async (t) => {
+    const sent = setup(t);
+    assert.deepEqual(await bell(), [], "no mail and no address: silent");
+    startedWith(t, " me@example.test ");
+    assert.equal(
+      accountEmail.describe(HAXCMS, USER).suggested,
+      "me@example.test",
+    );
+    assert.deepEqual(await bell(), [
+      ["Set up email", "snooze", "systemSettings", "mail"],
+    ]);
+    await save(SETTINGS);
+    assert.deepEqual(await bell(), [
+      ["Confirm your email address", "snooze", "mySettings", "signin"],
+    ]);
+    assert.equal(accountEmail.canSendLinks(HAXCMS), false);
+    await accountEmail.sendLink(HAXCMS, USER);
+    await accountEmail.sendLink(HAXCMS, "me@example.test");
+    assert.equal(sent.length, 0);
+
+    await confirmEmail(sent, "me@example.test");
+    assert.deepEqual(accountEmail.describe(HAXCMS, USER), {
+      email: "me@example.test",
+      pending: "",
+      suggested: "",
+    });
+    assert.deepEqual(await bell(), []);
+  });
+
+  test("what is no address is not suggested, and mail alone asks for one once", async (t) => {
+    setup(t);
+    startedWith(t, "me at example");
+    await save(SETTINGS);
+    assert.equal(accountEmail.describe(HAXCMS, USER).suggested, "");
+    assert.deepEqual(await bell(), [
+      ["Add your email address", "forever", "mySettings", "signin"],
+    ]);
+    assert.deepEqual(await bell(""), [], "nobody signed in");
+  });
+
+  test("one haxcms-php's installer kept is read the same way", (t) => {
+    setup(t);
+    startedWith(t, "other@example.test");
+    const file = accountEmail.getStorePath(HAXCMS);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        accounts: { [USER]: { suggested: "me@example.test" } },
+      }),
+    );
+    assert.equal(
+      accountEmail.describe(HAXCMS, USER).suggested,
+      "me@example.test",
+    );
+  });
+
+  test("the bell says nothing of it where sign-in belongs to the campus", async (t) => {
+    setup(t);
+    startedWith(t, "me@example.test");
+    fs.writeFileSync(path.join(HAXCMS.configDirectory, "IAM"), "");
+    assert.deepEqual(await bell(), []);
   });
 });
 
